@@ -52,8 +52,9 @@
 #if defined(CONFIG_BT_MESH_ADV_EXT) && CONFIG_BT_MESH_ADV_EXT
 #define CONFIG_BT_MESH_RELAY_ADV_SETS    0  // range:0 to CONFIG_BT_EXT_ADV_MAX_ADV_SET
 #if CONFIG_BT_MESH_RELAY_ADV_SETS > 0
-// Notice:can not define this macro, will cause send UDB fail in bt_mesh_adv_buf_get_by_tag(); the newest zephyr repo code have fixed this problem
 #undef CONFIG_BT_MESH_ADV_EXT_RELAY_USING_MAIN_ADV_SET
+#else
+#define CONFIG_BT_MESH_ADV_EXT_RELAY_USING_MAIN_ADV_SET  1
 #endif
 
 #if defined(CONFIG_BT_MESH_GATT_SERVER) && CONFIG_BT_MESH_GATT_SERVER
@@ -112,7 +113,7 @@
 #define CONFIG_BT_MESH_PROVISIONER    1
 #define CONFIG_BT_MESH_CDB    1
 #if CONFIG_BT_MESH_CDB
-#define CONFIG_BT_MESH_CDB_NODE_COUNT    20  // default 8
+#define CONFIG_BT_MESH_CDB_NODE_COUNT    20  // default 8; provisioner self will need 1
 #define CONFIG_BT_MESH_CDB_SUBNET_COUNT    1
 #define CONFIG_BT_MESH_CDB_APP_KEY_COUNT    1
 #endif
@@ -290,6 +291,9 @@
 #define CONFIG_BT_MESH_PROXY_FILTER_SIZE    16
 #endif
 #define CONFIG_BT_MESH_PROXY_CLIENT    1
+#if (defined(CONFIG_BT_MESH_GATT_PROXY) && CONFIG_BT_MESH_GATT_PROXY) || (defined(CONFIG_BT_MESH_PROXY_CLIENT) && CONFIG_BT_MESH_PROXY_CLIENT)
+#define CONFIG_BT_MESH_PROXY    1
+#endif
 /* ------------------------ end Proxy menu ---------------------------------*/
 
 #define CONFIG_BT_MESH_USES_MBEDTLS    1

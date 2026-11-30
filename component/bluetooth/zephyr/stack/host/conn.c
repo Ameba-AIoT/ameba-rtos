@@ -50,6 +50,9 @@
 #include "classic/ssp.h"
 #include "classic/sco_internal.h"
 #endif
+#if ZEPHYR_RTK_PATCH
+#include "gatt_internal.h"
+#endif
 
 #define LOG_LEVEL CONFIG_BT_CONN_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -1689,6 +1692,12 @@ void bt_conn_connected(struct bt_conn *conn)
 {
 	bt_l2cap_connected(conn);
 	notify_connected(conn);
+#if ZEPHYR_RTK_PATCH
+	/* Called after notify_connected so that ccc cfg_updated is reported after ACL connected */
+	if (conn->type == BT_CONN_TYPE_LE) {
+		bt_gatt_connected(conn);
+	}
+#endif
 }
 
 static int conn_disconnect(struct bt_conn *conn, uint8_t reason)

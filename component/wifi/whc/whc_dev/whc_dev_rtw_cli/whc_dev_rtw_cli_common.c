@@ -39,6 +39,57 @@ void whc_rtw_cli_send_to_host(u8 idx, u32 cmd_category, u8 cmd_id,
 
 }
 
+/*
+ * Request: ptr = [idx][mac(6)], mac is only used for idx == SOFTAP_WLAN_INDEX.
+ * Reply payload (after the cmd_id + idx header): [ret][rssi][data_rssi][beacon_rssi][snr]
+ * AP mode only fills data_rssi.
+ */
+void whc_dev_rtw_cli_get_phy_stats(u8 *ptr)
+{
+	union rtw_phy_stats stats;
+	u8 idx = ptr[0];
+	u8 rsp[5] = {0};
+
+	if (wifi_get_phy_stats(idx, (idx == SOFTAP_WLAN_INDEX) ? ptr + 1 : NULL, &stats) != RTK_SUCCESS) {
+		rsp[0] = 1;
+	} else if (idx == SOFTAP_WLAN_INDEX) {
+		rsp[2] = (u8)stats.ap.data_rssi;
+	} else {
+		rsp[1] = (u8)stats.sta.rssi;
+		rsp[2] = (u8)stats.sta.data_rssi;
+		rsp[3] = (u8)stats.sta.beacon_rssi;
+		rsp[4] = (u8)stats.sta.snr;
+	}
+
+	whc_rtw_cli_send_to_host(idx, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_GET_PHY_STATS, rsp, sizeof(rsp));
+}
+
+/*
+ * Request: ptr = [idx].
+ * Reply payload (after the cmd_id + idx header): [ret][rx_packets(4, LE)][tx_packets(4, LE)][rx_rate][tx_rate]
+ * Rates are enum rtw_rate codes and only valid for STA (0 for SoftAP).
+ */
+void whc_dev_rtw_cli_get_traffic_stats(u8 *ptr)
+{
+	union rtw_traffic_stats stats;
+	u8 idx = ptr[0];
+	u8 rsp[11] = {0};
+
+	if (wifi_get_traffic_stats(idx, &stats) != RTK_SUCCESS) {
+		rsp[0] = 1;
+	} else if (idx == SOFTAP_WLAN_INDEX) {
+		memcpy(rsp + 1, &stats.ap.rx_packets, 4);
+		memcpy(rsp + 5, &stats.ap.tx_packets, 4);
+	} else {
+		memcpy(rsp + 1, &stats.sta.rx_packets, 4);
+		memcpy(rsp + 5, &stats.sta.tx_packets, 4);
+		rsp[9] = stats.sta.cur_rx_data_rate;
+		rsp[10] = stats.sta.cur_tx_data_rate;
+	}
+
+	whc_rtw_cli_send_to_host(idx, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_GET_TRAFFIC_STATS, rsp, sizeof(rsp));
+}
+
 void whc_rtw_cli_join_status_hdl(u8 *evt_info)
 {
 	struct rtw_event_join_status_info *join_status_info = (struct rtw_event_join_status_info *)evt_info;

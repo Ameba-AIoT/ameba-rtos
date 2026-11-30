@@ -627,7 +627,6 @@ void bt_inic_h5_init(void)
 	UART_InitStruct.FlowControl = DISABLE;
 	UART_Init(UART_DEV, &UART_InitStruct);
 	UART_SetBaud(UART_DEV, 115200);
-	UART_TXDMAConfig(UART_DEV, 8);
 
 	/* Disable and Enable UART Interrupt */
 	InterruptDis(UART_IRQ);

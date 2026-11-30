@@ -325,6 +325,54 @@ void rtw_cli_cmd_setmac(int argc, char **argv, u8 api_id, u32 cmd_category, u8 c
 	}
 }
 
+void rtw_cli_cmd_phy_stats(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id)
+{
+	struct whc_host_cli_phy_stats_t cmd;
+	int ret = 0;
+
+	if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1')) {
+		printf("usage: phy_stats <0(sta)|1(ap)> [client mac, required for ap]\n");
+		return;
+	}
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.idx = argv[1][0] - '0';
+
+	if (cmd.idx == 1 && (argc < 3 || parse_mac_addr(argv[2], cmd.mac) != 0)) {
+		printf("ap needs a client mac: phy_stats 1 aa:bb:cc:dd:ee:ff\n");
+		return;
+	}
+
+	cmd.category = cmd_category;
+	cmd.cmd_id = cmd_id;
+
+	ret = rtw_cli_send_nl_data(WHC_CMD_CUSTOM_API, (u8 *)&cmd, sizeof(cmd), api_id, NULL, NULL);
+	if (ret < 0) {
+		printf("msg send fail\n");
+	}
+}
+
+void rtw_cli_cmd_traffic_stats(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id)
+{
+	struct whc_host_cli_cmd_t cmd;
+	int ret = 0;
+
+	if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1')) {
+		printf("usage: traffic_stats <0(sta)|1(ap)>\n");
+		return;
+	}
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.category = cmd_category;
+	cmd.cmd_id = cmd_id;
+	cmd.idx = argv[1][0] - '0';
+
+	ret = rtw_cli_send_nl_data(WHC_CMD_CUSTOM_API, (u8 *)&cmd, sizeof(cmd), api_id, NULL, NULL);
+	if (ret < 0) {
+		printf("msg send fail\n");
+	}
+}
+
 void rtw_cli_cmd_set_network(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id)
 {
 	struct whc_host_cli_send_string_t cmd;

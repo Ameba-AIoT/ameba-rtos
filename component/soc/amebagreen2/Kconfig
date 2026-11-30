@@ -93,6 +93,11 @@ menu "CONFIG FUNCTION TEST"
         bool "SPI_COM_Verify_Mode"
         config UART_VERIFY
         bool "UART_Verify_Mode"
+        config UART_DMA_PEER_VERIFY
+        bool "UART_DMA_Peer_Verify_Mode"
+            depends on TEST_KM4TZ_MENU
+            help
+                lcd_uart_dma peer: RL7005 UART0/UART1 GDMA side for RLE1509 QSPI_UART_DMA_Verify_Mode.
         config I2C_VERIFY
         bool "I2C_Verify_Mode"
 		config PSEUDO_I2C_VERIFY

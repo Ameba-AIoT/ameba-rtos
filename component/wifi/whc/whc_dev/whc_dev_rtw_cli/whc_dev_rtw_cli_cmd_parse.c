@@ -172,6 +172,14 @@ void whc_dev_cmd_rx_to_user_task(void)
 					ptr += 1;
 					whc_wpa_ops_set_macaddr(ptr, buf);
 
+				} else if (*ptr == WHC_WPA_OPS_UTIL_GET_PHY_STATS) {
+					ptr += 1;
+					whc_dev_rtw_cli_get_phy_stats(ptr);
+
+				} else if (*ptr == WHC_WPA_OPS_UTIL_GET_TRAFFIC_STATS) {
+					ptr += 1;
+					whc_dev_rtw_cli_get_traffic_stats(ptr);
+
 				} else if (*ptr == WHC_WPA_OPS_UTIL_SET_NETWORK) {
 					ptr += 1;
 

@@ -810,6 +810,12 @@ struct _bt_gatt_ccc {
 	/** Highest value of all connected peer's subscriptions */
 	uint16_t value;
 
+#if ZEPHYR_RTK_PATCH
+	/** @brief CCC attribute updated callback */
+	void (*cfg_updated)(struct bt_conn *conn,
+				const struct bt_gatt_attr *attr, uint16_t value);
+#endif
+
 	/** @brief CCC attribute changed callback
 	 *
 	 *  @param attr   The attribute that's changed value

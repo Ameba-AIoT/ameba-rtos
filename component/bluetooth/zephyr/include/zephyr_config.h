@@ -117,6 +117,10 @@ extern "C" {
 #define CONFIG_BT_GATT_DYNAMIC_DB 1
 #define CONFIG_BT_DEVICE_NAME_GATT_WRITABLE 1
 #define CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS 1
+/* If ccc lazy loading is not enabled, ccc_set will be executed in settings_load
+ * when bt init. At that time, gatt dynamic services haven't been registered,
+ * so ccc_set will miss loading cccd bit to dynamic services. */
+#define CONFIG_BT_SETTINGS_CCC_LAZY_LOADING 1
 #if defined(RTK_BLE_GATTC_SUPPORT) && RTK_BLE_GATTC_SUPPORT
 #define CONFIG_BT_GATT_CLIENT 1
 #endif

@@ -14,7 +14,6 @@
 #define UART_DEV	UART0_DEV
 #define UART_BAUD	38400
 
-#define DMA_TX_BURST_SIZE	8
 #if defined (CONFIG_AMEBAPRO3)
 #define DMA_RX_BURST_SIZE	16 // RX_BURST_SIZE >= RX GDMA_SrcMsize
 #endif
@@ -189,7 +188,6 @@ void uart_dma_send(char *pstr, u32 len)
 {
 	bool ret;
 
-	UART_TXDMAConfig(UART_DEV, DMA_TX_BURST_SIZE);
 	UART_TXDMACmd(UART_DEV, ENABLE);
 
 	ret = UART_TXGDMA_Init(uart_idx, &GDMA_InitStruct, UART_DEV, (IRQ_FUN)uart_send_string_done, (u8 *)pstr, len);

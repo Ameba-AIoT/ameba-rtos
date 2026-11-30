@@ -9109,7 +9109,7 @@ void TaskDumpSystemState (TaskStatus_t * const pxTaskStatusArray, const UBaseTyp
     uint32_t i;
     TCB_t *pTCB;
 
-    task_dump_printf("==== FreeRTOS Task Dump (TaskNum = ""%" PRIu32") ====\r\n", uxArraySize);
+    task_dump_printf("==== FreeRTOS Task Dump (TaskNum = ""%" PRIu32") ====\r\n", (uint32_t)uxArraySize);
     task_dump_printf("CurrentTCB: 0x""%" PRIu32"(%s)\r\n", (uint32_t)pxCurrentTCB, pxCurrentTCB->pcTaskName);
     for (i=0; i<configMAX_PRIORITIES; i++) {
         if (!listLIST_IS_EMPTY(&pxReadyTasksLists[i])) {
@@ -9155,7 +9155,7 @@ void TaskDumpSystemState (TaskStatus_t * const pxTaskStatusArray, const UBaseTyp
             }
             task_dump_printf("\tCurrent State: ""%" PRIu32"(%s)\r\n", (uint32_t)pTaskStatus->eCurrentState, TaskStateString[CurrentState]);
             task_dump_printf("\tRun Time Counter: ""%" PRIu32"\r\n", pTaskStatus->ulRunTimeCounter);
-            task_dump_printf("\tCurrentPriority: ""%" PRIu32", BasePriority = ""%" PRIu32"\r\n", pTaskStatus->uxCurrentPriority, pTaskStatus->uxBasePriority);
+            task_dump_printf("\tCurrentPriority: ""%" PRIu32", BasePriority = ""%" PRIu32"\r\n", (uint32_t)pTaskStatus->uxCurrentPriority, (uint32_t)pTaskStatus->uxBasePriority);
     #if ( ( portSTACK_GROWTH > 0 ) || ( configRECORD_STACK_HIGH_ADDRESS == 1 ) )
             task_dump_printf("\tStackTop: 0x""%08" PRIu32", StackBase: 0x""%08" PRIu32", StackEnd: 0x""%08" PRIu32", StackSize=""%" PRIu32"\r\n", \
                 (uint32_t)pTCB->pxTopOfStack, (uint32_t)pTaskStatus->pxStackBase, (uint32_t)pTCB->pxEndOfStack, (uint32_t)(pTCB->pxEndOfStack - pTCB->pxStack));

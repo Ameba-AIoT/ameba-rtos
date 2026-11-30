@@ -14,11 +14,6 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 set(TARGET_LIB wifi_rtk_app)
 set(TARGET_LIB_OPEN wifi_rtk_app_open)
 
-if(CONFIG_WHC_WPA_SUPPLICANT_OFFLOAD AND CONFIG_WHC_DEV)
-    set(TARGET_LIB wifi_rtk_app_wpaod)
-    set(TARGET_LIB_OPEN wifi_rtk_app_open_wpaod)
-endif()
-
 ameba_list_append(public_includes
     ${CMAKE_CURRENT_SOURCE_DIR}/wifi_cast
     ${CMAKE_CURRENT_SOURCE_DIR}/wifi_fast_connect
@@ -29,10 +24,9 @@ ameba_list_append(public_includes
 
 set(need_external_lib OFF)
 
-if(CONFIG_WHC_NONE OR CONFIG_WHC_HOST OR CONFIG_WHC_WPA_SUPPLICANT_OFFLOAD)
-    if(NOT CONFIG_MP_SHRINK)
-        set(need_external_lib ON)
-    endif()
+# acs and cast are built from source (open). Only xmesh is still closed, and only host builds it.
+if(CONFIG_WHC_HOST AND NOT CONFIG_MP_SHRINK)
+    set(need_external_lib ON)
 endif()
 
 if(CONFIG_PLATFORM_ZEPHYR)
@@ -79,13 +73,17 @@ set(private_compile_options_open)         #private compile_options
 # Component private part, user config begin
 if(NOT CONFIG_MP_SHRINK)
     if(CONFIG_WHC_NONE OR CONFIG_WHC_HOST OR CONFIG_WHC_WPA_SUPPLICANT_OFFLOAD)
-        ameba_list_append(private_sources wifi_acs/wifi_acs.c)
+        if(CONFIG_PLATFORM_ZEPHYR)
+            ameba_list_append(private_sources wifi_acs/wifi_acs.c)
+        else()
+            ameba_list_append(private_sources_open wifi_acs/wifi_acs.c)
+        endif()
         if(CONFIG_WIFI_RADAR_ENABLE AND NOT EXISTS ${c_CMPT_SENSING_ALGO_DIR}/CMakeLists.txt)
             message(FATAL_ERROR "CONFIG_WIFI_RADAR_ENABLE=y requires component/sensing_algo, please repo sync")
         endif()
     endif()
     if(NOT CONFIG_PLATFORM_ZEPHYR)
-        ameba_list_append_if(CONFIG_WHC_HOST private_sources wifi_cast/wifi_intf_drv_to_app_cast.c)
+        ameba_list_append_if(CONFIG_WHC_HOST private_sources_open wifi_cast/wifi_intf_drv_to_app_cast.c)
         ameba_list_append_if(CONFIG_WHC_HOST private_sources wifi_xmesh_app/wifi_xmesh_xgravitation_demo.c)
     endif()
 endif()

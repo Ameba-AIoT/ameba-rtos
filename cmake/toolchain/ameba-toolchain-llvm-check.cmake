@@ -97,13 +97,6 @@ if(ret)
 	${CMAKE_C_COMPILER} --version
 	${stdoutput}"
 	)
-else()
-	string(FIND "${stdoutput}" "${TOOLCHAIN_VERSION_KEY}" ISMATCH)
-	if(ISMATCH GREATER_EQUAL 0)
-		message("Toolchain Version Matched")
-	else()
-		message(SEND_ERROR "Current Toolchain Version Mismatched! Please delete current toolchain /${ToolChainVerMajor} in ${TOOLCHAINDIR} and rebuild. The Latest ToolChain ${TOOLCHAINNAME} will be installed automatically during the project building")
-	endif()
 endif()
 
 #CHECK git

@@ -350,7 +350,7 @@ static void bt_stack_gatts_notify_send_complete_cb(struct bt_conn *conn, void *u
 	rtk_bt_evt_indicate(p_evt, NULL);
 }
 
-static ssize_t bt_stack_gatts_ccc_write_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, uint16_t value)
+static void bt_stack_gatts_ccc_update_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, uint16_t value)
 {
 	uint16_t app_id;
 	uint16_t index = 0;
@@ -359,12 +359,12 @@ static ssize_t bt_stack_gatts_ccc_write_cb(struct bt_conn *conn, const struct bt
 
 	index = bt_stack_gatts_evt_get_attr_index(attr, &app_id);
 	if (!index) {
-		return 0;
+		return;
 	}
 
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTS, RTK_BT_GATTS_EVT_CCCD_IND, sizeof(rtk_bt_gatts_cccd_ind_t));
 	if (!p_evt) {
-		return 0;
+		return;
 	}
 
 	p_cccd_ind = (rtk_bt_gatts_cccd_ind_t *)p_evt->data;
@@ -374,11 +374,7 @@ static ssize_t bt_stack_gatts_ccc_write_cb(struct bt_conn *conn, const struct bt
 	p_cccd_ind->index = index;
 	p_cccd_ind->value = value;
 
-	if (RTK_BT_OK != rtk_bt_evt_indicate(p_evt, NULL)) {
-		return 0;
-	}
-
-	return sizeof(value);
+	rtk_bt_evt_indicate(p_evt, NULL);
 }
 
 uint16_t bt_stack_gatts_init(rtk_bt_app_conf_t *app_conf)
@@ -515,7 +511,7 @@ static uint16_t _duplicate_attrs(rtk_bt_gatt_attr_t *src, struct bt_gatt_attr *d
 		}
 
 		memset(p_ccc, 0, sizeof(struct _bt_gatt_ccc));
-		p_ccc->cfg_write = bt_stack_gatts_ccc_write_cb;
+		p_ccc->cfg_updated = bt_stack_gatts_ccc_update_cb;
 		dst->read = bt_gatt_attr_read_ccc;
 		dst->write = bt_gatt_attr_write_ccc;
 		dst->user_data = p_ccc;  // user_data is struct _bt_gatt_ccc

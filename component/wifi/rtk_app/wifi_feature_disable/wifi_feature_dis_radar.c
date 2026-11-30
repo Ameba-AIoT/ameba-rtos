@@ -120,9 +120,21 @@ void wifi_hal_radar_stop(void)
 
 }
 
-void wifi_hal_radar_bw(u8 bw_idx)
+void wifi_hal_radar_ch_bw(u8 bw_idx, u8 channel)
 {
 	UNUSED(bw_idx);
+	UNUSED(channel);
+}
+
+s32 wifi_hal_radar_mp_src_seg(u8 seg_num)
+{
+	UNUSED(seg_num);
+	return -1;
+}
+
+s32 wifi_hal_radar_mp_src_trigger(void)
+{
+	return -1;
 }
 
 void wifi_hal_radar_chirp(u8 chirp_width, u8 chirp_num)
