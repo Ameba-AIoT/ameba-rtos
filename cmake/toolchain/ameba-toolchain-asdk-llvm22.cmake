@@ -4,9 +4,8 @@ set(CMAKE_SYSTEM_PROCESSOR arm)
 # LLVM/clang based ASDK. ASDK_VER is "llvm22", so ToolChainVerMajor is "asdk-llvm22".
 # Package: asdk-llvm22-multilib-EL-rtos-n4.2-a32C-<linux-x86_64|darwin-arm64>-<build>.tar.bz2, installed to <TOOLCHAINDIR>/asdk-llvm22-<build>
 set(ToolChainVerMajor asdk-${ASDK_VER})
+set(ToolChainVerMinor 261124)
 set(ToolChainPkgName asdk-llvm22-multilib-EL-rtos-n4.2-a32C)
-# "clang --version" prints "Realtek LLVM-22 Build xxxx", it does not contain the package build number
-set(TOOLCHAIN_VERSION_KEY "LLVM-22")
 
 if(USE_SECOND_SOURCE OR "$ENV{USE_SECOND_SOURCE}")
 set(TOOLCHAINURL https://github.com/Ameba-AIoT/ameba-toolchain/releases/download/llvm22_v1/)
@@ -30,10 +29,8 @@ file(TO_CMAKE_PATH "${TOOLCHAINDIR}" TOOLCHAINDIR)
 
 if (${CMAKE_HOST_SYSTEM_NAME} STREQUAL Linux OR ${CMAKE_HOST_SYSTEM_NAME} STREQUAL Darwin)
 	if(${CMAKE_HOST_SYSTEM_NAME} STREQUAL Linux)
-		set(ToolChainVerMinor 261104)
 		set(ToolChainHost linux-x86_64)
 	else()
-		set(ToolChainVerMinor 261105)
 		set(ToolChainHost darwin-arm64)
 	endif()
 	if(NOT TOOLCHAINDIR)
@@ -47,12 +44,6 @@ else()
 endif()
 
 set(CROSS_COMPILE ${SDK_TOOLCHAIN}/bin/arm-none-eabi-)
-
-# Auto download is disabled until the package is published: stop here if neither the installed directory nor the package exists.
-# (ameba-toolchain-llvm-check.cmake would try to download ${TOOLCHAINURL}/${TOOLCHAINNAME} otherwise)
-if(NOT EXISTS ${SDK_TOOLCHAIN} AND NOT EXISTS ${TOOLCHAINDIR}/${TOOLCHAINNAME})
-	message(FATAL_ERROR "the llvm toolchain is not published yet, put it into ${TOOLCHAINDIR} manually.")
-endif()
 
 # Options for every use of the compiler driver (compile, assembly, link, and the commands that run ${CMAKE_C_COMPILER} directly with ${TOOLCHAIN_DRIVER_OPTS},
 # e.g. --version check and linker script preprocessing; empty for GNU toolchains). The wrapper (bin/*-clang) appends -multi-lib-config and link only options

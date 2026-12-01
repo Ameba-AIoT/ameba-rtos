@@ -36,8 +36,8 @@ static generic_location_global_t generic_location_global_process(const mesh_mode
                                                                  generic_location_global_t global,
                                                                  generic_location_process_result_t *presult)
 {
-    generic_location_global_t global_before_set;
-    generic_location_global_t global_after_set;
+    generic_location_global_t global_before_set = {};
+    generic_location_global_t global_after_set = {};
 
     /* get generic location before set */
     global_before_set = get_present_global(pmodel_info);
@@ -71,8 +71,8 @@ static generic_location_local_t generic_location_local_process(const mesh_model_
                                                                generic_location_local_t local,
                                                                generic_location_process_result_t *presult)
 {
-    generic_location_local_t local_before_set;
-    generic_location_local_t local_after_set;
+    generic_location_local_t local_before_set = {};
+    generic_location_local_t local_after_set = {};
 
     /* get generic location before set */
     local_before_set = get_present_local(pmodel_info);

@@ -425,15 +425,6 @@ menu "CONFIG BT"
         # config BT_HAS_BREDR
         #     def_bool y
 
-        # choice
-        #     prompt "BT Mode Selection"
-        #     default BT_DUAL_MODE
-        #     config BT_BLE_ONLY
-        #         bool "BLE_ONLY"
-        #     config BT_DUAL_MODE
-        #         bool "DUAL_MODE"
-        # endchoice
-
         config BT_SDN    # controller is SDN
             def_bool y
             select SDN_DEV_FOR_KM55NS

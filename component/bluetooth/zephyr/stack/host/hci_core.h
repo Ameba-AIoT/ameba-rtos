@@ -473,6 +473,7 @@ struct bt_host {
 	uint16_t max_tx_time;
 	/* gatt related */
 	bool cccd_not_check;
+	bool cccd_not_save;
 	bool master_init_mtu_req;
 	bool slave_init_mtu_req;
 	bool builtin_service;

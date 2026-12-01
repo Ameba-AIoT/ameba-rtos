@@ -1,15 +1,8 @@
-/**
-*********************************************************************************************************
-*               Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*********************************************************************************************************
-* @file      blob_client_app.h
-* @brief     Smart mesh blob client application
-* @details
-* @author    bill
-* @date      2018-6-6
-* @version   v1.0
-* *********************************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _BLOB_CLIENT_APP_H
 #define _BLOB_CLIENT_APP_H

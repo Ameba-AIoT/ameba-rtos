@@ -992,6 +992,7 @@ static void smp_br_derive_ltk(struct bt_smp_br *smp)
 static struct net_buf *smp_br_create_pdu(struct bt_smp_br *smp, uint8_t op,
 					 size_t len)
 {
+	(void)len;
 	struct bt_smp_hdr *hdr;
 	struct net_buf *buf;
 	k_timeout_t timeout;

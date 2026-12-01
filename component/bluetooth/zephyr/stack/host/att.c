@@ -3129,7 +3129,10 @@ static void bt_att_connected(struct bt_l2cap_chan *chan)
 
 	k_work_init_delayable(&att_chan->timeout_work, att_timeout);
 
+#if !ZEPHYR_RTK_PATCH
+	/* bt_gatt_connected is called in bt_conn_connected after notify_connected */
 	bt_gatt_connected(le_chan->chan.conn);
+#endif
 }
 
 static void bt_att_disconnected(struct bt_l2cap_chan *chan)
@@ -3229,7 +3232,13 @@ static void bt_att_encrypt_change(struct bt_l2cap_chan *chan,
 		return;
 	}
 
+#if ZEPHYR_RTK_PATCH
+	if (!bt_att_is_enhanced(att_chan)) {
+		bt_gatt_encrypt_change(conn);
+	}
+#else
 	bt_gatt_encrypt_change(conn);
+#endif
 
 	if (conn->sec_level == BT_SECURITY_L1) {
 		return;

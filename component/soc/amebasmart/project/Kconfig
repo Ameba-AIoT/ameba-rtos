@@ -338,16 +338,6 @@ menu "CONFIG BT"
         config BT_HAS_LEAUDIO
             def_bool y
 
-        choice
-            prompt "BT Mode Selection"
-            default BT_DUAL_MODE
-            config BT_BLE_ONLY
-                bool "BLE_ONLY"
-
-            config BT_DUAL_MODE
-                bool "DUAL_MODE"
-        endchoice
-
         config BT
             depends on WHC_HOST || WHC_NONE
             bool

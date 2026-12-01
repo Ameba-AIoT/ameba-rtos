@@ -323,13 +323,29 @@ static struct bt_le_ext_adv *adv_get_legacy(void)
 void bt_le_adv_delete_legacy(void)
 {
 #if defined(CONFIG_BT_EXT_ADV)
-	if (bt_dev.adv) {
 #if ZEPHYR_RTK_PATCH
-		bt_le_ext_adv_delete(bt_dev.adv); //remove legacy adv set
-#endif
+	struct bt_le_ext_adv *adv = NULL;
+
+	k_sched_lock();
+	if (bt_dev.adv) {
+		adv = bt_dev.adv;
+		bt_dev.adv = NULL;
+	}
+	k_sched_unlock();
+
+	if (adv) {
+		int err = bt_le_ext_adv_delete(adv); //remove legacy adv set
+		if (err) {
+			LOG_ERR("Fail to delete legacy adv set");
+			atomic_clear_bit(adv->flags, BT_ADV_CREATED);
+		}
+	}
+#else
+	if (bt_dev.adv) {
 		atomic_clear_bit(bt_dev.adv->flags, BT_ADV_CREATED);
 		bt_dev.adv = NULL;
 	}
+#endif
 #endif
 }
 

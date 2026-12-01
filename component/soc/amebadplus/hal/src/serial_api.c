@@ -1034,7 +1034,6 @@ int32_t serial_send_stream_dma(serial_t *obj, char *ptxbuf, uint32_t len)
 		}
 	}
 
-	UART_TXDMAConfig(puart_adapter->UARTx, 8);
 	UART_TXDMACmd(puart_adapter->UARTx, ENABLE);
 
 	return (ret);

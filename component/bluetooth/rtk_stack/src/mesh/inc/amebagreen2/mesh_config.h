@@ -69,6 +69,7 @@ BEGIN_DECLS
 #define MESH_RPR                                (MESH_1_1_SUPPORT && 1)
 #define MESH_SBR                                (MESH_1_1_SUPPORT && 1)
 #define MESH_DF                                 (MESH_1_1_SUPPORT && 1)
+#define MESH_CBP                                (MESH_1_1_SUPPORT && 1) //!< Certificate-Based Provisioning
 
 #if MESH_DEVICE
 //#warning "current project is device lib"

@@ -114,6 +114,7 @@ bool whc_uart_dev_txdma_init(u8 UartIndex, GDMA_InitTypeDef *GDMA_InitStruct, vo
 							 IRQ_FUN CallbackFunc, u8 *pTxBuf, u32 TxCount)
 {
 	u8 GdmaChnl;
+	u32 TempMiscr;
 
 	assert_param(GDMA_InitStruct != NULL);
 	GdmaChnl = GDMA_ChnlAlloc(0, (IRQ_FUN)CallbackFunc, (u32)CallbackData, INT_PRI_MIDDLE);
@@ -134,8 +135,12 @@ bool whc_uart_dev_txdma_init(u8 UartIndex, GDMA_InitTypeDef *GDMA_InitStruct, vo
 	GDMA_InitStruct->GDMA_ChNum   = GdmaChnl;
 	GDMA_InitStruct->GDMA_IsrType = (TransferType | ErrType);
 
-	/* set burst size 4B, due to src can't 8 */
-	GDMA_InitStruct->GDMA_DstMsize = MsizeFour;
+	/* the TX DMA request level equals the GDMA_DstMsize burst below */
+	TempMiscr = UART_DEV_TABLE[UartIndex].UARTx->MISCR;
+	TempMiscr &= ~RUART_MASK_TXDMA_BURSTSIZE;
+	TempMiscr |= RUART_TXDMA_BURSTSIZE(WHC_UART_TX_BURST_SIZE);
+	UART_DEV_TABLE[UartIndex].UARTx->MISCR = TempMiscr;
+	GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthOneByte;
 	GDMA_InitStruct->GDMA_DstInc = NoChange;
 	GDMA_InitStruct->GDMA_SrcInc = IncType;
@@ -574,7 +579,6 @@ void whc_uart_dev_send(u8 *buf, u16 len, void *buf_alloc, u8 is_skb)
 
 	/* Initialize or Restart TXDMA */
 	if (!uart_priv.txdma_initialized) {
-		UART_TXDMAConfig(WHC_UART_DEV, WHC_UART_TX_BURST_SIZE);
 		whc_uart_dev_txdma_init(uart_priv.uart_idx, GDMA_InitStruct, WHC_UART_DEV, (IRQ_FUN)whc_uart_dev_txdma_irq_handler, (u8 *)pbuf->buf_addr, UART_BUFSZ);
 		uart_priv.txdma_initialized = 1;
 	} else {

@@ -361,7 +361,7 @@ void at_wlconn(u16 argc, char **argv)
 	ret = wifi_connect(&wifi, 1);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGW(NOTAG, "[+WLCONN] Fail:-0x%x", -ret);
-		if ((ret == -RTK_ERR_WIFI_CONN_INVALID_KEY)) {
+		if (ret == -RTK_ERR_WIFI_CONN_INVALID_KEY) {
 			RTK_LOGW(NOTAG, "(password format wrong)");
 		} else if (ret == -RTK_ERR_WIFI_CONN_SCAN_FAIL) {
 			RTK_LOGW(NOTAG, "(not found AP)");
@@ -663,6 +663,50 @@ void at_wlrssi(u16 argc, char **argv)
 	at_printf("data rssi = -%d\r\n", (signed char)(0xFF - phy_stats.sta.data_rssi + 1));
 	at_printf("beacon rssi = -%d\r\n", (signed char)(0xFF - phy_stats.sta.beacon_rssi + 1));
 	at_printf(ATCMD_OK_END_STR);
+}
+
+static void at_wlcountry_help(void)
+{
+	RTK_LOGI(NOTAG, "\r\n");
+	RTK_LOGI(NOTAG, "AT+WLCOUNTRY=<country_code>\r\n");
+	RTK_LOGI(NOTAG, "\t<country_code>:\t2-char code, e.g. US, CN, JP, 00(World Wide)\r\n");
+}
+
+/****************************************************************
+AT command process:
+	AT+WLCOUNTRY
+	Wifi AT Command:
+	Set the country code.
+	[+WLCOUNTRY]:OK
+****************************************************************/
+void at_wlcountry(u16 argc, char **argv)
+{
+	int error_no = RTW_AT_OK;
+
+	if (argc == 1) {
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] The parameters can not be ignored\r\n");
+		error_no = RTW_AT_ERR_REQUIRED_PARAM_MISS;
+		goto end;
+	}
+
+	if (argc != 2) {
+		error_no = RTW_AT_ERR_PARAM_NUM_ERR;
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] Input ERROR parameter\r\n");
+		goto end;
+	}
+
+	if (strlen(argv[1]) != 2 || wifi_set_countrycode((u8 *)argv[1]) != RTK_SUCCESS) {
+		error_no = RTW_AT_ERR_INVALID_PARAM_VALUE;
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] Set country code fail!\r\n");
+	}
+
+end:
+	if (error_no == RTW_AT_OK) {
+		at_printf(ATCMD_OK_END_STR);
+	} else {
+		at_wlcountry_help();
+		at_printf(ATCMD_ERROR_END_STR, error_no);
+	}
 }
 
 void at_wlstartap_help(void)
@@ -2142,6 +2186,7 @@ const log_item_t at_wifi_items[ ] = {
 	{"+WLDISCONN", at_wldisconn},
 	{"+WLSCAN", at_wlscan},
 	{"+WLRSSI", at_wlrssi},
+	{"+WLCOUNTRY", at_wlcountry},
 	{"+WLSTARTAP", at_wlstartap},
 	{"+WLSTOPAP", at_wlstopap},
 	{"+WLSTATE", at_wlstate},

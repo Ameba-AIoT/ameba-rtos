@@ -202,7 +202,7 @@ typedef struct
 } _PACKED4_ dprov_node_report_confirm_t;
 
 /**
- * SERVER_STATUS: Delegate → Manager spontaneous state-change notification.
+ * SERVER_STATUS: Delegate -> Manager spontaneous state-change notification.
  *
  * Sent when the Delegate changes state without a triggering Manager request:
  * inactive-timer expiry or the granted address range being used up.
@@ -434,9 +434,9 @@ bool dprov_server_on_udb(const uint8_t dev_uuid[16]);
  *
  * Gating is by the Delegate's own capability, so no callback swap is needed:
  *
- *   - no grant held → FALSE, app runs unchanged
+ *   - no grant held -> FALSE, app runs unchanged
  *   - node is still being provisioned itself (node_state == UNPROV_DEVICE)
- *     → FALSE, app handles the device side
+ *     -> FALSE, app handles the device side
  *   - otherwise this node is currently acting as a Delegate:
  *       PATH_CHOOSE / PUBLIC_KEY / COMPLETE / PB_ADV_LINK_STATE handled here,
  *       return TRUE

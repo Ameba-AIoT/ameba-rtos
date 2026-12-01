@@ -32,7 +32,13 @@ extern "C" {
 
 /* IE_ID values; add new ones here as the ADV payload grows */
 #define RMESH_RNAT_IE_ID_NEIGHBOR_INFO	1	/* value: N * struct wtn_rnat_neighbor */
-#define RMESH_RNAT_IE_ID_RNAT_PROFILE	2	/* value: rnat_mac(6B), seq(u16,LE), then N * ip(4B); first ip is rnat_mac's own ip */
+#define RMESH_RNAT_IE_ID_RNAT_PROFILE	2	/* value: rnat_mac(6B), age_ms(u16,LE), then N * ip(4B); first ip is rnat_mac's own ip */
+
+#define RMESH_RNAT_ADV_INTERVAL_MS	2000	/* ADV send period */
+#define RMESH_RNAT_AGE_MS		(10 * RMESH_RNAT_ADV_INTERVAL_MS)	/* an entry older than this is dropped */
+#define RMESH_RNAT_HOP_MS		100	/* added to the age of an entry each time it is re-advertised, covers tx/rx latency */
+/* true if born is later than cur by more than half an ADV period, i.e. a newer origin transmission, not the same one via another path */
+#define RMESH_RNAT_IS_NEWER(born, cur)	((s32)((born) - (cur)) > RMESH_RNAT_ADV_INTERVAL_MS / 2)
 
 struct wtn_rnat_neighbor {
 	u8 mac[ETH_ALEN];

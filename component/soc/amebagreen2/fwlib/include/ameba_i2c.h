@@ -713,10 +713,6 @@ typedef struct {
 
 	u32	I2CFilter;      /*!< Specifies the I2C SCL/SDA Spike Filter. */
 
-	u32	I2CTxDMARqLv;   /*!< Specifies the I2C TX DMA Empty Level. dma_tx_req signal is generated when the number of valid data entries in the transmit FIFO is equal to or below the DMA
-				Transmit Data Level Register. The value of DMA Transmit Data Level Register is equal
-				to this value. This parameter must be set to a value in the 0-31 range. */
-
 	u32	I2CRxDMARqLv;   /*!< Specifies the I2C RX DMA Full Level. dma_rx_req signal is generated when
 				the number of valid data entries in the transmit FIFO is equal to or above the DMA
 				Receive Data Level Register. The value of DMA Receive Data Level Register is equal to

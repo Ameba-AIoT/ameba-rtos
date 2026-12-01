@@ -157,7 +157,6 @@ bool ledc_dma_init(PGDMA_InitTypeDef GDMA_InitStruct,
 				   u32 *GdmaScrAddr)
 {
 	u8 gdma_chnl;
-	u8 ledc_fifothr;
 
 	assert_param(GDMA_InitStruct != NULL);
 
@@ -181,15 +180,10 @@ bool ledc_dma_init(PGDMA_InitTypeDef GDMA_InitStruct,
 	GDMA_InitStruct->GDMA_DstInc = NoChange;
 	GDMA_InitStruct->GDMA_SrcInc = IncType;
 
-	ledc_fifothr = LEDC_GetFIFOLevel(LEDC_DEV);
-	if (ledc_fifothr == 8) {
-		GDMA_InitStruct->GDMA_SrcMsize = MsizeEight;
-		GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
-	} else {
-		LEDC_SetFIFOLevel(LEDC_DEV, 15);
-		GDMA_InitStruct->GDMA_SrcMsize = MsizeSixteen;
-		GDMA_InitStruct->GDMA_DstMsize = MsizeSixteen;
-	}
+	/* burst 16 items: the DMA request comes when the free FIFO space is larger than the level, so the level is 15 */
+	LEDC_SetFIFOLevel(LEDC_DEV, 15);
+	GDMA_InitStruct->GDMA_SrcMsize = MsizeSixteen;
+	GDMA_InitStruct->GDMA_DstMsize = MsizeSixteen;
 	GDMA_InitStruct->GDMA_SrcDataWidth = TrWidthFourBytes;
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthFourBytes;
 

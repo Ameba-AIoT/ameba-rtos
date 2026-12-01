@@ -2266,6 +2266,18 @@ ssize_t bt_gatt_attr_read_ccc(struct bt_conn *conn,
 				 sizeof(value));
 }
 
+#if ZEPHYR_RTK_PATCH
+static void gatt_ccc_updated(struct bt_conn *conn,
+					const struct bt_gatt_attr *attr,
+					struct _bt_gatt_ccc *ccc,
+					struct bt_gatt_ccc_cfg *cfg)
+{
+	if (ccc->cfg_updated) {
+		ccc->cfg_updated(conn, attr, cfg->value);
+	}
+}
+#endif
+
 static void gatt_ccc_changed(const struct bt_gatt_attr *attr,
 			     struct _bt_gatt_ccc *ccc)
 {
@@ -2357,6 +2369,9 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 	}
 
 	if (value_changed) {
+#if ZEPHYR_RTK_PATCH
+		gatt_ccc_updated(conn, attr, ccc, cfg);
+#endif
 #if defined(CONFIG_BT_SETTINGS_CCC_STORE_ON_WRITE)
 		/* Enqueue CCC store if value has changed for the connection */
 		gatt_delayed_store_enqueue(conn->id, &conn->le.dst, DELAYED_STORE_CCC);
@@ -3497,6 +3512,11 @@ static uint8_t update_ccc(const struct bt_gatt_attr *attr, uint16_t handle,
 			continue;
 		}
 
+#if ZEPHYR_RTK_PATCH
+		/* We prefer all ccc load from settings only be handled in bt_gatt_connected without
+		 * checking the security level. bt_gatt_encrypt_change will not handle it any more. */
+		ARG_UNUSED(err);
+#else
 		/* Check if attribute requires encryption/authentication */
 		err = bt_gatt_check_perm(conn, attr, BT_GATT_PERM_WRITE_MASK);
 		if (err) {
@@ -3522,8 +3542,12 @@ static uint8_t update_ccc(const struct bt_gatt_attr *attr, uint16_t handle,
 				continue;
 			}
 		}
+#endif
 
 		gatt_ccc_changed(attr, ccc);
+#if ZEPHYR_RTK_PATCH
+		gatt_ccc_updated(conn, attr, ccc, cfg);
+#endif
 
 		if (IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED) &&
 		    ccc == &sc_ccc) {
@@ -4933,7 +4957,12 @@ static void gatt_read_rsp(struct bt_conn *conn, int err, const void *pdu,
 
 	LOG_DBG("err %d", err);
 
+#if ZEPHYR_RTK_PATCH
+	/* When read rsp data length is 0, both report read result and read complete */
+	if (err) {
+#else
 	if (err || !length) {
+#endif
 		params->func(conn, att_err_from_int(err), params, NULL, 0);
 		return;
 	}
@@ -6039,6 +6068,12 @@ next:
 static int ccc_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 		   void *cb_arg)
 {
+#if ZEPHYR_RTK_PATCH
+	if (bt_host.cccd_not_save) {
+		return 0;
+	}
+#endif
+
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		struct ccc_store ccc_store[CCC_STORE_MAX];
 		struct ccc_load load;
@@ -6147,6 +6182,9 @@ void bt_gatt_connected(struct bt_conn *conn)
 
 	/* Load CCC settings from backend if bonded */
 	if (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_LAZY_LOADING) &&
+#if ZEPHYR_RTK_PATCH
+		!bt_host.cccd_not_save &&
+#endif
 	    bt_addr_le_is_bonded(conn->id, &conn->le.dst)) {
 		char key[BT_SETTINGS_KEY_MAX];
 
@@ -6238,7 +6276,11 @@ void bt_gatt_encrypt_change(struct bt_conn *conn)
 	add_subscriptions(conn);
 #endif	/* CONFIG_BT_GATT_AUTO_RESUBSCRIBE */
 
+#if ZEPHYR_RTK_PATCH
+	ARG_UNUSED(data);
+#else
 	bt_gatt_foreach_attr(0x0001, 0xffff, update_ccc, &data);
+#endif
 
 	if (!bt_gatt_change_aware(conn, false)) {
 		/* Send a Service Changed indication if the current peer is
@@ -6365,6 +6407,12 @@ int bt_gatt_store_ccc(uint8_t id, const bt_addr_le_t *addr)
 	size_t len;
 	char *str;
 	int err;
+
+#if ZEPHYR_RTK_PATCH
+	if (bt_host.cccd_not_save) {
+		return 0;
+	}
+#endif
 
 	save.addr_with_id.addr = addr;
 	save.addr_with_id.id = id;

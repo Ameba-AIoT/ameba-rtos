@@ -3449,7 +3449,7 @@ void QueueTraceDump (void)
             pxQueue = (Queue_t *)QueueTraceList[i];
             // TODO
             os_dump_printf("Queue 0x"" %08" PRIu32":\r\n", (uint32_t)pxQueue);
-            os_dump_printf("\tID Number = "" %" PRIu32"\r\n", uxQueueGetQueueNumber(pxQueue));
+            os_dump_printf("\tID Number = "" %" PRIu32"\r\n", (uint32_t)uxQueueGetQueueNumber(pxQueue));
             os_dump_printf("\tType = %s\r\n", QueueTypeString[ucQueueGetQueueType(pxQueue)]);
 #if ( ( configUSE_MUTEXES == 1 ) && ( INCLUDE_xSemaphoreGetMutexHolder == 1 ) )
             if ((ucQueueGetQueueType(pxQueue) == queueQUEUE_TYPE_MUTEX) ||
