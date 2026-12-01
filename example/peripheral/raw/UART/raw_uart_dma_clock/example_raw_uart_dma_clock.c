@@ -59,7 +59,6 @@ void uart_clock_send_string(UART_TypeDef *UartDEV, u8 *pstr)
 {
 	u32 ret = 0;
 
-	UART_TXDMAConfig(UartDEV, 8);
 	UART_TXDMACmd(UartDEV, ENABLE);
 	ret = UART_TXGDMA_Init(uart_idx, &GDMA_InitStruct, UART_DEV, (IRQ_FUN)uart_clock_send_string_done, pstr, SRAM_LEN);
 

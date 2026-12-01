@@ -132,7 +132,7 @@ static int uac_cb_init(void)
 /* DeInitializes uac application layer */
 static int uac_cb_deinit(void)
 {
-	usbd_uac_stop_play();
+	usbd_uac_stop_playback();
 	return 0;
 }
 
@@ -184,7 +184,7 @@ static void bt_demo_usb_task_entry(void *ctx)
 		}
 		usb_task_stop = 0;
 		while (1) {
-			if (!demo_usb_task_run || usbd_uac_start_play() == HAL_OK) {
+			if (!demo_usb_task_run || usbd_uac_start_playback() == HAL_OK) {
 				break;
 			}
 		}
@@ -338,7 +338,6 @@ bool demo_usb_deinit(void)
 #else
 #define DEMO_UART_RX_DISABLE_SIZE (128)       /* Only 128 left to write */
 #endif
-#define DEMO_UART_DMA_TX_BURST_SIZE 8
 #define DEMO_UART_RX_TO_BIT 10
 
 static uint8_t demo_uart_run = 1;
@@ -507,7 +506,6 @@ void demo_uart_dma_send(uint8_t *pdata, uint32_t len)
 	}
 	memcpy((void *)demo_dma_uart_tx_buff, pdata, len);
 	DCache_Clean((uint32_t)demo_dma_uart_tx_buff, SRX_BUF_SZ);
-	UART_TXDMAConfig(DEMO_UART_DEV, DEMO_UART_DMA_TX_BURST_SIZE);
 	UART_TXDMACmd(DEMO_UART_DEV, ENABLE);
 	UART_TXGDMA_Init(DEMO_UART_INDEX, &demo_uart->GDMA_InitStruct, DEMO_UART_DEV, (IRQ_FUN)demo_uart_dma_send_done, demo_dma_uart_tx_buff, len);
 

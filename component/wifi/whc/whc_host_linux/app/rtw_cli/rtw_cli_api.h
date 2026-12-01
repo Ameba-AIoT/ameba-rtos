@@ -68,6 +68,13 @@ struct whc_host_cli_setmac_t {
 	u8  mac[6];         // MAC address (big-endian order)
 } __attribute__((packed));
 
+struct whc_host_cli_phy_stats_t {
+	u32 category;       // WHC_WPA_OPS_UTIL
+	u8  cmd_id;         // WHC_WPA_OPS_UTIL_GET_PHY_STATS
+	u8  idx;            // Interface
+	u8  mac[6];         // Client MAC, only used when idx is SoftAP
+} __attribute__((packed));
+
 
 typedef void (*cmd_handler_t)(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
 
@@ -88,6 +95,8 @@ void rtw_cli_cmd_scan(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd
 void rtw_cli_cmd_scan_result(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
 void rtw_cli_cmd_getmac(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
 void rtw_cli_cmd_setmac(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
+void rtw_cli_cmd_phy_stats(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
+void rtw_cli_cmd_traffic_stats(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
 void rtw_cli_cmd_set_network(int argc, char **argv, u8 api_id, u32 cmd_category, u8 cmd_id);
 void rtw_cli_cmd_wpas_cmd(int argc, char **argv, u8 api_id,
 						  u32 cmd_category, u8 cmd_id);

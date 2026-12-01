@@ -12,7 +12,6 @@
 /* note: Selected UART shall not conflict with UART_BT, */
 /* e.g. UART3 in AmebaSmart/AmebaLite or UART2 in AmebaDplus */
 #define UART_DEV	UART0_DEV
-#define DMA_TX_BURST_SIZE	8
 
 #define POLL_LEN_MAX		16
 

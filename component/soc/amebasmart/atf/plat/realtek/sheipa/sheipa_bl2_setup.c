@@ -22,14 +22,14 @@
 #include "sheipa_private.h"
 
 typedef struct {
-	unsigned int IDAU_BARx;		/*!< ,	Address offset: 0x00 */
-	unsigned int IDAU_LARx;		/*!< ,	Address offset: 0x04 */
+	__IO unsigned int IDAU_BARx;	/*!< ,	Address offset: 0x00 */
+	__IO unsigned int IDAU_LARx;	/*!< ,	Address offset: 0x04 */
 } MPC_EntryTypeDef;
 
 typedef struct {
 	MPC_EntryTypeDef ENTRY[8]; /*!< ,	Address offset: 0x00 ~ 0x3C*/
-	unsigned int IDAU_CTRL;		/*!< ,	Address offset: 0x40 */
-	unsigned int IDAU_LOCK;		/*!< ,	Address offset: 0x44 */
+	__IO unsigned int IDAU_CTRL;	/*!< ,	Address offset: 0x40 */
+	__IO unsigned int IDAU_LOCK;	/*!< ,	Address offset: 0x44 */
 } MPC_TypeDef;
 
 #define MPC1			((MPC_TypeDef			*) MPC1_BASE_S)

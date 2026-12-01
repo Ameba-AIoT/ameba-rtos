@@ -108,7 +108,6 @@ void I2C_StructInit(I2C_InitTypeDef *I2C_InitStruct)
 	I2C_InitStruct->I2CMstStartB  = DISABLE;
 	I2C_InitStruct->I2CSlvNoAck   = DISABLE;
 	I2C_InitStruct->I2CFilter     = 0x101;
-	I2C_InitStruct->I2CTxDMARqLv  = 0x09;
 	I2C_InitStruct->I2CRxDMARqLv  = 0x03;
 	I2C_InitStruct->I2CAckAddr1   = 0x12;
 }
@@ -196,7 +195,6 @@ void I2C_Init(I2C_TypeDef *I2Cx, I2C_InitTypeDef *I2C_InitStruct)
 
 
 	/* To set TX/RX FIFO level */
-	I2Cx->IC_DMA_TDLR = I2C_InitStruct->I2CTxDMARqLv;
 	I2Cx->IC_DMA_RDLR = I2C_InitStruct->I2CRxDMARqLv;
 
 	/*I2C Clear all interrupts first*/
@@ -1024,6 +1022,8 @@ bool I2C_TXGDMA_Init(
 	GDMA_InitStruct->GDMA_ChNum       = GdmaChnl;
 	GDMA_InitStruct->GDMA_IsrType = (BlockType | TransferType | ErrType);
 
+	/* IC_DMA_TDLR = n requests DMA when at most n entries are in the TX FIFO, so n = depth - burst keeps the free space equal to the dst burst of 4 bytes */
+	I2C_DEV_TABLE[Index].I2Cx->IC_DMA_TDLR = I2C_TRX_BUFFER_DEPTH - 4;
 	GDMA_InitStruct->GDMA_DstMsize = MsizeFour;
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthOneByte;
 	GDMA_InitStruct->GDMA_DstInc = NoChange;

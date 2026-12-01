@@ -99,6 +99,8 @@ static void bt_hci_uart_deinit(void)
 #if (defined(CONFIG_AMEBAPRO3) && (CONFIG_AMEBAPRO3 == 1))
 #if defined(CONFIG_ARM_CORE_CM4_NP)
 static void *UartBkFunc = NULL;
+#elif defined(CONFIG_ARM_CORE_CA32)
+static u32 loguart_int_mask_bak = 0;
 #endif
 #endif
 
@@ -150,15 +152,27 @@ static void bt_uart_bridge_close(void)
 
 #elif defined(CONFIG_AMEBAPRO3) && (CONFIG_AMEBAPRO3 == 1)
 #if defined(CONFIG_ARM_CORE_CA32)
+	u32 TempVal;
+
 	irq_disable(LOG_UART_IRQ);
 	LOGUART_WaitTxComplete();
 	/*restore the Baud register value*/
 	LOGUART_SetBaud(LOGUART_DEV, LOGUART_BAUDRATE);
+	/* restore NP/AP bits of LOGUART interrupt mask so NP shell receives rx again */
+	LOGUART_INTCoreConfig(LOGUART_DEV, LOGUART_BIT_INTR_MASK_NP,
+						  (loguart_int_mask_bak & LOGUART_BIT_INTR_MASK_NP) ? ENABLE : DISABLE);
+	LOGUART_INTCoreConfig(LOGUART_DEV, LOGUART_BIT_INTR_MASK_AP,
+						  (loguart_int_mask_bak & LOGUART_BIT_INTR_MASK_AP) ? ENABLE : DISABLE);
 
-	/* AP send IPC to NP to restore shell loguart */
-	IPC_MSG_STRUCT ipc_msg_temp;
-	ipc_msg_temp.msg = 2;
-	ipc_send_message(IPC_AP_TO_NP, IPC_A2N_UARTBRIDGE, &ipc_msg_temp);
+	SYSON_TypeDef *SYSON = (SYSON_TypeDef *)SYSON_BASE;
+	TempVal = SYSON->PON_BT_CTRL;
+	TempVal &= ~(SYSON_BIT_FORCE_LOGUART_USE_LOGUART_PAD);
+	SYSON->PON_BT_CTRL = TempVal;
+
+	AON_TypeDef *AON = (AON_TypeDef *)AON_BASE;
+	TempVal = AON->AON_WL_CTRL;
+	TempVal &= ~(AON_BIT_WL_USE_REQ);
+	AON->AON_WL_CTRL = TempVal;
 #else
 	u32 TempVal;
 
@@ -234,6 +248,7 @@ static uint8_t bt_uart_bridge_close_pattern(uint8_t rc)
 		/* stay consistent with KB_ASCII_CR in shell_cmd_chk */
 		if (rc == '\r') {
 			check_byte_num = 0;
+			open_flag = 0;
 			bt_uart_bridge_close();
 			return TRUE;
 		}
@@ -323,14 +338,30 @@ void bt_uart_bridge_open(void)
 
 #elif defined(CONFIG_AMEBAPRO3) && (CONFIG_AMEBAPRO3 == 1)
 #if defined(CONFIG_ARM_CORE_CA32)
+	u32 TempVal;
+
+	if (!open_flag) {
+		loguart_int_mask_bak = LOGUART_DEV->LOGUART_INTERRUPT_MASK &
+							   (LOGUART_BIT_INTR_MASK_NP | LOGUART_BIT_INTR_MASK_AP);
+	}
+
 	LOGUART_WaitTxComplete();
+
+	SYSON_TypeDef *SYSON = (SYSON_TypeDef *)SYSON_BASE;
+	TempVal = SYSON->PON_BT_CTRL;
+	TempVal |= (SYSON_BIT_FORCE_LOGUART_USE_LOGUART_PAD);
+	SYSON->PON_BT_CTRL = TempVal;
+
+	AON_TypeDef *AON = (AON_TypeDef *)AON_BASE;
+	TempVal = AON->AON_WL_CTRL;
+	TempVal |= (AON_BIT_WL_USE_REQ);
+	AON->AON_WL_CTRL = TempVal;
+
+	LOGUART_INTCoreConfig(LOGUART_DEV, LOGUART_BIT_INTR_MASK_NP, DISABLE);
+	LOGUART_INTCoreConfig(LOGUART_DEV, LOGUART_BIT_INTR_MASK_AP, ENABLE);
+
 	/*set Baud*/
 	LOGUART_SetBaud(LOGUART_DEV, HCI_UART_BAUDRATE);
-
-	/* AP send IPC to NP to close shell loguart */
-	IPC_MSG_STRUCT ipc_msg_temp;
-	ipc_msg_temp.msg = 1;
-	ipc_send_message(IPC_AP_TO_NP, IPC_A2N_UARTBRIDGE, &ipc_msg_temp);
 
 	/* Register Log Uart Callback function */
 	irq_register((IRQ_FUN)bt_uart_bridge_irq, LOG_UART_IRQ, (uint32_t)NULL, INT_PRI4);

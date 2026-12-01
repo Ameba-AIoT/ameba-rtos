@@ -16,6 +16,10 @@
 #include <blob_client_app.h>
 #include <dfu_distributor_app.h>
 #include <dfu_initiator_app.h>
+#include <subnet_bridge.h>
+#include <remote_provisioning.h>
+#include <directed_forwarding.h>
+#include <private_beacon_model.h>
 
 #include <rtk_bt_def.h>
 #include <rtk_bt_common.h>
@@ -36,7 +40,6 @@
 
 #if defined(RTK_BLE_MESH_PROVISIONER_SUPPORT) && RTK_BLE_MESH_PROVISIONER_SUPPORT
 #include <provision_service.h>
-#include <remote_provisioning.h>
 #endif
 
 static bool dev_info_switch_flag = false;
@@ -1212,6 +1215,18 @@ static void rtk_bt_mesh_stack_init(void *data)
 		// Set user rpl num
 		node_cfg.rpl_num = mesh_app_conf->bt_mesh_rpl_num;
 	}
+#if defined(BT_MESH_ENABLE_REMOTE_PROVISION) && BT_MESH_ENABLE_REMOTE_PROVISION
+	rmt_prov_support();
+#endif
+#if defined(BT_MESH_ENABLE_SUBNET_BRIDGE) && BT_MESH_ENABLE_SUBNET_BRIDGE
+	subnet_bridge_support();
+#endif
+#if defined(BT_MESH_ENABLE_PRIVATE_BEACON) && BT_MESH_ENABLE_PRIVATE_BEACON
+	private_beacon_support();
+#endif
+#if defined(BT_MESH_ENABLE_DIRECTED_FORWARDING) && BT_MESH_ENABLE_DIRECTED_FORWARDING
+	directed_forwarding_support();
+#endif
 
 	mesh_node_cfg(features, &node_cfg);
 	//Set mesh lib link num

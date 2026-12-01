@@ -592,6 +592,7 @@ static void bt_zephyr_set_host_config(void *app_config)
 	bt_host.max_tx_octets = 0x40;
 	bt_host.max_tx_time = 0x270;
 	bt_host.cccd_not_check = false;
+	bt_host.cccd_not_save = false;
 	bt_host.master_init_mtu_req = true;
 	bt_host.slave_init_mtu_req = false;
 	bt_host.builtin_service = true;
@@ -615,6 +616,7 @@ static void bt_zephyr_set_host_config(void *app_config)
 		}
 #endif
 		bt_host.cccd_not_check = papp_conf->cccd_not_check;
+		bt_host.cccd_not_save = papp_conf->cccd_not_save;
 		bt_host.master_init_mtu_req = papp_conf->master_init_mtu_req;
 		bt_host.slave_init_mtu_req = papp_conf->slave_init_mtu_req;
 		bt_host.builtin_service = !papp_conf->user_def_service;

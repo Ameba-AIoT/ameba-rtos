@@ -181,7 +181,7 @@ endmacro()
 macro(ameba_soc_project_exit)
     # 调用 Python 脚本合并 ROM JSON，方便 clangd 更好地解析和查看 ROM 源码
     set(MERGE_SCRIPT "${c_BASEDIR}/tools/scripts/clangd_conf/merge_rom_json.py")
-    if(EXISTS ${MERGE_SCRIPT})
+    if(EXISTS ${MERGE_SCRIPT} AND NOT CONFIG_TOOLCHAIN_LLVM)
         add_custom_target(
             merge_rom_compile_commands ALL
             COMMAND python ${MERGE_SCRIPT} ${CMAKE_BINARY_DIR}/compile_commands.json ${c_SOC_TYPE} ${c_BASEDIR}

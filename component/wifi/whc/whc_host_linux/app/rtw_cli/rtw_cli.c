@@ -34,6 +34,8 @@ struct rtw_cli_netlink_global *global = NULL;
 const struct cmd_func_t rtw_cli_cmd_handlers[] = {
 	{"getmac",          rtw_cli_cmd_getmac, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_GET_MAC_ADDR},
 	{"setmac",          rtw_cli_cmd_setmac, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_SET_MAC_ADDR},
+	{"phy_stats",       rtw_cli_cmd_phy_stats, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_GET_PHY_STATS},
+	{"traffic_stats",   rtw_cli_cmd_traffic_stats, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_GET_TRAFFIC_STATS},
 	{"set_network",     rtw_cli_cmd_set_network, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_SET_NETWORK},
 	{"list_networks",   rtw_cli_cmd_set_network, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_SET_NETWORK},
 	{"select_network",  rtw_cli_cmd_set_network, API_WIFI_SEND_TO_DEV, WHC_WPA_OPS_UTIL, WHC_WPA_OPS_UTIL_SET_NETWORK},
@@ -136,6 +138,24 @@ void rtw_cli_host_cmd_hdl(char *input)
 }
 
 
+/* enum rtw_rate code: legacy = 500 kbps units, 0x70/0x80/0x90 + n = HT/VHT/HE MCSn, 0 = not available */
+static void rate_to_str(uint8_t rate, char *out, size_t size)
+{
+	if (rate == 0) {
+		snprintf(out, size, "-");
+	} else if (rate < 0x70) {
+		snprintf(out, size, "%d.%dM", rate / 2, (rate % 2) * 5);
+	} else if (rate < 0x80) {
+		snprintf(out, size, "MCS%d", rate - 0x70);
+	} else if (rate < 0x90) {
+		snprintf(out, size, "VHT-MCS%d", rate - 0x80);
+	} else if (rate < 0xa0) {
+		snprintf(out, size, "HE-MCS%d", rate - 0x90);
+	} else {
+		snprintf(out, size, "0x%02x", rate);
+	}
+}
+
 void whc_cmd_handle_rx_payload(char *pos, int len, int api_id,
 							   int chunk_index, char last_chunk)
 {
@@ -164,6 +184,31 @@ void whc_cmd_handle_rx_payload(char *pos, int len, int api_id,
 				break;
 			case WHC_WPA_OPS_UTIL_GET_STATUS:
 				whc_cmd_handle_rx_get_status(pos);
+				break;
+			case WHC_WPA_OPS_UTIL_GET_PHY_STATS:
+				/* pos: [cmd_id][idx][ret][rssi][data_rssi][beacon_rssi][snr] */
+				if (pos[2]) {
+					printf("\nPHY_STATS(idx: %d) get fail\n", (u8)pos[1]);
+				} else {
+					printf("\nPHY_STATS(idx: %d) rssi %d data_rssi %d beacon_rssi %d snr %d\n",
+						   (u8)pos[1], (int8_t)pos[3], (int8_t)pos[4], (int8_t)pos[5], (int8_t)pos[6]);
+				}
+				break;
+			case WHC_WPA_OPS_UTIL_GET_TRAFFIC_STATS:
+				/* pos: [cmd_id][idx][ret][rx_packets(4)][tx_packets(4)][rx_rate][tx_rate] */
+				if (pos[2]) {
+					printf("\nTRAFFIC_STATS(idx: %d) get fail\n", (u8)pos[1]);
+				} else {
+					uint32_t rx_pkts, tx_pkts;
+					char rx_rate[16], tx_rate[16];
+
+					memcpy(&rx_pkts, pos + 3, 4);
+					memcpy(&tx_pkts, pos + 7, 4);
+					rate_to_str((u8)pos[11], rx_rate, sizeof(rx_rate));
+					rate_to_str((u8)pos[12], tx_rate, sizeof(tx_rate));
+					printf("\nTRAFFIC_STATS(idx: %d) rx_packets %u tx_packets %u rx_rate %s tx_rate %s\n",
+						   (u8)pos[1], rx_pkts, tx_pkts, rx_rate, tx_rate);
+				}
 				break;
 			case WHC_WPA_OPS_UTIL_OFLD_RESULT:
 				whc_cmd_handle_wpas_ofld_result(pos, len);

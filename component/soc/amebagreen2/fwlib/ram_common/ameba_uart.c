@@ -45,25 +45,6 @@ u32 UART_StateRx[MAX_UART_INDEX];
  */
 
 /**
- * @brief Configure UART TX DMA burst size.
- * @param UARTx UART device pointer, which can be any UARTx_DEV defined in Peripheral Declarations.
- * @param TxDmaBurstSize UART TX DMA burst size.
- * @note
- * 		- TxDmaBurstSize should not be smaller than GDMA_DstMsize in function UART_TXGDMA_Init().
- * 		- For better performance, it is suggested to make TxDmaBurstSize be equal to GDMA_DstMsize, which is 4.
- */
-void UART_TXDMAConfig(UART_TypeDef *UARTx, u32 TxDmaBurstSize)
-{
-	u32 TempMiscr;
-
-	/* Set UART TX DMA burst size.*/
-	TempMiscr = UARTx->MISCR;
-	TempMiscr &= ~RUART_MASK_TXDMA_BURSTSIZE;
-	TempMiscr |= RUART_TXDMA_BURSTSIZE(TxDmaBurstSize);
-	UARTx->MISCR = TempMiscr;
-}
-
-/**
  * @brief Enable or disable UART TX DMA.
  * @param UARTx UART device pointer, which can be any UARTx_DEV defined in Peripheral Declarations.
  * @param NewState New state of UART TX DMA.
@@ -117,6 +98,7 @@ bool UART_TXGDMA_Init(
 )
 {
 	u8 GdmaChnl;
+	u32 TempMiscr;
 
 	assert_param(GDMA_InitStruct != NULL);
 
@@ -140,7 +122,12 @@ bool UART_TXGDMA_Init(
 	GDMA_InitStruct->GDMA_ChNum   = GdmaChnl;
 	GDMA_InitStruct->GDMA_IsrType = (BlockType | TransferType | ErrType);
 
-	GDMA_InitStruct->GDMA_DstMsize = MsizeFour;
+	/* the TX DMA request level equals the GDMA_DstMsize burst below */
+	TempMiscr = UART_DEV_TABLE[UartIndex].UARTx->MISCR;
+	TempMiscr &= ~RUART_MASK_TXDMA_BURSTSIZE;
+	TempMiscr |= RUART_TXDMA_BURSTSIZE(8);
+	UART_DEV_TABLE[UartIndex].UARTx->MISCR = TempMiscr;
+	GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthOneByte;
 	GDMA_InitStruct->GDMA_DstInc = NoChange;
 	GDMA_InitStruct->GDMA_SrcInc = IncType;

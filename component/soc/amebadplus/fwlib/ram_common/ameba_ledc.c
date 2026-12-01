@@ -215,9 +215,9 @@ u32 LEDC_GetTransferMode(LEDC_TypeDef *LEDCx)
   * @brief  Set LEDC's FIFO Level
   * @param  LEDCx Selected LEDC peripheral.
   * @param  FifoLevel LEDCx FIFO level. Value range: 0 to 31.
-  *   When the number of transmit FIFO entries is greater or equal to this value,
-  *         DMA request or BIT_LEDC_CPUREQ_FIFO_INT_EN happens.
+  *   A DMA request happens when the remaining FIFO space is larger than this value.
   *         This parameter is recommended to 7 or 15.
+  * @note LEDC_TXGDMA_Init() sets it to the GDMA burst items minus 1 (15), so a DMA transfer does not need this function.
   *
   */
 void LEDC_SetFIFOLevel(LEDC_TypeDef *LEDCx, u8 FifoLevel)
@@ -239,6 +239,9 @@ u32 LEDC_GetFIFOLevel(LEDC_TypeDef *LEDCx)
 {
 	return (LEDC_GET_FIFO_TRIG_LEVEL(LEDCx->LEDC_DMA_CTRL_REG) + 1);
 }
+
+/* items of one TX DMA burst: MsizeSixteen x 4 bytes */
+#define LEDC_TX_DMA_BURST	16
 
 /**
   * @brief  Init and Enable LEDC TX GDMA.
@@ -263,7 +266,6 @@ bool LEDC_TXGDMA_Init(
 )
 {
 	u8 GdmaChnl;
-	u8 LedcFIFOThr;
 
 	assert_param(GDMA_InitStruct != NULL);
 
@@ -275,8 +277,6 @@ bool LEDC_TXGDMA_Init(
 	if (GdmaChnl == 0xFF) { /*	No Available DMA channel */
 		return FALSE;
 	}
-
-	LedcFIFOThr = LEDC_GetFIFOLevel(LEDCx);
 
 	// alloc and Init GDMA
 	_memset((void *)GDMA_InitStruct, 0, sizeof(GDMA_InitTypeDef));
@@ -296,12 +296,8 @@ bool LEDC_TXGDMA_Init(
 	GDMA_InitStruct->GDMA_SrcMsize = MsizeSixteen;
 	GDMA_InitStruct->GDMA_SrcDataWidth = TrWidthFourBytes;
 
-	if (LedcFIFOThr == 0x08) {
-		GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
-		GDMA_InitStruct->GDMA_DstDataWidth = TrWidthFourBytes;
-		GDMA_InitStruct->GDMA_SrcMsize = MsizeEight;
-		GDMA_InitStruct->GDMA_SrcDataWidth = TrWidthFourBytes;
-	}
+	/* the DMA request comes when the free FIFO space is larger than the level, so level = burst items - 1 matches the 16 items burst above */
+	LEDC_SetFIFOLevel(LEDCx, LEDC_TX_DMA_BURST - 1);
 
 	GDMA_Init(GDMA_InitStruct->GDMA_Index, GDMA_InitStruct->GDMA_ChNum, GDMA_InitStruct);
 	GDMA_Cmd(GDMA_InitStruct->GDMA_Index, GDMA_InitStruct->GDMA_ChNum, ENABLE);

@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_beacon.h
-  * @brief    Head file for mesh beacon.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2015-8-27
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_BEACON_H
 #define _MESH_BEACON_H
 
@@ -232,7 +224,7 @@ void beacon_send_via_proxy(uint8_t net_key_index);
   * @return none
   */
 void beacon_receive(uint8_t bt_addr[6], uint8_t bt_addr_type, int8_t rssi, uint8_t *pbuffer,
-                    uint8_t len);
+                    uint16_t len);
 
 /**
   * @brief configure the mesh service adv

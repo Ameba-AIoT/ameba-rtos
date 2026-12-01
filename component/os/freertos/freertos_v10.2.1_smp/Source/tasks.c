@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <inttypes.h>
 
 /* Defining MPU_WRAPPERS_INCLUDED_FROM_API_FILE prevents task.h from redefining
 all the API functions to use the MPU wrappers.  That should only be done when
@@ -5692,7 +5693,7 @@ void TaskListDump(List_t *pTaskList)
 		pTmpListItem = listGET_HEAD_ENTRY(pTaskList);
 		for (i = 0; i < listCURRENT_LIST_LENGTH(pTaskList); i++) {
 			pTCB = listGET_LIST_ITEM_OWNER(pTmpListItem);
-			task_dump_printf("0x%lx(%s)", (uint32_t)pTCB, pTCB->pcTaskName);
+			task_dump_printf("0x""%" PRIx32"(%s)", (uint32_t)pTCB, pTCB->pcTaskName);
 			pTmpListItem = listGET_NEXT(pTmpListItem);
 			if (pTmpListItem != listGET_END_MARKER(pTaskList)) {
 				task_dump_printf(" -> ");
@@ -5721,10 +5722,10 @@ void TaskDumpSystemState(TaskStatus_t *const pxTaskStatusArray, const UBaseType_
 	TCB_t *pTCB;
 
 	task_dump_printf("==== FreeRTOS Task Dump (TaskNum = %lu) ====\r\n", uxArraySize);
-	task_dump_printf("CurrentTCB: 0x%lx(%s)\r\n", (uint32_t)pxCurrentTCB, pxCurrentTCB->pcTaskName);
+	task_dump_printf("CurrentTCB: 0x""%" PRIx32"(%s)\r\n", (uint32_t)pxCurrentTCB, pxCurrentTCB->pcTaskName);
 	for (i = 0; i < configMAX_PRIORITIES; i++) {
 		if (!listLIST_IS_EMPTY(&pxReadyTasksLists[i])) {
-			task_dump_printf("ReadyTaskList[Priority=%lu]: ", i);
+			task_dump_printf("ReadyTaskList[Priority=""%" PRIu32"]: ", i);
 			TaskListDump(&pxReadyTasksLists[i]);
 		}
 	}
@@ -5764,22 +5765,22 @@ void TaskDumpSystemState(TaskStatus_t *const pxTaskStatusArray, const UBaseType_
 
 		for (i = 0; i < uxArraySize; i++) {
 			pTCB = (TCB_t *)pTaskStatus->xHandle;
-			task_dump_printf("Task %lu (%s, TCB @ 0x%lx) =>\r\n", i, pTCB->pcTaskName, (uint32_t)pTCB);
+			task_dump_printf("Task ""%" PRIu32" (%s, TCB @ 0x""%" PRIx32") =>\r\n", i, pTCB->pcTaskName, (uint32_t)pTCB);
 			CurrentState = pTaskStatus->eCurrentState;
 			if (CurrentState > eInvalid) {
 				CurrentState = eInvalid;
 			}
-			task_dump_printf("\tCurrent State: %lu(%s)\r\n", (uint32_t)pTaskStatus->eCurrentState, TaskStateString[CurrentState]);
-			task_dump_printf("\tRun Time Counter: %lu\r\n", pTaskStatus->ulRunTimeCounter);
+			task_dump_printf("\tCurrent State: ""%" PRIu32"(%s)\r\n", (uint32_t)pTaskStatus->eCurrentState, TaskStateString[CurrentState]);
+			task_dump_printf("\tRun Time Counter: ""%" PRIu32"\r\n", pTaskStatus->ulRunTimeCounter);
 			task_dump_printf("\tCurrentPriority: %lu, BasePriority = %lu\r\n", pTaskStatus->uxCurrentPriority, pTaskStatus->uxBasePriority);
 #if ( ( portSTACK_GROWTH > 0 ) || ( configRECORD_STACK_HIGH_ADDRESS == 1 ) )
-			task_dump_printf("\tStackTop: 0x%08lx, StackBase: 0x%08lx, StackEnd: 0x%08lx, StackSize=%lu\r\n", \
+			task_dump_printf("\tStackTop: 0x""%08" PRIx32", StackBase: 0x""%08" PRIx32", StackEnd: 0x""%08" PRIx32", StackSize=""%" PRIu32"\r\n", \
 							 (uint32_t)pTCB->pxTopOfStack, (uint32_t)pTaskStatus->pxStackBase, (uint32_t)pTCB->pxEndOfStack, (uint32_t)(pTCB->pxEndOfStack - pTCB->pxStack));
 #else
-			task_dump_printf("\tStackTop: 0x%08lx, StackBase: 0x%08lx\r\n", \
+			task_dump_printf("\tStackTop: 0x""%08" PRIx32", StackBase: 0x""%08" PRIx32"\r\n", \
 							 (uint32_t)pTCB->pxTopOfStack, (uint32_t)pTaskStatus->pxStackBase);
 #endif
-			task_dump_printf("\tStack High Water Mark: %lu\r\n", (uint32_t)pTaskStatus->usStackHighWaterMark);
+			task_dump_printf("\tStack High Water Mark: ""%" PRIu32"\r\n", (uint32_t)pTaskStatus->usStackHighWaterMark);
 #if defined(configFAULT_BACK_TRACE) && (configFAULT_BACK_TRACE == 1)
 			{
 				uint32_t *pc;

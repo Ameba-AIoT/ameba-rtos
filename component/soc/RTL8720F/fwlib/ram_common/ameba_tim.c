@@ -1212,20 +1212,6 @@ void PWM_DmaCmd(RTIM_TypeDef *TIMx, u32 NewState)
 	}
 }
 
-/**
-  * @brief  Set DMA burstsize = 2^(n+1).
-  * @param  TIMx TIMx: where x only can be 5.
-  * @param  msize Burstsize = 2^(n+1)
-  * it can be one of the GDMA Msize values.
-  * @note
-  * 		PWM burstsize must be same as GDMA burstsize.
-  */
-void PWM_DmaBurstSize(RTIM_TypeDef *TIMx, u32 msize)
-{
-	TIMx->DMA &= ~TIM_MASK_TXDMA_MSIZE;
-	TIMx->DMA |= TIM_TXDMA_MSIZE(msize);
-}
-
 
 /**
   * @brief  Initialize GDMA peripheral.
@@ -1272,7 +1258,10 @@ bool PWM_TXGDMA_Init(
 	GDMA_InitStruct->GDMA_Index = 0;
 	GDMA_InitStruct->GDMA_ChNum = GdmaChnl;
 	GDMA_InitStruct->GDMA_IsrType = (BlockType | TransferType | ErrType);
+	/* the PWM TX request level must equal the GDMA burst, or the PWM FIFO will underflow/overflow */
 	GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
+	PWM1_DEV_TABLE[Index].TIMx->DMA &= ~TIM_MASK_TXDMA_MSIZE;
+	PWM1_DEV_TABLE[Index].TIMx->DMA |= TIM_TXDMA_MSIZE(GDMA_InitStruct->GDMA_DstMsize);
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthTwoBytes;
 	GDMA_InitStruct->GDMA_DstInc = NoChange;
 	GDMA_InitStruct->GDMA_SrcInc = IncType;

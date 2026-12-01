@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     heartbeat.h
-  * @brief    Head file for heartbeat.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2017-7-17
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _HEARTBEAT_H
 #define _HEARTBEAT_H
 
@@ -63,7 +55,7 @@ typedef union
         uint16_t frnd: 1;
         uint16_t lpn: 1;
         uint16_t rfu: 12;
-    };
+    } _PACKED4_;
 } _PACKED4_ hb_pub_features_t;
 
 typedef struct

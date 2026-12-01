@@ -32,15 +32,22 @@ static struct rmesh_rnat_intercom_priv *g_rnat_intercom;
 
 static void rnat_relay_profile_update(const u8 *ie, u16 ie_len)
 {
-	struct rnat_relay_profile *e = NULL, *old = NULL;
-	u16 seq = ie[ETH_ALEN] | (ie[ETH_ALEN + 1] << 8);
-	u32 i, age, old_age = 0;
+	static u32 last_full_log_ms;
+	struct rnat_relay_profile *target_profile = NULL, *free_slot = NULL;
+	u16 age;
+	u32 i, born;
 
 	struct rmesh_rnat_intercom_priv *priv = g_rnat_intercom;
 
 	if (!priv || ie_len < ETH_ALEN + 2 + 4 || ie_len > RNAT_RELAY_IE_MAX) {
 		return;
 	}
+	age = ie[ETH_ALEN] | (ie[ETH_ALEN + 1] << 8);
+	/* an already too old profile (e.g. replayed by a relay after the origin is gone) must not create an entry */
+	if (age >= RMESH_RNAT_AGE_MS) {
+		return;
+	}
+	born = rtos_time_get_current_system_time_ms() - (u32)age;
 
 	rtos_mutex_take(priv->relay_mutex, MUTEX_WAIT_TIMEOUT);
 	if (!memcmp(ie, priv->relay_tbl, ETH_ALEN)) {
@@ -48,27 +55,32 @@ static void rnat_relay_profile_update(const u8 *ie, u16 ie_len)
 	}
 	for (i = 0; i < RNAT_RELAY_PROFILE_MAX; i++) {
 		struct rnat_relay_profile *cur = RNAT_RELAY_ENTRY(priv->relay_tbl, i);
-		age = cur->len ? RTOS_TIME_GET_PASSING_TIME_MS(cur->ts) : 0xFFFFFFFF;
 		if (cur->len && !memcmp(cur->ie, ie, ETH_ALEN)) {
-			/* same node: only a newer seq counts; an aged entry is stale, accept anything (node may have rebooted) */
-			if (age <= RNAT_RELAY_PROFILE_AGE_MS && (s16)(seq - cur->seq) <= 0) {
+			if (!RMESH_RNAT_IS_NEWER(born, cur->born)) {
 				goto exit;
 			}
-			e = cur;
+			target_profile = cur;
 			break;
 		}
-		if (age >= old_age) {
-			old = cur;
-			old_age = age;
+		/* an expired entry is only purged by the send thread once per period, until then it counts as a free slot */
+		if (!free_slot && (cur->len == 0 || RTOS_TIME_GET_PASSING_TIME_MS(cur->born) >= RMESH_RNAT_AGE_MS)) {
+			free_slot = cur;
 		}
 	}
-	if (!e) {
-		e = old;
+	if (!target_profile) {
+		if (!free_slot) {
+			/* table full of live entries: drop the newcomer rather than evict one; every neighbor repeats it each period, so rate limit the log */
+			if (RTOS_TIME_GET_PASSING_TIME_MS(last_full_log_ms) >= RMESH_RNAT_AGE_MS) {
+				last_full_log_ms = rtos_time_get_current_system_time_ms();
+				RTK_LOGS(NOTAG, RTK_LOG_WARN, "rnat relay table full(%d), drop profile %02x:%02x\n", RNAT_RELAY_PROFILE_MAX, ie[ETH_ALEN - 2], ie[ETH_ALEN - 1]);
+			}
+			goto exit;
+		}
+		target_profile = free_slot;
 	}
-	e->ts = rtos_time_get_current_system_time_ms();
-	e->seq = seq;
-	e->len = (u8)ie_len;
-	memcpy(e->ie, ie, ie_len);
+	target_profile->born = born;
+	target_profile->len = (u8)ie_len;
+	memcpy(target_profile->ie, ie, ie_len);
 exit:
 	rtos_mutex_give(priv->relay_mutex);
 }
@@ -136,7 +148,6 @@ static void rnat_adv_send_thread(void *param)
 					  + (1 + RNAT_RELAY_PROFILE_MAX) * (3 + RNAT_RELAY_IE_MAX);
 	u8 *pframe = rtos_mem_zmalloc(pframe_size);
 	struct wtn_rnat_neighbor neighbors[RNAT_ADV_MAX_NEIGHBOR];
-	u16 seq = 0;
 	u8 bcmc[ETH_ALEN] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 	struct rtw_raw_frame_desc desc = {0};
 	struct rtw_mac softap_mac = {0};
@@ -193,29 +204,33 @@ static void rnat_adv_send_thread(void *param)
 		p[0] = RMESH_RNAT_IE_ID_RNAT_PROFILE;
 		p[1] = (u8)(ETH_ALEN + 2 + 4 * ip_count);
 		p[2] = (u8)((ETH_ALEN + 2 + 4 * ip_count) >> 8);
-		memcpy(p + 3, softap_mac.octet, ETH_ALEN);
-		p[3 + ETH_ALEN] = (u8)seq;
-		p[3 + ETH_ALEN + 1] = (u8)(seq >> 8);
+		memcpy(p + 3, softap_mac.octet, ETH_ALEN);	/* own profile: age bytes stay 0 from the memset above */
 		p += 3 + ETH_ALEN + 2 + 4 * ip_count;
 		pkt_len += 3 + ETH_ALEN + 2 + 4 * ip_count;
-		seq++;
 
 		rtos_mutex_take(priv->relay_mutex, MUTEX_WAIT_TIMEOUT);
 		for (k = 0; k < RNAT_RELAY_PROFILE_MAX; k++) {
-			struct rnat_relay_profile *e = RNAT_RELAY_ENTRY(priv->relay_tbl, k);
-			if (e->len == 0) {
+			struct rnat_relay_profile *profile = RNAT_RELAY_ENTRY(priv->relay_tbl, k);
+			u32 elapsed;
+
+			if (profile->len == 0) {
 				continue;
 			}
-			if (RTOS_TIME_GET_PASSING_TIME_MS(e->ts) > RNAT_RELAY_PROFILE_AGE_MS) {
-				e->len = 0;
+			elapsed = RTOS_TIME_GET_PASSING_TIME_MS(profile->born);
+			if (elapsed >= RMESH_RNAT_AGE_MS) {
+				profile->len = 0;
 				continue;
 			}
 			p[0] = RMESH_RNAT_IE_ID_RNAT_PROFILE;
-			p[1] = e->len;
+			p[1] = profile->len;
 			p[2] = 0;
-			memcpy(p + 3, e->ie, e->len);
-			p += 3 + e->len;
-			pkt_len += 3 + e->len;
+			memcpy(p + 3, profile->ie, profile->len);
+			/* a relayed profile only ever gets older, so a replayed copy can't look fresher than the origin's */
+			elapsed += RMESH_RNAT_HOP_MS;
+			p[3 + ETH_ALEN] = (u8)elapsed;
+			p[3 + ETH_ALEN + 1] = (u8)(elapsed >> 8);
+			p += 3 + profile->len;
+			pkt_len += 3 + profile->len;
 		}
 		rtos_mutex_give(priv->relay_mutex);
 
@@ -224,7 +239,7 @@ static void rnat_adv_send_thread(void *param)
 		desc.buf_len = pkt_len;
 		wifi_send_raw_frame(&desc);
 
-		rtos_time_delay_ms(2000);
+		rtos_time_delay_ms(RMESH_RNAT_ADV_INTERVAL_MS);
 	}
 	rtos_mem_free(pframe);
 	rmesh_rnat_intercom_deinit();

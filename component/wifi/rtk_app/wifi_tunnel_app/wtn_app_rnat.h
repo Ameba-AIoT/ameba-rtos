@@ -39,7 +39,6 @@
 
 #define RNAT_ADV_MAX_NEIGHBOR	16
 #define RNAT_RELAY_PROFILE_MAX		8
-#define RNAT_RELAY_PROFILE_AGE_MS	20000
 
 #define RNAT_SOCKET_TEST_PORT	7654
 #define RNAT_SOCKET_TEST_INTERVAL_MS	3000
@@ -48,18 +47,17 @@
 #define RNAT_SOCKET_TEST_TCP_PORT	7655
 #define RNAT_SOCKET_TEST_TCP_MAX_CONN	RNAT_ADV_MAX_NEIGHBOR
 
-/* single profile IE value limit: mac + seq + own ip + ap_sta_num client ips (ap_sta_num is fixed at runtime and <= 60, so len fits u8) */
+/* single profile IE value limit: mac + age + own ip + ap_sta_num client ips (ap_sta_num is fixed at runtime and <= 60, so len fits u8) */
 #define RNAT_RELAY_IE_MAX	(ETH_ALEN + 2 + 4 + 4 * wifi_user_config.ap_sta_num)
 #define RNAT_RELAY_STRIDE	((sizeof(struct rnat_relay_profile) + RNAT_RELAY_IE_MAX + 3) & ~3)
 #define RNAT_RELAY_TBL_HDR	8
 #define RNAT_RELAY_ENTRY(tbl, i)	((struct rnat_relay_profile *)((tbl) + RNAT_RELAY_TBL_HDR + (i) * RNAT_RELAY_STRIDE))
 
-/* other rnats' profile IEs heard in ADVs, kept one per mac (highest seq) so each is relayed once in our own ADV */
+/* other rnats' profile IEs heard in ADVs, kept one per mac (latest born) so each is relayed once in our own ADV */
 struct rnat_relay_profile {
-	u32 ts;		/* last time seq advanced */
-	u16 seq;
+	u32 born;	/* local time the origin generated this profile at (rx time - age) */
 	u8 len;		/* 0 = free slot */
-	u8 ie[];	/* profile IE value: mac(6B), seq(2B LE), N * ip(4B) */
+	u8 ie[];	/* profile IE value: mac(6B), age(2B LE, rewritten when relayed), N * ip(4B) */
 };
 
 /* all app-layer rnat intercom runtime state; relay_tbl/relay_mutex are created in rmesh_rnat_intercom_init() */

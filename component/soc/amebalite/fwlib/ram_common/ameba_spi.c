@@ -513,6 +513,11 @@ bool SSI_TXGDMA_Init(
 	/*DMA block transfer size up to 65535 on lite, the value of this parameter must be no more than 65535*/
 //	assert_param(GDMA_InitStruct->GDMA_BlockSize <= 65535); //remove to avoid warning
 
+
+	/* the DMA request comes when the valid TX FIFO data is not more than the level: keep 8 free entries, which is the dst burst (8 items,
+	 * or 4 items for <= 8 bits frames). 56 is also the former default level set by SSI_Init */
+	SPIx->SPI_DMATDLR = SSI_TX_FIFO_DEPTH - 8;
+
 	GDMA_InitStruct->GDMA_SrcAddr = (u32)pTxData;
 
 	/*  Enable GDMA for TX */

@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <inttypes.h>
 
 /* Defining MPU_WRAPPERS_INCLUDED_FROM_API_FILE prevents task.h from redefining
 all the API functions to use the MPU wrappers.  That should only be done when
@@ -2628,7 +2629,7 @@ void QueueTraceDump(void)
 		if (QueueTraceList[i] != (QueueHandle_t)0) {
 			pxQueue = (Queue_t *)QueueTraceList[i];
 			// TODO
-			os_dump_printf("Queue 0x%08lx:\r\n", (uint32_t)pxQueue);
+			os_dump_printf("Queue 0x""%08" PRIx32":\r\n", (uint32_t)pxQueue);
 			os_dump_printf("\tID Number = %lu\r\n", uxQueueGetQueueNumber(pxQueue));
 			os_dump_printf("\tType = %s\r\n", QueueTypeString[ucQueueGetQueueType(pxQueue)]);
 #if ( ( configUSE_MUTEXES == 1 ) && ( INCLUDE_xSemaphoreGetMutexHolder == 1 ) )
@@ -2638,11 +2639,11 @@ void QueueTraceDump(void)
 
 				pTCB = pxQueue->u.xSemaphore.xMutexHolder;
 				if (pTCB != NULL) {
-					os_dump_printf("\tMutexHolder = 0x%08lx (%s)\r\n", (uint32_t)pTCB, GetTaskName(pTCB));
+					os_dump_printf("\tMutexHolder = 0x""%08" PRIx32" (%s)\r\n", (uint32_t)pTCB, GetTaskName(pTCB));
 				} else {
 					os_dump_printf("\tNo Task is Holding this Mutex\r\n");
 				}
-				os_dump_printf("\tMutexRecursiveCallCount = %lu\r\n", (uint32_t)pxQueue->u.xSemaphore.uxRecursiveCallCount);
+				os_dump_printf("\tMutexRecursiveCallCount = ""%" PRIu32"\r\n", (uint32_t)pxQueue->u.xSemaphore.uxRecursiveCallCount);
 			}
 #endif
 			if (!listLIST_IS_EMPTY(&pxQueue->xTasksWaitingToSend)) {

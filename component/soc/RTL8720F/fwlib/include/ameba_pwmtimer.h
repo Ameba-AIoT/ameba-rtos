@@ -978,7 +978,6 @@ _LONG_CALL_ void RTIM_SetEmgBrkDbcCnt(RTIM_TypeDef *TIMx, u16 Dbc_Cnt);
 _LONG_CALL_ void RTIM_SetFIFOFirstLevel(RTIM_TypeDef *TIMx, u16 FIFO_Level);
 _LONG_CALL_ void RTIM_ResetFIFO(RTIM_TypeDef *TIMx);
 _LONG_CALL_ void PWM_DmaCmd(RTIM_TypeDef *TIMx, u32 NewState);
-_LONG_CALL_ void PWM_DmaBurstSize(RTIM_TypeDef *TIMx, u32 msize);
 _LONG_CALL_ bool PWM_TXGDMA_Init(u32 Index, GDMA_InitTypeDef *GDMA_InitStruct, void *CallbackData, IRQ_FUN CallbackFunc, u8 *pTXData, u32 Length);
 _LONG_CALL_ void RTIM_DeadzoneCmd(RTIM_TypeDef *TIMx, u16 TIM_Channel, u32 NewState);
 _LONG_CALL_ void RTIM_SetPhaseSel(RTIM_TypeDef *TIMx, u16 TIM_Channel, u32 Phase);

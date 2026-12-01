@@ -100,7 +100,6 @@ void atio_uart_out_dma(char *buf, int len)
 
 	memcpy(buf_new, buf, len);
 
-	UART_TXDMAConfig(UART_DEV, DMA_TX_BURST_SIZE);
 	UART_TXDMACmd(UART_DEV, ENABLE);
 
 	ret = UART_TXGDMA_Init(uart_idx, &GDMA_InitStruct, (void *)buf_new, (IRQ_FUN)uart_dma_cb, buf_new, len);

@@ -12,27 +12,6 @@ static LOG_UART_PORT LOG_UART_IDX_FLAG[] = {
 };
 
 /**
- * @brief Configure LOGUART TX DMA burst size.
- * @param UARTLOG LOGUART device.
- * @param TxDmaBurstSize LOGUART TX DMA burst size.
- * @note LOGUART tx path2 log_fifo depth is 12 in hardware, so TxDmaBurstSize should be no more than 12.
- * @note TxDmaBurstSize should not be smaller than GDMA_DstMsize in function LOGUART_TXGDMA_Init();
- * 		For better performance, it is suggested to make TxDmaBurstSize equal GDMA_DstMsize, which is 8.
- * @return None
- */
-void LOGUART_TXDMAConfig(LOGUART_TypeDef *UARTLOG, u32 TxDmaBurstSize)
-{
-	u32 Temp;
-
-	/* Set LOGUART TX DMA burst size.*/
-	Temp = UARTLOG->LOGUART_UART_MISCR;
-	Temp &= ~LOGUART_MASK_TXDMA_BURSTSIZE;
-	Temp |= LOGUART_TXDMA_BURSTSIZE(TxDmaBurstSize);
-
-	UARTLOG->LOGUART_UART_MISCR = Temp;
-}
-
-/**
  * @brief Enable or disable LOGUART TX DMA.
  * @param UARTLOG LOGUART device.
  * @param NewState New state of LOGUART TX DMA.
@@ -88,6 +67,7 @@ bool LOGUART_TXGDMA_Init(
 )
 {
 	u8 GdmaChnl;
+	u32 Temp;
 
 	assert_param(GDMA_InitStruct != NULL);
 
@@ -112,6 +92,11 @@ bool LOGUART_TXGDMA_Init(
 	GDMA_InitStruct->GDMA_ChNum   = GdmaChnl;
 	GDMA_InitStruct->GDMA_IsrType = (BlockType | TransferType | ErrType);
 
+	/* the TX DMA request level equals the GDMA_DstMsize burst below */
+	Temp = UARTLOG->LOGUART_UART_MISCR;
+	Temp &= ~LOGUART_MASK_TXDMA_BURSTSIZE;
+	Temp |= LOGUART_TXDMA_BURSTSIZE(8);
+	UARTLOG->LOGUART_UART_MISCR = Temp;
 	GDMA_InitStruct->GDMA_DstMsize = MsizeEight;
 	GDMA_InitStruct->GDMA_DstDataWidth = TrWidthOneByte;
 	GDMA_InitStruct->GDMA_DstInc = NoChange;
