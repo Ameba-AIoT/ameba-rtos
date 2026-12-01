@@ -47,6 +47,15 @@ void rtw_rrm_enable(void)
 
 }
 
+void rtw_rrm_dot11k_bcn_accum_rpt_reset(void)
+{
+
+}
+
+void rtw_rrmapi_ess_scan_accumulate(void *a)
+{
+	UNUSED(a);
+}
 
 void rtw_rrmapi_nb_discover(void)
 {
