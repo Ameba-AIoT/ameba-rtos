@@ -11,7 +11,6 @@
 * *************************************************************************************
 */
 
-#include <math.h>
 #include "light_xyl.h"
 #include "delay_execution.h"
 #if MODEL_ENABLE_DELAY_MSG_RSP
@@ -36,34 +35,35 @@ typedef struct
     bool use_transition;
 } light_xyl_process_result_t;
 
-double light_xyl_x_to_cie1931_x(uint16_t xyl_x)
+float light_xyl_x_to_cie1931_x(uint16_t xyl_x)
 {
-    return xyl_x / 65535.0;
+    return xyl_x / 65535.0f;
 }
 
-uint16_t light_cie1931_x_to_xyl_x(double cie1931_x)
+uint16_t light_cie1931_x_to_xyl_x(float cie1931_x)
 {
     return cie1931_x * 65535;
 }
 
-double light_xyl_y_to_cie1931_y(uint16_t xyl_y)
+float light_xyl_y_to_cie1931_y(uint16_t xyl_y)
 {
-    return xyl_y / 65535.0;
+    return xyl_y / 65535.0f;
 }
 
-uint16_t light_cie1931_y_to_xyl_y(double cie1931_y)
+uint16_t light_cie1931_y_to_xyl_y(float cie1931_y)
 {
     return cie1931_y * 65535;
 }
 
 uint16_t light_intensity_to_xyl_lightness(uint16_t intensity)
 {
-    return (uint16_t)(65535 * sqrt(intensity / 65535.0));
+    /* 65535 * sqrt(intensity / 65535) == sqrt(intensity * 65535) */
+    return plt_isqrt((uint32_t)intensity * 65535);
 }
 
 uint16_t light_xyl_lightness_to_internsity(uint16_t lightness)
 {
-    return (uint16_t)(lightness / 65535.0 * lightness);
+    return (uint16_t)((uint32_t)lightness * lightness / 65535);
 }
 
 static mesh_msg_send_cause_t light_xyl_server_send(mesh_model_info_p pmodel_info,
@@ -89,7 +89,7 @@ static mesh_msg_send_cause_t light_xyl_status(mesh_model_info_p pmodel_info, uin
                                               bool optional, generic_transition_time_t remaining_time,
                                               uint32_t delay_time)
 {
-    light_xyl_status_t msg;
+    light_xyl_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_STATUS);
     uint16_t msg_len;
     if (optional)
@@ -111,7 +111,7 @@ static mesh_msg_send_cause_t light_xyl_target_status(mesh_model_info_p pmodel_in
                                                      bool optional, generic_transition_time_t remaining_time,
                                                      uint32_t delay_time)
 {
-    light_xyl_target_status_t msg;
+    light_xyl_target_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_TARGET_STATUS);
     uint16_t msg_len;
     if (optional)
@@ -168,7 +168,7 @@ static void light_xyl_state_change_publish(const mesh_model_info_p pmodel_info, 
 mesh_msg_send_cause_t light_xyl_default_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                                uint16_t app_key_index, light_xyl_t xyl, uint32_t delay_time)
 {
-    light_xyl_default_status_t msg;
+    light_xyl_default_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_DEFAULT_STATUS);
     msg.xyl = xyl;
     return light_xyl_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg), app_key_index,
@@ -179,7 +179,7 @@ mesh_msg_send_cause_t light_xyl_range_status(mesh_model_info_p pmodel_info, uint
                                              uint16_t app_key_index, generic_stat_t status, uint16_t xyl_x_range_min, uint16_t xyl_x_range_max,
                                              uint16_t xyl_y_range_min, uint16_t xyl_y_range_max, uint32_t delay_time)
 {
-    light_xyl_range_status_t msg;
+    light_xyl_range_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_RANGE_STATUS);
     msg.status_code = status;
     msg.xyl_x_range_min = xyl_x_range_min;
@@ -208,7 +208,7 @@ static int32_t light_xyl_trans_step_change(const mesh_model_info_p pmodel_info,
 {
     UNUSED(type);
     int32_t ret = MODEL_SUCCESS;
-    light_xyl_server_set_t set_data;
+    light_xyl_server_set_t set_data = {};
     light_xyl_info_t *pxyl_info = pmodel_info->pargs;
     if (NULL == pxyl_info)
     {
@@ -250,7 +250,7 @@ static light_xyl_t light_xyl_process(const mesh_model_info_p pmodel_info,
     xyl_after_set = xyl_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_xyl_server_set_t trans_set_data;
+    light_xyl_server_set_t trans_set_data = {};
     trans_set_data.xyl = target_xyl;
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
@@ -317,8 +317,8 @@ static int32_t light_xyl_delay_execution(mesh_model_info_t *pmodel_info, uint32_
                 .state_changed = FALSE,
                 .use_transition = FALSE
             };
-            generic_transition_time_t trans_time;
-            light_xyl_t target_xyl;
+            generic_transition_time_t trans_time = {};
+            light_xyl_t target_xyl = {};
             pxyl_info->delay_time = 0;
             target_xyl = pxyl_info->target_xyl;
             trans_time = pxyl_info->trans_time;
@@ -358,7 +358,7 @@ static bool light_xyl_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_xyl_get_t))
         {
             light_xyl_info_t *pxyl_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (pxyl_info->delay_time > 0)
             {
                 remaining_time = pxyl_info->trans_time;
@@ -429,7 +429,7 @@ static bool light_xyl_server_receive(mesh_msg_p pmesh_msg)
                 pxyl_info->trans_time = trans_time;
                 pxyl_info->delay_time = delay_time;
 
-                light_xyl_t present_xyl;
+                light_xyl_t present_xyl = {};
                 light_xyl_process_result_t result =
                 {
                     .state_changed = FALSE,
@@ -487,7 +487,7 @@ static bool light_xyl_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_xyl_target_get_t))
         {
             light_xyl_info_t *pxyl_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (pxyl_info->delay_time > 0)
             {
                 remaining_time = pxyl_info->trans_time;

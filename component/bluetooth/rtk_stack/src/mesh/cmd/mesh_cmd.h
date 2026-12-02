@@ -196,12 +196,6 @@ extern "C"  {
      user_cmd_fn_deinit\
     },\
     {\
-     "dfudis",\
-     "dfudis [conn id]\n\r",\
-     "Start discovery dfu service\n\r",\
-     user_cmd_dfu_start_discover\
-    },\
-    {\
      "hbpub",\
      "hbpub [dst] [count] [period]\n\r",\
      "Publish heartbeat\n\r",\
@@ -316,9 +310,6 @@ user_cmd_parse_result_t user_cmd_proxy_cfg_remove_addr(user_cmd_parse_value_t *p
 user_cmd_parse_result_t user_cmd_proxy_cfg_directed_proxy_control(user_cmd_parse_value_t
                                                                   *pparse_value);
 
-user_cmd_parse_result_t user_cmd_dfu_start_discover(user_cmd_parse_value_t *pparse_value);
-user_cmd_parse_result_t user_cmd_dfu_read_character(user_cmd_parse_value_t *pparse_value);
-user_cmd_parse_result_t user_cmd_dfu_cccd_operate(user_cmd_parse_value_t *pparse_value);
 
 user_cmd_parse_result_t user_cmd_log_set(user_cmd_parse_value_t *pparse_value);
 user_cmd_parse_result_t user_cmd_time(user_cmd_parse_value_t *pparse_value);

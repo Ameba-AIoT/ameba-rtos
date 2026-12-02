@@ -56,7 +56,7 @@ mesh_msg_send_cause_t fw_dist_recvs_add(uint16_t dst, uint16_t app_key_index,
 
 mesh_msg_send_cause_t fw_dist_recvs_delete_all(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_recvs_delete_all_t msg;
+    fw_dist_recvs_delete_all_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_RECVS_DELETE_ALL);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -65,7 +65,7 @@ mesh_msg_send_cause_t fw_dist_recvs_delete_all(uint16_t dst, uint16_t app_key_in
 mesh_msg_send_cause_t fw_dist_recvs_get(uint16_t dst, uint16_t app_key_index, uint16_t first_index,
                                         uint16_t entries_limit)
 {
-    fw_dist_recvs_get_t msg;
+    fw_dist_recvs_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_RECVS_GET);
     msg.first_index = first_index;
     msg.entries_limit = entries_limit;
@@ -75,7 +75,7 @@ mesh_msg_send_cause_t fw_dist_recvs_get(uint16_t dst, uint16_t app_key_index, ui
 
 mesh_msg_send_cause_t fw_dist_caps_get(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_caps_get_t msg;
+    fw_dist_caps_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_CAPS_GET);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -83,7 +83,7 @@ mesh_msg_send_cause_t fw_dist_caps_get(uint16_t dst, uint16_t app_key_index)
 
 mesh_msg_send_cause_t fw_dist_get(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_get_t msg;
+    fw_dist_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_GET);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -92,7 +92,7 @@ mesh_msg_send_cause_t fw_dist_get(uint16_t dst, uint16_t app_key_index)
 mesh_msg_send_cause_t fw_dist_start(uint16_t dst, uint16_t app_key_index,
                                     fw_dist_start_data_t start, uint8_t dist_dst_len)
 {
-    fw_dist_start_t msg;
+    fw_dist_start_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_START);
     msg.dist_app_key_index = start.dist_app_key_index;
     msg.dist_ttl = start.dist_ttl;
@@ -109,7 +109,7 @@ mesh_msg_send_cause_t fw_dist_start(uint16_t dst, uint16_t app_key_index,
 
 mesh_msg_send_cause_t fw_dist_suspend(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_suspend_t msg;
+    fw_dist_suspend_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_SUSPEND);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -117,7 +117,7 @@ mesh_msg_send_cause_t fw_dist_suspend(uint16_t dst, uint16_t app_key_index)
 
 mesh_msg_send_cause_t fw_dist_cancel(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_cancel_t msg;
+    fw_dist_cancel_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_CANCEL);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -125,7 +125,7 @@ mesh_msg_send_cause_t fw_dist_cancel(uint16_t dst, uint16_t app_key_index)
 
 mesh_msg_send_cause_t fw_dist_apply(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_apply_t msg;
+    fw_dist_apply_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_APPLY);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -133,7 +133,7 @@ mesh_msg_send_cause_t fw_dist_apply(uint16_t dst, uint16_t app_key_index)
 
 mesh_msg_send_cause_t fw_dist_upload_get(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_upload_get_t msg;
+    fw_dist_upload_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_UPLOAD_GET);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -194,7 +194,7 @@ mesh_msg_send_cause_t fw_dist_upload_oob_start(uint16_t dst, uint16_t app_key_in
 
 mesh_msg_send_cause_t fw_dist_upload_cancel(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_upload_cancel_t msg;
+    fw_dist_upload_cancel_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_UPLOAD_CANCEL);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -223,7 +223,7 @@ mesh_msg_send_cause_t fw_dist_fw_get(uint16_t dst, uint16_t app_key_index, uint8
 mesh_msg_send_cause_t fw_dist_fw_get_by_index(uint16_t dst, uint16_t app_key_index,
                                               uint16_t dist_fw_image_index)
 {
-    fw_dist_fw_get_by_index_t msg;
+    fw_dist_fw_get_by_index_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_FW_GET_BY_INDEX);
     msg.dist_fw_image_idx = dist_fw_image_index;
 
@@ -252,7 +252,7 @@ mesh_msg_send_cause_t fw_dist_fw_delete(uint16_t dst, uint16_t app_key_index, ui
 
 mesh_msg_send_cause_t fw_dist_fw_delete_all(uint16_t dst, uint16_t app_key_index)
 {
-    fw_dist_fw_delete_all_t msg;
+    fw_dist_fw_delete_all_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_DIST_FW_DELETE_ALL);
 
     return fw_dist_server_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -265,11 +265,12 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
     switch (pmesh_msg->access_opcode)
     {
     case MESH_MSG_FW_DIST_RECVS_STATUS:
+        if (pmesh_msg->msg_len == sizeof(fw_dist_recvs_status_t))
         {
             fw_dist_recvs_status_t *pmsg = (fw_dist_recvs_status_t *)pbuffer;
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_recvs_status_t status_data;
+                fw_dist_client_recvs_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.status = pmsg->status;
                 status_data.recvs_list_cnt = pmsg->recvs_list_cnt;
@@ -280,25 +281,26 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_FW_DIST_RECVS_LIST:
+        if (pmesh_msg->msg_len >= sizeof(fw_dist_recvs_list_t))
         {
             fw_dist_recvs_list_t *pmsg = (fw_dist_recvs_list_t *)pbuffer;
+            uint16_t entries_cnt = (pmesh_msg->msg_len - sizeof(fw_dist_recvs_list_t)) / sizeof(
+                                       fw_update_node_t);
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_recvs_list_t list_data;
+                fw_dist_client_recvs_list_t list_data = {};
                 list_data.src = pmesh_msg->src;
                 list_data.recvs_list_cnt = pmsg->recvs_list_cnt;
                 list_data.first_index = pmsg->first_index;
                 list_data.pentries = pmsg->entries;
-                list_data.entries_cnt = (pmesh_msg->msg_len - sizeof(fw_dist_recvs_list_t)) / sizeof(
-                                            fw_update_node_t);
+                list_data.entries_cnt = entries_cnt;
                 fw_dist_client.model_data_cb(&fw_dist_client, FW_DIST_CLIENT_RECVS_LIST, &list_data);
             }
             printi("fw dist receivers list: src 0x%04x, recvs_list_cnt %d, first_index %d",
                    pmesh_msg->src, pmsg->recvs_list_cnt, pmsg->first_index);
 
             fw_update_node_t *pentries = pmsg->entries;
-            for (uint8_t i = 0;
-                 i < (pmesh_msg->msg_len - sizeof(fw_dist_recvs_list_t)) / sizeof(fw_update_node_t); ++i)
+            for (uint16_t i = 0; i < entries_cnt; ++i)
             {
                 printi("addr 0x%04x, retrieved_update_phase %d, update_status %d, transfer_status %d, transfer_progress %d, update_fw_image_idx %d",
                        pentries->addr, pentries->retrieved_update_phase, pentries->update_status,
@@ -308,11 +310,12 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_FW_DIST_CAPS_STATUS:
+        if (pmesh_msg->msg_len >= sizeof(fw_dist_caps_status_t))
         {
             fw_dist_caps_status_t *pmsg = (fw_dist_caps_status_t *)pbuffer;
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_caps_status_t status_data;
+                fw_dist_client_caps_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.dist_caps.max_dist_recvs_list_size = pmsg->max_dist_recvs_list_size;
                 status_data.dist_caps.max_fw_images_list_size = pmsg->max_fw_images_list_size;
@@ -334,11 +337,15 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_FW_DIST_STATUS:
+        if (pmesh_msg->msg_len >= MEMBER_OFFSET(fw_dist_status_t, dist_multicast_addr))
         {
-            fw_dist_status_t *pmsg = (fw_dist_status_t *)pbuffer;
+            /* optional fields are absent in the short format */
+            fw_dist_status_t msg = {0};
+            memcpy(&msg, pbuffer, pmesh_msg->msg_len < sizeof(msg) ? pmesh_msg->msg_len : sizeof(msg));
+            fw_dist_status_t *pmsg = &msg;
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_dist_status_t status_data;
+                fw_dist_client_dist_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.status = pmsg->status;
                 status_data.phase = pmsg->phase;
@@ -360,11 +367,12 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_FW_DIST_UPLOAD_STATUS:
+        if (pmesh_msg->msg_len >= MEMBER_OFFSET(fw_dist_upload_status_t, phase) + 1)
         {
             fw_dist_upload_status_t *pmsg = (fw_dist_upload_status_t *)pbuffer;
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_upload_status_t status_data;
+                fw_dist_client_upload_status_t status_data = {0};
                 status_data.src = pmesh_msg->src;
                 status_data.status = pmsg->status;
                 status_data.phase = pmsg->phase;
@@ -382,18 +390,19 @@ bool fw_dist_client_receive(mesh_msg_p pmesh_msg)
                 fw_dist_client.model_data_cb(&fw_dist_client, FW_DIST_CLIENT_UPLOAD_STATUS, &status_data);
             }
 
-            printi("receive fw dist upload status: src 0x%04x, status %d, phase %d, upload_progress %d, upload oob %d, upload_fw_id =",
-                   pmesh_msg->src, pmsg->status, pmsg->phase, pmsg->upload_progress, pmsg->upload_type);
+            printi("receive fw dist upload status: src 0x%04x, status %d, phase %d, upload_fw_id =",
+                   pmesh_msg->src, pmsg->status, pmsg->phase);
             dprinti(pmsg->upload_fw_id, pmesh_msg->msg_len > sizeof(fw_dist_upload_status_t) ?
                     (pmesh_msg->msg_len > sizeof(fw_dist_upload_status_t)) : 0);
         }
         break;
     case MESH_MSG_FW_DIST_FW_STATUS:
+        if (pmesh_msg->msg_len >= sizeof(fw_dist_fw_status_t))
         {
             fw_dist_fw_status_t *pmsg = (fw_dist_fw_status_t *)pbuffer;
             if (fw_dist_client.model_data_cb)
             {
-                fw_dist_client_fw_status_t status_data;
+                fw_dist_client_fw_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.status = pmsg->status;
                 status_data.entry_cnt = pmsg->entry_cnt;

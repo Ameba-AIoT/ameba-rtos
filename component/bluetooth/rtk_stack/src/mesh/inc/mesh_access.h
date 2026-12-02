@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_access.h
-  * @brief    Head file for mesh access layer.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2015-8-27
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_ACCESS_H
 #define _MESH_ACCESS_H
 

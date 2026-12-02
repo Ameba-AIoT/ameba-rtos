@@ -38,7 +38,7 @@ static mesh_msg_send_cause_t fw_update_client_send(uint16_t dst, uint16_t app_ke
 mesh_msg_send_cause_t fw_update_info_get(uint16_t dst, uint16_t app_key_index, uint8_t first_index,
                                          uint8_t entries_limit)
 {
-    fw_update_info_get_t msg;
+    fw_update_info_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_UPDATE_INFO_GET);
     msg.first_index = first_index;
     msg.entries_limit = entries_limit;
@@ -68,7 +68,7 @@ mesh_msg_send_cause_t fw_update_fw_metadata_check(uint16_t dst, uint16_t app_key
 
 mesh_msg_send_cause_t fw_update_get(uint16_t dst, uint16_t app_key_index)
 {
-    fw_update_get_t msg;
+    fw_update_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_UPDATE_GET);
     return fw_update_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(fw_update_get_t));
 }
@@ -103,14 +103,14 @@ mesh_msg_send_cause_t fw_update_start(uint16_t dst, uint16_t app_key_index, uint
 
 mesh_msg_send_cause_t fw_update_cancel(uint16_t dst, uint16_t app_key_index)
 {
-    fw_update_cancel_t msg;
+    fw_update_cancel_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_UPDATE_CANCEL);
     return fw_update_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t fw_update_apply(uint16_t dst, uint16_t app_key_index)
 {
-    fw_update_apply_t msg;
+    fw_update_apply_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FW_UPDATE_APPLY);
     return fw_update_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -133,12 +133,27 @@ bool fw_update_client_receive(mesh_msg_p pmesh_msg)
             uint16_t data_len = pmesh_msg->msg_len - sizeof(fw_update_info_status_t);
             if (data_len > 0)
             {
-                while ((pdata - pmsg->fw_info_list) < data_len)
+                uint16_t remain_len = data_len;
+                while (remain_len > 0)
                 {
                     uint8_t fw_id_len = *pdata++;
+                    remain_len --;
+                    if (fw_id_len > sizeof(fw_id_t) || remain_len < fw_id_len + 1)
+                    {
+                        printe("receive fw update info status: invalid fw id length %d", fw_id_len);
+                        return true;
+                    }
                     pdata += fw_id_len;
+                    remain_len -= fw_id_len;
                     uint8_t uri_len = *pdata ++;
+                    remain_len --;
+                    if (remain_len < uri_len)
+                    {
+                        printe("receive fw update info status: invalid uri length %d", uri_len);
+                        return true;
+                    }
                     pdata += uri_len;
+                    remain_len -= uri_len;
                     fw_info_cnt ++;
                 }
             }
@@ -170,7 +185,7 @@ bool fw_update_client_receive(mesh_msg_p pmesh_msg)
 
             if (fw_update_client.model_data_cb)
             {
-                fw_update_client_info_status_t status_data;
+                fw_update_client_info_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.fw_info_list_cnt = pmsg->fw_info_list_cnt;
                 status_data.first_index = pmsg->first_index;
@@ -191,7 +206,7 @@ bool fw_update_client_receive(mesh_msg_p pmesh_msg)
             fw_update_fw_metadata_status_t *pmsg = (fw_update_fw_metadata_status_t *)pbuffer;
             if (fw_update_client.model_data_cb)
             {
-                fw_update_client_fw_metadata_status_t metadata_data;
+                fw_update_client_fw_metadata_status_t metadata_data = {};
                 metadata_data.src = pmesh_msg->src;
                 metadata_data.status = pmsg->status;
                 metadata_data.addi_info = pmsg->addi_info;
@@ -206,8 +221,7 @@ bool fw_update_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_FW_UPDATE_STATUS:
         {
             fw_update_status_t *pmsg = (fw_update_status_t *)pbuffer;
-            fw_update_client_status_t status_data;
-            memset(&status_data, 0, sizeof(status_data));
+            fw_update_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.app_key_index = pmesh_msg->app_key_index;
             status_data.status = pmsg->status;

@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     gap_scheduler.h
-  * @brief    Head file for mesh gap scheduler.
-  * @details  The dedicated gap layer designed for mesh.
-  * @author   bill
-  * @date     2019-7-22
-  * @version  v2.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion **/
 #ifndef GAP_SCHEDULER_H
 #define GAP_SCHEDULER_H
 
@@ -42,11 +34,12 @@ BEGIN_DECLS
 #define GAP_ADTYPE_MESH_MSG                     GAP_ADTYPE_MESH_PACKET
 #define GAP_ADTYPE_PB_ADV                       GAP_ADTYPE_MESH_PB_ADV
 
-#define GAP_SCHED_ADV_PARALLEL                  1
+#define GAP_SCHED_ADV_HW_TIMER                  0 //!< Implement millisecond-level delay using hardware timers, as the OS default precision is 10ms.
+#define GAP_SCHED_ADV_PARALLEL                  1 //!< The transport layer can send segmented packets in parallel.
 #define GAP_SCHED_TASK_GUARD                    1
-
-#define GAP_SCHED_SCAN_ALL_THE_TIME             1
-#define GAP_SCHED_ONE_SHOT_ADV                  1 //!< adv
+#define GAP_SCHED_SCAN_ALL_THE_TIME             1 //!< When advertising, the Controller will automatically enable/disable scan.
+#define GAP_SCHED_ONE_SHOT_ADV                  1 //!< One shot adv.
+#define GAP_SCHED_VENDOR_CMD                    0 //!< Implement HCI vendor command.
 // RTK porting:only AmebaDplus support bt5 ae
 // NOTICE!!!:mesh stack formal bt mesh normal lib and coded phy lib separately;
 // The difference is all in GAP_SCHED_BT5_AE, should take care of the corresponding part when update corrent mesh lib
