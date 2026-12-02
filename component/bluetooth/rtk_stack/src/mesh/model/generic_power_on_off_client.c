@@ -32,7 +32,7 @@ mesh_msg_send_cause_t generic_on_power_up_get(const mesh_model_info_p pmodel_inf
                                               uint16_t dst,
                                               uint16_t app_key_index)
 {
-    generic_on_power_up_get_t msg;
+    generic_on_power_up_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ON_POWER_UP_GET);
     return generic_power_on_off_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                             sizeof(msg));
@@ -43,7 +43,7 @@ mesh_msg_send_cause_t generic_on_power_up_set(const mesh_model_info_p pmodel_inf
                                               uint16_t app_key_index,
                                               generic_on_power_up_t on_power_up, bool ack)
 {
-    generic_on_power_up_set_t msg;
+    generic_on_power_up_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ON_POWER_UP_SET);

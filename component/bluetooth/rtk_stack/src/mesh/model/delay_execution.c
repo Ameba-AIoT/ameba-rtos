@@ -78,7 +78,7 @@ static void delay_execution_timeout_handle(void *ptimer)
 
     if (pcur != &delay_list_head)
     {
-        mesh_inner_msg_t msg;
+        mesh_inner_msg_t msg = {};
         msg.type = MESH_MODEL_DELAY_EXECUTION_TIMEOUT;
         msg.pbuf = pexecute;
         if (!mesh_inner_msg_send(&msg))

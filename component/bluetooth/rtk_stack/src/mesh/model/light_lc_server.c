@@ -54,7 +54,7 @@ static mesh_msg_send_cause_t light_lc_server_send(mesh_model_info_p pmodel_info,
 static mesh_msg_send_cause_t light_lc_mode_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                                   uint16_t app_key_index, uint8_t mode, uint32_t delay_time)
 {
-    light_lc_mode_status_t msg;
+    light_lc_mode_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_MODE_STATUS);
     msg.mode = mode;
     return light_lc_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(light_lc_mode_status_t),
@@ -65,7 +65,7 @@ static mesh_msg_send_cause_t light_lc_mode_status(mesh_model_info_p pmodel_info,
 static mesh_msg_send_cause_t light_lc_om_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index, uint8_t mode, uint32_t delay_time)
 {
-    light_lc_om_status_t msg;
+    light_lc_om_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_OM_STATUS);
     msg.mode = mode;
     return light_lc_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg), app_key_index,
@@ -78,7 +78,7 @@ static mesh_msg_send_cause_t light_lc_light_on_off_status(mesh_model_info_p pmod
                                                           generic_on_off_t target, generic_transition_time_t trans_time,
                                                           uint32_t delay_time)
 {
-    light_lc_light_on_off_status_t msg;
+    light_lc_light_on_off_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_LIGHT_ON_OFF_STATUS);
     uint16_t msg_len = 0;
     if (optional)
@@ -249,7 +249,7 @@ static int32_t light_lc_light_on_off_trans_step_change(const mesh_model_info_p p
 {
     UNUSED(type);
     int32_t ret = MODEL_SUCCESS;
-    light_lc_server_set_light_on_off_t set_data;
+    light_lc_server_set_light_on_off_t set_data = {};
     light_lc_info_t *plc_info = pmodel_info->pargs;
     if (NULL == plc_info)
     {
@@ -289,7 +289,7 @@ static generic_on_off_t light_lc_light_on_off_process(const mesh_model_info_p pm
     on_off_after_set = on_off_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_lc_server_set_light_on_off_t trans_set_data;
+    light_lc_server_set_light_on_off_t trans_set_data = {};
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
     trans_set_data.light_on_off = target_on_off;
@@ -521,7 +521,7 @@ static bool light_lc_server_receive(mesh_msg_p pmesh_msg)
             /* get target on/off status*/
             light_lc_info_t *plc_info = pmodel_info->pargs;
             /* get remaining time */
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (plc_info->delay_time > 0)
             {
                 remaining_time = plc_info->trans_time;
@@ -572,7 +572,7 @@ static bool light_lc_server_receive(mesh_msg_p pmesh_msg)
                 if (!trans_exist && GENERIC_TRANSITION_NUM_STEPS_IMMEDIATE == trans_time.num_steps)
                 {
                     /* calculate transition time */
-                    light_lc_server_get_sm_transition_time_t get_data;
+                    light_lc_server_get_sm_transition_time_t get_data = {};
                     get_data.light_on_off = pmsg->light_on_off;
                     get_data.sm_trans_time.num_steps = GENERIC_TRANSITION_NUM_STEPS_IMMEDIATE;
                     get_data.sm_trans_time.step_resolution = 0;
@@ -652,7 +652,7 @@ static bool light_lc_server_receive(mesh_msg_p pmesh_msg)
 static int32_t light_lc_server_publish(mesh_model_info_p pmodel_info, bool retrans)
 {
     UNUSED(retrans);
-    generic_transition_time_t remaining_time;
+    generic_transition_time_t remaining_time = {};
     light_lc_light_on_off_status(pmodel_info, 0, 0, get_present_light_on_off(pmodel_info), FALSE,
                                  GENERIC_OFF,
                                  remaining_time, 0);

@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     provision_provisioner.h
-  * @brief    Head file for provisioner.
-  * @details  Data structs and external functions declaration.
-  * @author   bill
-  * @date     2015-11-09
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROVISION_PROVISIONER_H_
 #define _PROVISION_PROVISIONER_H_
 
@@ -173,6 +165,34 @@ bool prov_send_prov(prov_ctx_p pprov_ctx, uint8_t *pdata, uint16_t len);
  * @brief initialize provision resources
  */
 void prov_init_prov(void);
+
+#if MESH_CBP
+/**
+ * @brief request the provisioning record ID list from the provisionee
+ *
+ * The result is delivered via @ref PROV_CB_TYPE_RECORDS_LIST. Only allowed after
+ * the bearer is opened and before prov_invite(), with no other record request pending.
+ * @return operation result
+ */
+bool prov_records_get(void);
+
+/**
+ * @brief retrieve one complete provisioning record with auto fragmentation
+ *
+ * The stack sends Provisioning Record Request PDUs until the whole record is
+ * received, then delivers it via @ref PROV_CB_TYPE_RECORD_DATA. prov_invite()
+ * is rejected while the retrieval is ongoing. The app is responsible for the
+ * certificate validation required by Mesh Protocol v1.1 section 5.5.1.
+ * @param[in] record_id: the record to retrieve
+ * @return operation result
+ */
+bool prov_record_retrieve(prov_record_id_t record_id);
+
+/**
+ * @brief abort an ongoing provisioning record operation and free the received data
+ */
+void prov_record_retrieve_stop(void);
+#endif
 
 ///@cond
 void prov_assign_free(prov_ctx_p pprov_ctx);

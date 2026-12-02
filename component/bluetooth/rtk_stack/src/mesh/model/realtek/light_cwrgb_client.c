@@ -30,7 +30,7 @@ static mesh_msg_send_cause_t light_cwrgb_client_send(mesh_model_info_p pmodel_in
 mesh_msg_send_cause_t light_cwrgb_get(mesh_model_info_p pmodel_info, uint16_t dst,
                                       uint16_t app_key_index)
 {
-    light_cwrgb_get_t msg;
+    light_cwrgb_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CWRGB_GET);
     return light_cwrgb_client_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg), app_key_index);
 }
@@ -38,7 +38,7 @@ mesh_msg_send_cause_t light_cwrgb_get(mesh_model_info_p pmodel_info, uint16_t ds
 mesh_msg_send_cause_t light_cwrgb_set(mesh_model_info_p pmodel_info, uint16_t dst,
                                       uint16_t app_key_index, uint8_t cwrgb[5], bool ack)
 {
-    light_cwrgb_set_t msg;
+    light_cwrgb_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CWRGB_SET);

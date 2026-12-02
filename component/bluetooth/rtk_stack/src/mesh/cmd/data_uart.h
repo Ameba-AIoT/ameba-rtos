@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     data_uart.h
-  * @brief    Head file for Data uart operations.
-  * @details  Data uart init and print vital data through data uart.
-  * @author   bill
-  * @date     2015-03-19
-  * @version  v2.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _DATA_UART_H_
 #define _DATA_UART_H_
