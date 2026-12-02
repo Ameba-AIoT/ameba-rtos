@@ -61,7 +61,7 @@ mesh_msg_send_cause_t datatrans_write(const mesh_model_info_p pmodel_info, uint1
 mesh_msg_send_cause_t datatrans_read(const mesh_model_info_p pmodel_info, uint16_t dst,
                                      uint16_t app_key_index, uint16_t read_len)
 {
-    datatrans_read_t msg;
+    datatrans_read_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DATATRANS_READ);
     msg.read_len = read_len;
     return datatrans_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
@@ -81,7 +81,7 @@ static bool datatrans_client_receive(mesh_msg_p pmesh_msg)
 
             if (NULL != pmesh_msg->pmodel_info->model_data_cb)
             {
-                datatrans_client_status_t status_data;
+                datatrans_client_status_t status_data = {};
                 status_data.status = pmsg->status;
                 status_data.written_len = pmsg->written_len;
                 pmesh_msg->pmodel_info->model_data_cb(pmesh_msg->pmodel_info, DATATRANS_CLIENT_STATUS,
@@ -94,7 +94,7 @@ static bool datatrans_client_receive(mesh_msg_p pmesh_msg)
             datatrans_data_t *pmsg = (datatrans_data_t *)pbuffer;
             if (NULL != pmesh_msg->pmodel_info->model_data_cb)
             {
-                datatrans_client_data_t read_data;
+                datatrans_client_data_t read_data = {};
                 read_data.data_len = pmesh_msg->msg_len - sizeof(datatrans_data_t);
                 read_data.data = pmsg->data;
                 pmesh_msg->pmodel_info->model_data_cb(pmesh_msg->pmodel_info, DATATRANS_CLIENT_DATA,

@@ -1,15 +1,8 @@
-/**
-*********************************************************************************************************
-*               Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*********************************************************************************************************
-* @file      light_client_app.h
-* @brief     Smart mesh light demo application
-* @details
-* @author    bill
-* @date      2018-1-4
-* @version   v1.0
-* *********************************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _LIGHT_CLIENT_APP_H
 #define _LIGHT_CLIENT_APP_H

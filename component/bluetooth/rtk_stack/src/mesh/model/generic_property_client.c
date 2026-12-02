@@ -29,7 +29,7 @@ static mesh_msg_send_cause_t generic_property_client_send(const mesh_model_info_
 mesh_msg_send_cause_t generic_user_properties_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                   uint16_t app_key_index)
 {
-    generic_user_properties_get_t msg;
+    generic_user_properties_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_USER_PROPERTIES_GET);
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -37,7 +37,7 @@ mesh_msg_send_cause_t generic_user_properties_get(const mesh_model_info_p pmodel
 mesh_msg_send_cause_t generic_user_property_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index, uint16_t property_id)
 {
-    generic_user_property_get_t msg;
+    generic_user_property_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_USER_PROPERTY_GET);
     msg.property_id = property_id;
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -76,7 +76,7 @@ mesh_msg_send_cause_t generic_admin_properties_get(const mesh_model_info_p pmode
                                                    uint16_t dst,
                                                    uint16_t app_key_index)
 {
-    generic_admin_properties_get_t msg;
+    generic_admin_properties_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ADMIN_PROPERTIES_GET);
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -84,7 +84,7 @@ mesh_msg_send_cause_t generic_admin_properties_get(const mesh_model_info_p pmode
 mesh_msg_send_cause_t generic_admin_property_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                  uint16_t app_key_index, uint16_t property_id)
 {
-    generic_admin_property_get_t msg;
+    generic_admin_property_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ADMIN_PROPERTY_GET);
     msg.property_id = property_id;
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -126,7 +126,7 @@ mesh_msg_send_cause_t generic_manufacturer_properties_get(const mesh_model_info_
                                                           uint16_t dst,
                                                           uint16_t app_key_index)
 {
-    generic_manufacturer_properties_get_t msg;
+    generic_manufacturer_properties_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_MANUFACTURER_PROPERTIES_GET);
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -135,7 +135,7 @@ mesh_msg_send_cause_t generic_manufacturer_property_get(const mesh_model_info_p 
                                                         uint16_t dst,
                                                         uint16_t app_key_index, uint16_t property_id)
 {
-    generic_manufacturer_property_get_t msg;
+    generic_manufacturer_property_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_MANUFACTURER_PROPERTY_GET);
     msg.property_id = property_id;
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -146,7 +146,7 @@ mesh_msg_send_cause_t generic_manufacturer_property_set(const mesh_model_info_p 
                                                         uint16_t app_key_index, uint16_t property_id, uint8_t property_access,
                                                         bool ack)
 {
-    generic_manufacturer_property_set_t msg;
+    generic_manufacturer_property_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_MANUFACTURER_PROPERTY_SET);
@@ -166,7 +166,7 @@ mesh_msg_send_cause_t generic_client_properties_get(const mesh_model_info_p pmod
                                                     uint16_t dst,
                                                     uint16_t app_key_index, uint16_t property_id)
 {
-    generic_client_properties_get_t msg;
+    generic_client_properties_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_CLIENT_PROPERTIES_GET);
     msg.property_id = property_id;
     return generic_property_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -187,7 +187,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_user_properties_status_t *pmsg = (generic_user_properties_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_properties_client_status_t status_data;
+                generic_properties_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.pproperty_ids = NULL;
                 status_data.num_ids = 0;
@@ -207,7 +207,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_user_property_status_t *pmsg = (generic_user_property_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_property_client_status_t status_data;
+                generic_property_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.property_id = pmsg->property_id;
                 status_data.property_access = 0;
@@ -234,7 +234,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_admin_properties_status_t *pmsg = (generic_admin_properties_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_properties_client_status_t status_data;
+                generic_properties_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.pproperty_ids = NULL;
                 status_data.num_ids = 0;
@@ -254,7 +254,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_admin_property_status_t *pmsg = (generic_admin_property_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_property_client_status_t status_data;
+                generic_property_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.property_id = pmsg->property_id;
                 status_data.property_access = 0;
@@ -282,7 +282,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
                                                              pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_properties_client_status_t status_data;
+                generic_properties_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.pproperty_ids = NULL;
                 status_data.num_ids = 0;
@@ -303,7 +303,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_manufacturer_property_status_t *pmsg = (generic_manufacturer_property_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_property_client_status_t status_data;
+                generic_property_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.property_id = pmsg->property_id;
                 status_data.property_access = 0;
@@ -330,7 +330,7 @@ static bool generic_property_client_receive(mesh_msg_p pmesh_msg)
             generic_client_properties_status_t *pmsg = (generic_client_properties_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                generic_properties_client_status_t status_data;
+                generic_properties_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.pproperty_ids = NULL;
                 status_data.num_ids = 0;

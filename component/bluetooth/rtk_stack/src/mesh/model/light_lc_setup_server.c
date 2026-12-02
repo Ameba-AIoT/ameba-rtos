@@ -144,9 +144,10 @@ static bool light_lc_setup_server_receive(mesh_msg_p pmesh_msg)
         break;
     case MESH_MSG_LIGHT_LC_PROPERTY_SET:
     case MESH_MSG_LIGHT_LC_PROPERTY_SET_UNACK:
+        if (pmesh_msg->msg_len >= sizeof(light_lc_property_set_t))
         {
             light_lc_property_set_t *pmsg = (light_lc_property_set_t *)pbuffer;
-            uint16_t value_len = pmesh_msg->msg_len - MEMBER_OFFSET(light_lc_property_set_t, property_value);
+            uint16_t value_len = pmesh_msg->msg_len - sizeof(light_lc_property_set_t);
 
             if (light_lc_property_value_check(pmsg->property_id, pmsg->property_value, value_len))
             {
@@ -156,7 +157,7 @@ static bool light_lc_setup_server_receive(mesh_msg_p pmesh_msg)
                     light_lc_server_get_property_t property_before_set = {pmsg->property_id, 0, 0};
                     pmodel_info->model_data_cb(pmodel_info, LIGHT_LC_SERVER_GET_PROPERTY, &property_before_set);
 
-                    light_lc_server_set_property_t set_data;
+                    light_lc_server_set_property_t set_data = {};
                     set_data.property_id = pmsg->property_id;
                     set_data.property_value = 0;
                     for (uint8_t i = value_len; i > 0; --i)

@@ -13,6 +13,10 @@
 
 #define MM_ID MM_APP
 
+#include "app_mesh_flags.h"
+
+#if F_BT_MESH_1_1_DFU_SUPPORT
+
 #include "dfu_updater_app.h"
 #include "mem_config.h"
 #include "dfu_api.h"
@@ -21,8 +25,6 @@
 #include "silent_dfu_flash.h"
 #include "platform_ic_misc.h"
 #include "generic_types.h"
-
-#if F_BT_MESH_1_1_DFU_SUPPORT
 
 #if DFU_UPDATER_SUPPORT_POWER_OFF_GO_ON /* used for device power off but client is alive */
 typedef struct
@@ -226,7 +228,7 @@ void dfu_updater_models_init(uint8_t element_index)
     fw_update_server_reg(element_index, dfu_update_server_data);
     blob_transfer_server_reg(element_index, fw_update_handle_blob_server_data);
 
-    fw_id_t fw_id;
+    fw_id_t fw_id = {};
     fw_id.company_id = 0x005d;
     fw_id.version[0] = 0x00;
     fw_id.version[1] = 0x01;

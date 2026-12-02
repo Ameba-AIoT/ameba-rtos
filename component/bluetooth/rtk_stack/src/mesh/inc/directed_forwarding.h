@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     directed_forwarding.h
-* @brief    Head file for directed forwarding
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2018-10-26
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _DIRECTED_FORWARDING_H_
 #define _DIRECTED_FORWARDING_H_
@@ -345,6 +338,19 @@ uint16_t df_path_echo_interval_set(uint16_t master_key_index, uint8_t unicast_ec
 uint16_t df_table_update_id_get(void);
 
 /**
+ * @brief declare that the node supports the directed forwarding feature
+ *
+ * The stack core references directed forwarding only through a table installed here, so an app
+ * that never calls it gets no directed forwarding code linked in. The meaning is the same for
+ * every role; on a device the Directed Forwarding Configuration Server model is registered by
+ * the stack as well. Whether the supported feature starts enabled is decided by
+ * mesh_node_features_t.df, which is cleared if this is not called. The Directed Forwarding
+ * Configuration Client model is independent and registered by directed_forwarding_client_reg().
+ * Shall be called before mesh_node_cfg().
+ */
+void directed_forwarding_support(void);
+
+/**
  * @brief register directed forwarding callback
  *
  * @param[in] pf_df_cb: callback
@@ -358,7 +364,7 @@ void df_cb_reg(pf_df_cb_t pf_df_cb);
  * @param[in] target_addr: target address
  * @param[in] dependent_node_addr: dependent node address
  * @param[in] dependent_node_elem_num: dependent node element number
- * @return df_result_t
+ * @return df_result_t, DF_RESULT_INVALID_STATE if directed_forwarding_support() is not called
  */
 df_result_t df_path_discovery(uint16_t master_key_index, uint16_t target_addr,
                               uint16_t dependent_node_addr, uint8_t dependent_node_elem_num);
@@ -388,6 +394,14 @@ void df_path_solicitation(uint16_t master_key_index, uint16_t *paddr_list, uint1
  * @param[in] enable:
  */
 void df_path_monitor_test_mode_trigger(bool enable);
+
+/**
+ * @brief get the first entry of the forwarding table
+ *
+ * Walk the table through forwarding_table_t.pnext.
+ * @return the first entry, NULL if the table is empty or directed_forwarding_support() is not called
+ */
+forwarding_table_t *df_forwarding_table_first(void);
 
 END_DECLS
 
