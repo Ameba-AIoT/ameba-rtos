@@ -36,14 +36,9 @@ extern "C" {
  */
 
 /**
- * @brief Defines the maximum timeout value for semaphore operations.
- */
-#ifndef CONFIG_NON_OS
-#define USB_OS_SEMA_TIMEOUT		(RTOS_SEMA_MAX_COUNT)
-
-/**
  * @brief Timeout value making a queue or semaphore wait block until it is served.
  */
+#ifndef CONFIG_NON_OS
 #define USB_OS_WAIT_FOREVER		(RTOS_MAX_TIMEOUT)
 #endif
 
@@ -89,8 +84,8 @@ typedef rtos_task_t usb_os_task_t;    /**< Abstracted type for a task handle. */
 /** @addtogroup USB_Common_Constants USB Common Constants
  * @{
  */
-/** @defgroup USB_Common_OS_Constants USB OS Constants
- *  @brief Timeout and alignment definitions of the USB OS abstraction.
+/** @defgroup USB_Common_OS_Macros USB OS Macros
+ *  @brief Alignment and byte access helpers of the USB OS abstraction.
  *  @{
  */
 
@@ -121,7 +116,7 @@ typedef rtos_task_t usb_os_task_t;    /**< Abstracted type for a task handle. */
 #define USB_HIGH_BYTE(x)	((u8)(((x) >> 8) & 0x00FFU))
 #endif
 
-/** @} End of USB_Common_OS_Constants group */
+/** @} End of USB_Common_OS_Macros group */
 /** @} End of USB_Common_Constants group */
 
 /* Exported variables --------------------------------------------------------*/
@@ -162,6 +157,7 @@ u64 usb_os_get_timestamp_us(void);
 
 /**
   * @brief  Gets the current time tick.
+  * @param  speed: Bus speed; a tick is 125 us at USB_SPEED_HIGH, 1 ms otherwise.
   * @retval The current time tick.
   */
 u32 usb_os_get_time_tick(u8 speed);
@@ -347,6 +343,21 @@ int usb_os_queue_send(usb_os_queue_t queue, void *msg, u32 wait_ms);
  * @return 0 on success, a negative error code on failure or timeout.
  */
 int usb_os_queue_receive(usb_os_queue_t queue, void *msg, u32 wait_ms);
+
+/**
+ * @brief Sends a message to the front of a queue, so it is received before the queued ones.
+ * @param[in] queue: The handle of the target queue.
+ * @param[in] msg: A pointer to the message to be sent.
+ * @param[in] wait_ms: The maximum time in milliseconds to wait if the queue is full.
+ * @return 0 on success, non-zero on failure
+ */
+int usb_os_queue_send_to_front(usb_os_queue_t queue, void *msg, u32 wait_ms);
+
+/**
+ * @brief Gets the handle of the calling task.
+ * @return The task handle, NULL before the scheduler runs.
+ */
+usb_os_task_t usb_os_task_get_current(void);
 
 /**
  * @brief Gets the size of the free heap memory.

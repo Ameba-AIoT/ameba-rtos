@@ -75,8 +75,8 @@ static int ecm_cb_deinit(void);
 static int ecm_cb_setup(usb_setup_req_t *req, u8 *buf);
 static int ecm_cb_received(u8 *buf, u32 Len);
 static void ecm_cb_status_changed(u8 old_status, u8 status);
-static int ecm_cmd_link(u16 argc, char *argv[]);
-static void ecm_cmd_link_at(u16 argc, char **argv);
+static int ecm_cmd(u16 argc, char *argv[]);
+static void ecm_atcmd(u16 argc, char **argv);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -256,8 +256,8 @@ static volatile u8 ecm_stack_ready = 0;
 
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbd_cdc_ecm_cmd_table[] = {
-	{"+USBDECM", ecm_cmd_link_at},
+const log_item_t ecm_cmd_table[] = {
+	{"+USBDECM", ecm_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -644,7 +644,7 @@ static int ecm_start(void)
 		goto exit_usbd_cdc_ecm_init_fail;
 	}
 	/* The class starts with the uplink down; this example serves the host locally
-	 * (DHCP server on the device), so report it up.  The USBDECM link command can
+	 * (DHCP server on the device), so report it up. AT+USBDECM=link,<0|1> can
 	 * still change it to exercise the link notification. */
 	ret = usbd_cdc_ecm_set_link_status(1U);
 	if (ret != RTK_SUCCESS) {
@@ -739,40 +739,56 @@ static void ecm_init_thread(void *param)
 }
 
 /**
- * @brief  CLI command USBDECM: report uplink (e.g. Wi-Fi / cellular) link state to host.
- *
- * Usage: USBDECM link <0|1>
- *   1: notify host that the upper-layer network link is UP
- *   0: notify host that the upper-layer network link is DOWN
- *
- * Wraps usbd_cdc_ecm_set_link_status(), which is edge-triggered: calling
- * with the same value twice is a no-op. This is the call site documented
- * in usbd_cdc_ecm.h as belonging to the layer that owns the real uplink.
- * Exposing it as a shell command lets you manually exercise the
- * NETWORK_CONNECTION notification path on the USB host side (Linux/Windows
- * virtual NIC carrier up/down) without waiting for a real link event.
- *
- * Note: this does NOT touch the example's internal DHCP/lwIP teardown
- * path (ecm_link_disconnected); it only sends the USB-level
- * notification. Add a second command if you want to drive both at once.
- */
-static int ecm_cmd_link(u16 argc, char *argv[])
+  * @brief  Parse a boolean AT parameter
+  * @param  arg: Parameter, 0|1|on|off, case-insensitive
+  * @param  val: Parsed value, 0 or 1
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG for anything else
+  */
+static int ecm_parse_bool(const char *arg, u8 *val)
 {
-	const char *cmd = (argc != 0U) ? argv[0] : NULL;
-	const char *val = (argc > 1U) ? argv[1] : NULL;
-	u8 link_up;
-
-	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDECM=<cmd>[,<args>]\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  link,<0|1>  Report the upper-layer network link to the host, 1: up, 0: down\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "              Edge-triggered: the same value twice sends no notification\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  help        Print this help\n");
-		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
+	}
+	if ((_stricmp(arg, "1") == 0) || (_stricmp(arg, "on") == 0)) {
+		*val = 1U;
+	} else if ((_stricmp(arg, "0") == 0) || (_stricmp(arg, "off") == 0)) {
+		*val = 0U;
+	} else {
+		return -RTK_ERR_BADARG;
 	}
 
-	if ((_stricmp(cmd, "link") != 0) || (argc != 2U) || (val[1] != '\0') || ((val[0] != '0') && (val[0] != '1'))) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDECM=link,<0|1>\n");
-		return -RTK_ERR_BADARG;
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Print the AT+USBDECM usage
+  * @retval None
+  */
+static void ecm_cmd_usage(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDECM=<cmd>[,<args>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  link,<0|1|on|off>  Report the upper-layer network link to the host, edge-triggered\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status             Print the host and link state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help               Print this help\n");
+}
+
+/**
+  * @brief  AT+USBDECM handler
+  * @note   link wraps usbd_cdc_ecm_set_link_status(), which only notifies the host when the state changes. It
+  *         sends the NETWORK_CONNECTION notification only and leaves the DHCP/lwIP path of the example alone.
+  * @param  argc: Parameter count
+  * @param  argv: Parameters, argv[0] is the sub command
+  * @retval RTK_SUCCESS or a negated RTK error code
+  */
+static int ecm_cmd(u16 argc, char *argv[])
+{
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
+	u8 link_up;
+	int ret;
+
+	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
+		ecm_cmd_usage();
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 
 	if ((ecm_app.state != USB_APP_STATE_RUNNING) || (ecm_app.quit != 0U)) {
@@ -780,18 +796,41 @@ static int ecm_cmd_link(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
-	link_up = (val[0] == '1') ? 1U : 0U;
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDECM=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "host: %s\n", (usbd_get_attach_status() == USBD_ATTACH_STATUS_ATTACHED) ? "attached" : "detached");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "link: %s\n", usbd_cdc_ecm_get_link_status() ? "up" : "down");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "dhcp: %s\n", (ecm_dhcp_server_started != 0U) ? "on" : "off");
+		return RTK_SUCCESS;
+	}
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Set ECM link status -> %s\n",
-			 link_up ? "UP" : "DOWN");
+	if (_stricmp(cmd, "link") != 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDECM=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
 
-	return usbd_cdc_ecm_set_link_status(link_up);
+	if ((argc != 2U) || (ecm_parse_bool(argv[1], &link_up) != RTK_SUCCESS)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDECM=link,<0|1|on|off>\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	ret = usbd_cdc_ecm_set_link_status(link_up);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Link fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Link %s\n", (link_up != 0U) ? "up" : "down");
+
+	return RTK_SUCCESS;
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void ecm_cmd_link_at(u16 argc, char **argv)
+static void ecm_atcmd(u16 argc, char **argv)
 {
-	int ret = ecm_cmd_link((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
+	int ret = ecm_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);

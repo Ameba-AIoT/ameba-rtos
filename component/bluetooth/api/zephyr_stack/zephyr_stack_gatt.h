@@ -63,18 +63,12 @@ typedef struct {
 	struct bt_gatt_write_params params;
 } zephyr_bt_write_req_t;
 
-typedef enum {
-	ZEPHYR_SUBSCRIBE_INIT,
-	ZEPHYR_SUBSCRIBE_PROGRESSING,
-	ZEPHYR_SUBSCRIBE_DONE,
-} zephyr_bt_subscribe_status_t;
-
 typedef struct {
-	struct list_head list;
 	uint16_t conn_handle;
 	uint16_t profile_id;
+	bool enable;
 	bool notify;
-	zephyr_bt_subscribe_status_t status;
+	bool indicate;
 	struct bt_gatt_subscribe_params params;
 } zephyr_bt_subscribe_t;
 

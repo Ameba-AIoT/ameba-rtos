@@ -15,6 +15,10 @@
 #include "diag.h"
 #include "os_wrapper.h"
 
+#ifdef CONFIG_ARM_CORE_CA32
+#include "cmsis_cpu.h"
+#endif
+
 void *__wrap_malloc(size_t size)
 {
 	return rtos_heap_types_malloc(size, 0);
@@ -77,11 +81,12 @@ int __wrap_printf(const char *__restrict fmt, ...)
 
 #ifdef CONFIG_ARM_CORE_CA32
 	extern rtos_mutex_t log_mutex;
+	u32 irq_masked = __get_CPSR() & CPSR_I_Msk;
 	u32 in_isr = CPU_InInterrupt();
 	/* Only lock when the scheduler is running: taking a mutex while it is
 	 * suspended asserts/hangs. Snapshot so give mirrors take exactly. */
 	u32 mutex_taken = 0;
-	if ((!in_isr) && (log_mutex != NULL) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (rtos_get_critical_state() == 0)) {
+	if ((!irq_masked) && (!in_isr) && (log_mutex != NULL) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (rtos_get_critical_state() == 0)) {
 		mutex_taken = (rtos_mutex_take(log_mutex, RTOS_MAX_DELAY) == RTK_SUCCESS);
 	}
 #endif
@@ -93,7 +98,7 @@ int __wrap_printf(const char *__restrict fmt, ...)
 		 * vprintf()/fflush() take newlib's stdout lock (blocking); avoid it when
 		 * suspended / in a critical section / ISR - use lock-free DiagVprintf. */
 #ifdef CONFIG_ARM_CORE_CA32
-		if (in_isr || rtos_sched_get_state() != RTOS_SCHED_RUNNING || rtos_get_critical_state() > 0) {
+		if (irq_masked || in_isr || rtos_sched_get_state() != RTOS_SCHED_RUNNING || rtos_get_critical_state() > 0) {
 			ret = DiagVprintf(fmt, ap);
 		}
 #else

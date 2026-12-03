@@ -11,23 +11,10 @@
 /* Private defines -----------------------------------------------------------*/
 
 #define USBH_HID_CTRL_BUF_LEN        USBH_HID_REPORT_MAX_LEN /**< EP0 buffer of the class requests, one EP0 packet */
-#define USBH_HID_TRIGGER_MAX_CNT     50U     /**< SOF ticks after which an idle INTR IN pipe is driven again */
 #define USBH_HID_THREAD_PRIORITY     3U      /**< Report thread priority */
 #define USBH_HID_THREAD_STACK_SIZE   768U    /**< Report thread stack size */
 #define USBH_HID_RING_NODE_CNT       10U     /**< Reports queued for the report thread, all interfaces together */
 #define USBH_HID_RING_NODE_LEN       (USBH_HID_REPORT_MAX_LEN + 1U) /**< Interface index, then the report */
-
-/* Per interface setup steps */
-#define USBH_HID_SETUP_GET_REPORT_DESC  0U
-#define USBH_HID_SETUP_SET_IDLE         1U
-#define USBH_HID_SETUP_NOTIFY           2U
-#define USBH_HID_SETUP_SET_PROTOCOL     3U
-#define USBH_HID_SETUP_DONE             4U
-
-/* Application request on EP0 */
-#define USBH_HID_REQ_IDLE            0U      /**< No request */
-#define USBH_HID_REQ_PENDING         1U      /**< Posted by the application, not taken by the host task yet */
-#define USBH_HID_REQ_BUSY            2U      /**< Issued by the host task */
 
 /* Private types -------------------------------------------------------------*/
 
@@ -47,16 +34,17 @@ typedef struct {
 typedef struct {
 	usbh_pipe_t pipe_in;                /**< Interrupt IN pipe */
 	usbh_pipe_t pipe_out;               /**< Interrupt OUT pipe, pipe_num 0 if absent */
+	usbh_xfer_t xfer_in;                /**< Report poll the core drives on pipe_in */
+	usbh_xfer_t xfer_out;               /**< Output report the core drives on pipe_out */
 	usbh_ep_desc_t ep_desc_in;          /**< Interrupt IN Endpoint Descriptor */
 	usbh_ep_desc_t ep_desc_out;         /**< Interrupt OUT Endpoint Descriptor, optional */
 	u8 *in_buf;                         /**< INTR IN buffer, the DMA window of one packet */
 	u8 *report_desc;                    /**< Report descriptor, kept until detach */
 	usbh_hid_itf_info_t info;           /**< What the application is told in setup() */
 	usbh_dev_hid_desc_t hid_desc;       /**< HID Descriptor */
-	u8 setup_step;                      /**< USBH_HID_SETUP_xxx */
-	u8 halt_pending;                    /**< INTR IN STALLed, CLEAR_FEATURE(ENDPOINT_HALT) to be sent */
 	u8 halt_retry_cnt;                  /**< Failed CLEAR_FEATURE(ENDPOINT_HALT) attempts */
 	u8 report_cut_logged;               /**< A report longer than USBH_HID_REPORT_MAX_LEN was reported for this attach */
+	__IO u8 out_busy;                   /**< xfer_out carries a report, cleared by its completion */
 } usbh_hid_itf_t;
 
 /**
@@ -69,22 +57,16 @@ typedef struct {
 	/* Interfaces of the attached device */
 	usbh_hid_itf_t itf[USBH_HID_MAX_ITF_NUM]; /**< HID interfaces, itf_cnt of them in use */
 	u8 itf_cnt;                               /**< HID interfaces in use */
-	u8 setup_idx;                             /**< Interface setup() is working on */
 	__IO u8 ready;                            /**< 1 once setup() is done: reports flow and the class requests are accepted */
 
-	/* Application class request on EP0, served by the host task */
-	usb_os_lock_t req_lock;                   /**< One application request at a time */
-	usb_os_sema_t req_done_sema;              /**< Given by the host task when the request ends */
+	/* Application class requests on EP0 */
+	usb_os_lock_t req_lock;                   /**< One application request at a time, owner of ctrl_buf */
 	u8 *ctrl_buf;                             /**< EP0 data stage of the class requests */
-	usbh_setup_req_t req_setup;               /**< Request to issue */
-	u32 req_rx_len;                           /**< Bytes received by a D2H request */
-	int req_status;                           /**< Result of the request */
-	__IO u8 req_state;                        /**< USBH_HID_REQ_xxx */
 
 	/* Report thread */
 	rtos_task_t report_task;                  /**< Report thread handle */
 	usb_os_sema_t report_sema;                /**< Wakes the report thread when a report is queued */
-	usb_ringbuf_manager_t report_msg;         /**< Queued reports, interface index first */
+	usb_ring_buf_t report_msg;         /**< Queued reports, interface index first */
 	u8 rx_node[USBH_HID_RING_NODE_LEN];       /**< Host task staging of one node */
 	u8 report_buf[USBH_HID_RING_NODE_LEN];    /**< Report thread copy of one node, kept off its stack */
 	__IO u8 report_task_alive;                /**< Report thread is running */
@@ -121,17 +103,16 @@ static void usbh_hid_add_itf(const usbh_itf_t *itf_data, u8 *ignored);
 static int usbh_hid_collect_itfs(usb_host_t *host);
 static int usbh_hid_open_itf(usb_host_t *host, usbh_hid_itf_t *itf);
 static void usbh_hid_close_itf(usb_host_t *host, usbh_hid_itf_t *itf);
-static int usbh_hid_setup_itf(usb_host_t *host, usbh_hid_itf_t *itf, u8 idx);
-static void usbh_hid_in_process(usb_host_t *host, u8 idx);
-static void usbh_hid_out_process(usb_host_t *host, usbh_hid_itf_t *itf);
-static void usbh_hid_process_halt(usb_host_t *host, usbh_hid_itf_t *itf);
-static void usbh_hid_process_request(usb_host_t *host);
+static int usbh_hid_ctrl_itf(usb_host_t *host, u8 itf_num, u8 bm_request_type, u8 request, u16 value, u8 *buf, u16 len, u32 *rx_len);
+static void usbh_hid_setup_itf(usb_host_t *host, usbh_hid_itf_t *itf, u8 idx);
+static void usbh_hid_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_hid_out_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_hid_clear_halt(usb_host_t *host, usbh_hid_itf_t *itf);
 static int usbh_hid_attach(usb_host_t *host);
 static void usbh_hid_detach(usb_host_t *host);
 static int usbh_hid_setup(usb_host_t *host);
-static void usbh_hid_process(usb_host_t *host, usbh_drv_msg_t *msg);
-static void usbh_hid_sof(usb_host_t *host);
 static int usbh_hid_ctrl_sync(u8 idx, u8 bm_request_type, u8 request, u16 value, const u8 *tx, u8 *rx, u32 *len);
+static int usbh_hid_get_field_value(const u8 *report, u32 len, const usbh_hid_field_t *field, u16 idx, s32 *value);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -153,8 +134,6 @@ static const usbh_class_driver_t usbh_hid_driver = {
 	.attach = usbh_hid_attach,
 	.detach = usbh_hid_detach,
 	.setup = usbh_hid_setup,
-	.process = usbh_hid_process,
-	.sof = usbh_hid_sof,
 };
 
 static usbh_hid_t usbh_hid;
@@ -387,7 +366,7 @@ static int usbh_hid_collect_itfs(usb_host_t *host)
 		for (u8 proto = 0U; proto <= USB_HID_PROTOCOL_MOUSE; proto++) {
 			dev_id.bInterfaceSubClass = sub;
 			dev_id.bInterfaceProtocol = proto;
-			for (itf_data = usbh_itf_find(host, &dev_id); itf_data != NULL; itf_data = itf_data->next) {
+			for (itf_data = usbh_desc_find_itf(host, &dev_id); itf_data != NULL; itf_data = itf_data->next) {
 				usbh_hid_add_itf(itf_data, &ignored);
 			}
 		}
@@ -397,7 +376,7 @@ static int usbh_hid_collect_itfs(usb_host_t *host)
 	 * Not once full, it could only count again an interface the walk above already ignored. */
 	if (hid->itf_cnt < USBH_HID_MAX_ITF_NUM) {
 		dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS;
-		for (itf_data = usbh_itf_find(host, &dev_id); itf_data != NULL; itf_data = itf_data->next) {
+		for (itf_data = usbh_desc_find_itf(host, &dev_id); itf_data != NULL; itf_data = itf_data->next) {
 			usbh_hid_add_itf(itf_data, &ignored);
 		}
 	}
@@ -436,8 +415,13 @@ static int usbh_hid_open_itf(usb_host_t *host, usbh_hid_itf_t *itf)
 		usbh_hid_close_itf(host, itf);
 		return -RTK_ERR_BADARG;
 	}
-	itf->pipe_in.xfer_buf = itf->in_buf;
-	itf->pipe_in.xfer_buf_len = usb_get_dma_len(mps, mps);
+	/* One report per poll, polled again every bInterval while NAKed */
+	itf->xfer_in.pipe = &(itf->pipe_in);
+	itf->xfer_in.buf = itf->in_buf;
+	itf->xfer_in.len = itf->pipe_in.ep_mps;
+	itf->xfer_in.buf_len = usb_get_dma_len(mps, mps);
+	itf->xfer_in.complete = usbh_hid_in_done;
+	itf->xfer_in.priv = itf;
 
 	if (itf->ep_desc_out.bEndpointAddress != 0U) {
 		if (usbh_pipe_open(host, &(itf->pipe_out), &(itf->ep_desc_out), &usbh_hid_driver) != RTK_SUCCESS) {
@@ -446,6 +430,9 @@ static int usbh_hid_open_itf(usb_host_t *host, usbh_hid_itf_t *itf)
 			return -RTK_ERR_BADARG;
 		}
 		itf->info.has_out_ep = 1U;
+		itf->xfer_out.pipe = &(itf->pipe_out);
+		itf->xfer_out.complete = usbh_hid_out_done;
+		itf->xfer_out.priv = itf;
 	}
 
 	return RTK_SUCCESS;
@@ -473,272 +460,183 @@ static void usbh_hid_close_itf(usb_host_t *host, usbh_hid_itf_t *itf)
 }
 
 /**
-  * @brief  One step of the setup of an interface: GET_DESCRIPTOR(Report), SET_IDLE(0), the user setup(),
-  *         then SET_PROTOCOL(Boot) if it asks for it
-  * @note   No request is fatal: a refused Report descriptor leaves the application with the raw reports,
-  *         SET_IDLE is optional for any device but a boot keyboard (Ref HID 1.11 7.2.4), and a refused
-  *         SET_PROTOCOL leaves the Report protocol.
+  * @brief  One class request on an interface, waited for
+  * @param  host: Host handle
+  * @param  itf_num: bInterfaceNumber, the wIndex
+  * @param  bm_request_type: bmRequestType
+  * @param  request: bRequest
+  * @param  value: wValue
+  * @param  buf: Data stage, NULL for none
+  * @param  len: wLength
+  * @param  rx_len: Data stage bytes moved, NULL if not needed
+  * @retval The usbh_ctrl_xfer() status
+  */
+static int usbh_hid_ctrl_itf(usb_host_t *host, u8 itf_num, u8 bm_request_type, u8 request, u16 value, u8 *buf, u16 len, u32 *rx_len)
+{
+	usbh_setup_req_t setup;
+
+	setup.req.bmRequestType = bm_request_type;
+	setup.req.bRequest = request;
+	setup.req.wValue = value;
+	setup.req.wIndex = itf_num;
+	setup.req.wLength = len;
+
+	return usbh_ctrl_xfer(host, &setup, buf, rx_len, 0U);
+}
+
+/**
+  * @brief  Set up an interface: GET_DESCRIPTOR(Report), SET_IDLE(0), the user setup(), then SET_PROTOCOL(Boot)
+  *         if it asks for it
+  * @note   Host task, from setup(): the requests are waited for in place. No request is fatal: a refused
+  *         Report descriptor leaves the application with the raw reports, SET_IDLE is optional for any
+  *         device but a boot keyboard (Ref HID 1.11 7.2.4), and a refused SET_PROTOCOL leaves the Report
+  *         protocol.
   * @param  host: Host handle
   * @param  itf: Interface
   * @param  idx: Interface index
-  * @retval RTK_SUCCESS once done, -RTK_ERR_BUSY while a request is in flight
+  * @retval None
   */
-static int usbh_hid_setup_itf(usb_host_t *host, usbh_hid_itf_t *itf, u8 idx)
+static void usbh_hid_setup_itf(usb_host_t *host, usbh_hid_itf_t *itf, u8 idx)
 {
 	usbh_hid_t *hid = &usbh_hid;
 	u8 protocol = USBH_HID_PROTOCOL_REPORT;
-	usbh_setup_req_t setup;
 	u16 len = itf->hid_desc.wDescriptorLength;
-	u32 rx_len;
+	u32 rx_len = 0U;
 	int ret;
 
-	switch (itf->setup_step) {
-	case USBH_HID_SETUP_GET_REPORT_DESC:
-		/* The first class descriptor is the Report descriptor, Ref HID 1.11 6.2.1 */
-		if ((itf->hid_desc.bNumDescriptors == 0U) || (itf->hid_desc.bReportDescriptorType != USBH_HID_REPORT_TYPE) || (len == 0U)) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d no report desc\n", itf->info.itf_num);
-			itf->setup_step = USBH_HID_SETUP_SET_IDLE;
-			return -RTK_ERR_BUSY;
-		}
-		/* wDescriptorLength may reach 65535: the buffer covers the whole EP0 DMA window */
-		if (itf->report_desc == NULL) {
-			itf->report_desc = (u8 *)usb_os_malloc(usb_get_dma_len(len, USB_MAX_EP0_SIZE));
-			if (itf->report_desc == NULL) {
-				itf->setup_step = USBH_HID_SETUP_SET_IDLE;
-				return -RTK_ERR_BUSY;
+	/* The first class descriptor is the Report descriptor, Ref HID 1.11 6.2.1. wDescriptorLength may reach
+	 * 65535: the buffer covers the whole EP0 DMA window. */
+	if ((itf->hid_desc.bNumDescriptors == 0U) || (itf->hid_desc.bReportDescriptorType != USBH_HID_REPORT_TYPE) || (len == 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d no report desc\n", itf->info.itf_num);
+	} else {
+		itf->report_desc = (u8 *)usb_os_malloc(usb_get_dma_len(len, USB_MAX_EP0_SIZE));
+		if (itf->report_desc != NULL) {
+			ret = usbh_hid_ctrl_itf(host, itf->info.itf_num, USB_D2H | USB_REQ_TYPE_STANDARD | USB_REQ_RECIPIENT_INTERFACE, USB_REQ_GET_DESCRIPTOR,
+									(u16)((u16)USBH_HID_REPORT_TYPE << 8), itf->report_desc, len, &rx_len);
+			if (ret == RTK_SUCCESS) {
+				itf->info.report_desc = itf->report_desc;
+				itf->info.report_desc_len = (u16)rx_len;
+			} else {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d report desc err %d\n", itf->info.itf_num, ret);
+				usb_os_mfree((void *)itf->report_desc);
+				itf->report_desc = NULL;
 			}
 		}
-		setup.req.bmRequestType = USB_D2H | USB_REQ_TYPE_STANDARD | USB_REQ_RECIPIENT_INTERFACE;
-		setup.req.bRequest = USB_REQ_GET_DESCRIPTOR;
-		setup.req.wValue = (u16)((u16)USBH_HID_REPORT_TYPE << 8);
-		setup.req.wIndex = itf->info.itf_num;
-		setup.req.wLength = len;
-		ret = usbh_ctrl_request(host, &setup, itf->report_desc);
-		if (ret == RTK_SUCCESS) {
-			/* A short reply leaves stale bytes past what was received */
-			rx_len = usbh_ctrl_get_xfer_len(host);
-			itf->info.report_desc = itf->report_desc;
-			itf->info.report_desc_len = (u16)((rx_len < len) ? rx_len : len);
-			itf->setup_step = USBH_HID_SETUP_SET_IDLE;
-		} else if (ret != -RTK_ERR_BUSY) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d report desc err %d\n", itf->info.itf_num, ret);
-			usb_os_mfree((void *)itf->report_desc);
-			itf->report_desc = NULL;
-			itf->setup_step = USBH_HID_SETUP_SET_IDLE;
-		} else {
-			/* In flight */
-		}
-		return -RTK_ERR_BUSY;
+	}
 
-	case USBH_HID_SETUP_SET_IDLE:
-		/* Duration 0: a report only when the data changes, for every Report ID, Ref HID 1.11 7.2.4 */
-		setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-		setup.req.bRequest = USBH_HID_SET_IDLE;
-		setup.req.wValue = 0U;
-		setup.req.wIndex = itf->info.itf_num;
-		setup.req.wLength = 0U;
-		ret = usbh_ctrl_request(host, &setup, NULL);
-		if (ret == -RTK_ERR_BUSY) {
-			return ret;
-		}
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Itf %d SET_IDLE err %d\n", itf->info.itf_num, ret);
-		}
-		itf->setup_step = USBH_HID_SETUP_NOTIFY;
-		return -RTK_ERR_BUSY;
+	/* Duration 0: a report only when the data changes, for every Report ID, Ref HID 1.11 7.2.4 */
+	ret = usbh_hid_ctrl_itf(host, itf->info.itf_num, USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE, USBH_HID_SET_IDLE, 0U, NULL, 0U, NULL);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_DEBUG, "Itf %d SET_IDLE err %d\n", itf->info.itf_num, ret);
+	}
 
-	case USBH_HID_SETUP_NOTIFY:
-		if ((hid->cb != NULL) && (hid->cb->setup != NULL)) {
-			protocol = hid->cb->setup(idx, &(itf->info));
-		}
-		/* Only a boot interface knows the Boot protocol, Ref HID 1.11 7.2.6 */
-		if ((protocol == USBH_HID_PROTOCOL_BOOT) && (itf->info.subclass == USBH_HID_SUBCLASS_BOOT)) {
-			itf->setup_step = USBH_HID_SETUP_SET_PROTOCOL;
-			return -RTK_ERR_BUSY;
-		}
-		itf->setup_step = USBH_HID_SETUP_DONE;
-		return RTK_SUCCESS;
+	if ((hid->cb != NULL) && (hid->cb->setup != NULL)) {
+		protocol = hid->cb->setup(idx, &(itf->info));
+	}
 
-	case USBH_HID_SETUP_SET_PROTOCOL:
-		setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-		setup.req.bRequest = USBH_HID_SET_PROTOCOL;
-		setup.req.wValue = USBH_HID_PROTOCOL_BOOT;
-		setup.req.wIndex = itf->info.itf_num;
-		setup.req.wLength = 0U;
-		ret = usbh_ctrl_request(host, &setup, NULL);
-		if (ret == -RTK_ERR_BUSY) {
-			return ret;
-		}
+	/* Only a boot interface knows the Boot protocol, Ref HID 1.11 7.2.6 */
+	if ((protocol == USBH_HID_PROTOCOL_BOOT) && (itf->info.subclass == USBH_HID_SUBCLASS_BOOT)) {
+		ret = usbh_hid_ctrl_itf(host, itf->info.itf_num, USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE, USBH_HID_SET_PROTOCOL,
+								USBH_HID_PROTOCOL_BOOT, NULL, 0U, NULL);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d boot protocol err %d\n", itf->info.itf_num, ret);
 		}
-		itf->setup_step = USBH_HID_SETUP_DONE;
-		return RTK_SUCCESS;
-
-	default:
-		return RTK_SUCCESS;
 	}
 }
 
 /**
-  * @brief  Drive the INTR IN pipe of one interface
+  * @brief  INTR IN completion: queue the report for the report thread, poll again
   * @param  host: Host handle
-  * @param  idx: Interface index
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_hid_in_process(usb_host_t *host, u8 idx)
+static void usbh_hid_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
 	usbh_hid_t *hid = &usbh_hid;
-	usbh_hid_itf_t *itf = &(hid->itf[idx]);
-	usbh_pipe_t *pipe = &(itf->pipe_in);
-	usbh_urb_state_t urb_state;
-	u32 len;
-	int ret;
+	usbh_hid_itf_t *itf = (usbh_hid_itf_t *)xfer->priv;
+	u32 len = xfer->actual_len;
 
-	switch (pipe->xfer_state) {
-	case USBH_PIPE_XFER_START:
-		if (usbh_tick_elapsed(host, pipe->tick) > pipe->ep_interval) {
-			pipe->tick = usbh_tick_get(host);
-			pipe->xfer_len = pipe->ep_mps;
-			/* -RTK_ERR_BUSY: the previous poll completed before its channel could be halted, its
-			 * report follows as URB_DONE and is read in BUSY, as usbh_xfer_process() does */
-			ret = usbh_xfer_submit(host, pipe);
-			if ((ret == RTK_SUCCESS) || (ret == -RTK_ERR_BUSY)) {
-				pipe->xfer_state = USBH_PIPE_XFER_BUSY;
+	if (xfer->status == RTK_SUCCESS) {
+		if (len > USBH_HID_REPORT_MAX_LEN) {
+			/* Once per attach, the device would repeat it on every poll */
+			if (itf->report_cut_logged == 0U) {
+				itf->report_cut_logged = 1U;
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d report %d cut to %d\n", itf->info.itf_num, len, USBH_HID_REPORT_MAX_LEN);
 			}
+			len = USBH_HID_REPORT_MAX_LEN;
 		}
-		break;
-
-	case USBH_PIPE_XFER_BUSY:
-		urb_state = usbh_get_urb_state(host, pipe);
-		if (urb_state == USBH_URB_DONE) {
-			len = usbh_pipe_get_xfer_len(host, pipe);
-			if (len > USBH_HID_REPORT_MAX_LEN) {
-				/* Once per attach, the device would repeat it on every poll */
-				if (itf->report_cut_logged == 0U) {
-					itf->report_cut_logged = 1U;
-					RTK_LOGS(TAG, RTK_LOG_WARN, "Itf %d report %d cut to %d\n", itf->info.itf_num, len, USBH_HID_REPORT_MAX_LEN);
-				}
-				len = USBH_HID_REPORT_MAX_LEN;
-			}
-			/* A node holds the interface index, then the report. The producer is this host task only. */
-			hid->rx_node[0] = idx;
-			usb_os_memcpy((void *) & (hid->rx_node[1]), (const void *)pipe->xfer_buf, len);
-			if (usb_ringbuf_add_tail(&(hid->report_msg), hid->rx_node, len + 1U, 1U) != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Report drop\n");
-			}
-			usb_os_sema_give(hid->report_sema);
-			pipe->xfer_state = USBH_PIPE_XFER_START;
-		} else if (urb_state == USBH_URB_STALL) {
-			/* A halted endpoint answers every IN with STALL until the host clears it, Ref USB 2.0
-			 * 9.4.5: park the pipe until the halt is cleared */
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Itf %d INTR IN stall\n", itf->info.itf_num);
-			pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-			itf->halt_pending = 1U;
-			usbh_notify(host, 0U, &usbh_hid_driver);
-		} else if (urb_state == USBH_URB_ERROR) {
-			pipe->xfer_state = USBH_PIPE_XFER_START;
-		} else if (usbh_tick_elapsed(host, pipe->tick) > ((urb_state == USBH_URB_BUSY) ? pipe->ep_interval : (10U * pipe->ep_interval))) {
-			/* NAKed or silent for a while: poll again */
-			pipe->xfer_state = USBH_PIPE_XFER_START;
-		} else {
-			/* In flight */
+		/* A node holds the interface index, then the report. The producer is this host task only. */
+		hid->rx_node[0] = (u8)(itf - hid->itf);
+		usb_os_memcpy((void *) & (hid->rx_node[1]), (const void *)xfer->buf, len);
+		if (usb_ring_buf_add_tail(&(hid->report_msg), hid->rx_node, len + 1U, 1U) != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Report drop\n");
 		}
-		break;
-
-	default:
-		break;
-	}
-}
-
-/**
-  * @brief  Drive the INTR OUT pipe of one interface
-  * @param  host: Host handle
-  * @param  itf: Interface
-  * @retval None
-  */
-static void usbh_hid_out_process(usb_host_t *host, usbh_hid_itf_t *itf)
-{
-	usbh_pipe_t *pipe = &(itf->pipe_out);
-
-	if (usbh_xfer_process(host, pipe) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Itf %d OUT fail %d\n", itf->info.itf_num, usbh_get_urb_state(host, pipe));
-	}
-
-	if (pipe->xfer_state == USBH_PIPE_XFER_START) {
-		usbh_notify(host, pipe->pipe_num, &usbh_hid_driver);
-	} else if (pipe->xfer_state == USBH_PIPE_XFER_ERROR) {
-		pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-	} else {
-		/* In flight or done */
-	}
-}
-
-/**
-  * @brief  Clear the halted INTR IN endpoint of an interface, re-enumerate the device if that keeps failing
-  * @note   Host task only. CLEAR_FEATURE(ENDPOINT_HALT) resets the device data toggle to DATA0, Ref USB 2.0
-  *         9.4.5, matching the host toggle the STALL interrupt already reset.
-  * @param  host: Host handle
-  * @param  itf: Interface
-  * @retval None
-  */
-static void usbh_hid_process_halt(usb_host_t *host, usbh_hid_itf_t *itf)
-{
-	int ret;
-
-	/* Re-enumeration already requested: wait for the detach it brings */
-	if (itf->halt_retry_cnt >= USBH_HID_HALT_RETRY_MAX_CNT) {
+		usb_os_sema_give(hid->report_sema);
+	} else if (xfer->status == -RTK_ERR_USB_STALL) {
+		/* A halted endpoint answers every IN with STALL until the host clears it, Ref USB 2.0
+		 * 9.4.5: stop polling until the halt is cleared */
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Itf %d INTR IN stall\n", itf->info.itf_num);
+		usbh_hid_clear_halt(host, itf);
 		return;
+	} else {
+		/* A transaction error: poll again */
 	}
 
-	ret = usbh_pipe_clear_halt(host, itf->pipe_in.ep_addr);
-	if (ret == RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_WARN, "EP%02x halt cleared\n", itf->pipe_in.ep_addr);
-		itf->halt_pending = 0U;
-		itf->halt_retry_cnt = 0U;
-		itf->pipe_in.xfer_state = USBH_PIPE_XFER_START;
-		usbh_notify(host, itf->pipe_in.pipe_num, &usbh_hid_driver);
-	} else if (ret != -RTK_ERR_BUSY) {
+	if (hid->ready != 0U) {
+		usbh_xfer_submit(host, xfer);
+	}
+}
+
+/**
+  * @brief  INTR OUT completion: release the pipe for the next output report
+  * @param  host: Host handle
+  * @param  xfer: Completed transfer
+  * @retval None
+  */
+static void usbh_hid_out_done(usb_host_t *host, usbh_xfer_t *xfer)
+{
+	usbh_hid_itf_t *itf = (usbh_hid_itf_t *)xfer->priv;
+
+	UNUSED(host);
+	if (xfer->status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Itf %d OUT fail %d\n", itf->info.itf_num, xfer->status);
+	}
+	itf->out_busy = 0U;
+}
+
+/**
+  * @brief  Clear the halted INTR IN endpoint of an interface and poll it again, re-enumerate the device if
+  *         that keeps failing
+  * @note   Host task, from the INTR IN completion: the request is waited for in place. CLEAR_FEATURE(ENDPOINT_HALT)
+  *         resets the device data toggle to DATA0, Ref USB 2.0 9.4.5, matching the host toggle the STALL
+  *         interrupt already reset.
+  * @param  host: Host handle
+  * @param  itf: Interface
+  * @retval None
+  */
+static void usbh_hid_clear_halt(usb_host_t *host, usbh_hid_itf_t *itf)
+{
+	usbh_hid_t *hid = &usbh_hid;
+	int ret = -RTK_ERR_IO;
+
+	while ((hid->ready != 0U) && (itf->halt_retry_cnt < USBH_HID_HALT_RETRY_MAX_CNT)) {
+		ret = usbh_ctrl_clear_halt(host, itf->pipe_in.ep_addr);
+		if (ret == RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "EP%02x halt cleared\n", itf->pipe_in.ep_addr);
+			itf->halt_retry_cnt = 0U;
+			usbh_xfer_submit(host, &(itf->xfer_in));
+			return;
+		}
 		itf->halt_retry_cnt++;
-		if (itf->halt_retry_cnt >= USBH_HID_HALT_RETRY_MAX_CNT) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt fail, re-enum\n", itf->pipe_in.ep_addr);
-			ret = usbh_dev_reset();
-			if (ret != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "Re-enum err %d\n", ret);
-			}
-		} else {
-			usbh_notify(host, 0U, &usbh_hid_driver);
+	}
+
+	if (itf->halt_retry_cnt >= USBH_HID_HALT_RETRY_MAX_CNT) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt fail %d, re-enum\n", itf->pipe_in.ep_addr, ret);
+		ret = usbh_dev_reset();
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Re-enum err %d\n", ret);
 		}
-	} else {
-		/* In flight: the EP0 completion re-drives process() */
 	}
-}
-
-/**
-  * @brief  Issue the application class request, see usbh_hid_ctrl_sync()
-  * @note   Host task only
-  * @param  host: Host handle
-  * @retval None
-  */
-static void usbh_hid_process_request(usb_host_t *host)
-{
-	usbh_hid_t *hid = &usbh_hid;
-	int ret;
-
-	if (hid->req_state == USBH_HID_REQ_PENDING) {
-		hid->req_state = USBH_HID_REQ_BUSY;
-	}
-
-	ret = usbh_ctrl_request(host, &(hid->req_setup), hid->ctrl_buf);
-	if (ret == -RTK_ERR_BUSY) {
-		/* In flight, or EP0 owned by another class: the core drives this class again */
-		return;
-	}
-
-	hid->req_rx_len = ((hid->req_setup.req.bmRequestType & USB_D2H) != 0U) ? usbh_ctrl_get_xfer_len(host) : 0U;
-	hid->req_status = ret;
-	hid->req_state = USBH_HID_REQ_IDLE;
-	usb_os_sema_give(hid->req_done_sema);
 }
 
 /**
@@ -752,7 +650,6 @@ static int usbh_hid_attach(usb_host_t *host)
 	int ret;
 
 	hid->host = host;
-	hid->setup_idx = 0U;
 	/* The core runs no detach() after a failed attach(), so start from empty interfaces */
 	hid->itf_cnt = 0U;
 	usb_os_memset((void *)hid->itf, 0, sizeof(hid->itf));
@@ -797,17 +694,12 @@ static void usbh_hid_detach(usb_host_t *host)
 	hid->ready = 0U;
 	usb_os_exit_critical();
 
-	/* A request waiting for the host task ends now: the device is gone */
-	if (hid->req_state != USBH_HID_REQ_IDLE) {
-		hid->req_status = RTK_FAIL;
-		hid->req_state = USBH_HID_REQ_IDLE;
-		usb_os_sema_give(hid->req_done_sema);
-	}
+	/* An application request in flight was ended by the core with -RTK_ERR_IO before this detach */
 
 	/* The report thread keeps consuming on another core under SMP: drop under the lock it dequeues
 	 * with, so it never writes back a head index from before the reset */
 	usb_os_enter_critical();
-	usb_ringbuf_reset(&(hid->report_msg));
+	usb_ring_buf_reset(&(hid->report_msg));
 	usb_os_exit_critical();
 
 	/* The Report descriptors handed to setup() go with the interfaces, see usbh_hid_itf_info_t */
@@ -822,106 +714,29 @@ static void usbh_hid_detach(usb_host_t *host)
 }
 
 /**
-  * @brief  Setup callback: set up every interface in turn, one control request per call
+  * @brief  Setup callback: set up every interface in turn
+  * @note   The control requests are waited for in place, so setup is done in one call.
   * @param  host: Host handle
-  * @retval RTK_SUCCESS once every interface is set up, -RTK_ERR_BUSY while in progress
+  * @retval RTK_SUCCESS
   */
 static int usbh_hid_setup(usb_host_t *host)
 {
 	usbh_hid_t *hid = &usbh_hid;
-	usbh_hid_itf_t *itf;
 
-	while (hid->setup_idx < hid->itf_cnt) {
-		itf = &(hid->itf[hid->setup_idx]);
-		if (usbh_hid_setup_itf(host, itf, hid->setup_idx) == -RTK_ERR_BUSY) {
-			usbh_notify(host, 0U, &usbh_hid_driver);
-			return -RTK_ERR_BUSY;
-		}
-		itf->pipe_in.xfer_state = USBH_PIPE_XFER_START;
-		hid->setup_idx++;
+	for (u8 i = 0U; i < hid->itf_cnt; i++) {
+		usbh_hid_setup_itf(host, &(hid->itf[i]), i);
 	}
 
 	usb_os_enter_critical();
 	hid->ready = 1U;
 	usb_os_exit_critical();
 
+	/* Reports flow once every interface is set up */
+	for (u8 i = 0U; i < hid->itf_cnt; i++) {
+		usbh_xfer_submit(host, &(hid->itf[i].xfer_in));
+	}
+
 	return RTK_SUCCESS;
-}
-
-/**
-  * @brief  State machine handling callback
-  * @param  host: Host handle
-  * @param  msg: USB host driver message
-  * @retval None
-  */
-static void usbh_hid_process(usb_host_t *host, usbh_drv_msg_t *msg)
-{
-	usbh_hid_t *hid = &usbh_hid;
-	usbh_hid_itf_t *itf;
-	u8 halt = 0U;
-
-	if (msg == NULL) {
-		return;
-	}
-
-	/* One EP0 user at a time: an application request already issued runs to its end, then a halt
-	 * recovery, then a new application request */
-	if (hid->req_state == USBH_HID_REQ_BUSY) {
-		usbh_hid_process_request(host);
-	} else {
-		for (u8 i = 0U; i < hid->itf_cnt; i++) {
-			if (hid->itf[i].halt_pending != 0U) {
-				usbh_hid_process_halt(host, &(hid->itf[i]));
-				halt = 1U;
-				break;
-			}
-		}
-		if ((halt == 0U) && (hid->req_state == USBH_HID_REQ_PENDING)) {
-			usbh_hid_process_request(host);
-		}
-	}
-
-	if (msg->pipe_num == 0U) {
-		return;
-	}
-
-	for (u8 i = 0U; i < hid->itf_cnt; i++) {
-		itf = &(hid->itf[i]);
-		if (msg->pipe_num == itf->pipe_in.pipe_num) {
-			if (itf->halt_pending == 0U) {
-				usbh_hid_in_process(host, i);
-			}
-			break;
-		}
-		if (msg->pipe_num == itf->pipe_out.pipe_num) {
-			usbh_hid_out_process(host, itf);
-			break;
-		}
-	}
-}
-
-/**
-  * @brief  SOF callback: drive every INTR IN pipe that has been idle for a while
-  * @note   ISR context, read only
-  * @param  host: Host handle
-  * @retval None
-  */
-static void usbh_hid_sof(usb_host_t *host)
-{
-	usbh_hid_t *hid = &usbh_hid;
-	usbh_pipe_t *pipe;
-
-	if (hid->ready == 0U) {
-		return;
-	}
-
-	for (u8 i = 0U; i < hid->itf_cnt; i++) {
-		pipe = &(hid->itf[i].pipe_in);
-		if ((pipe->pipe_num != 0U) && (hid->itf[i].halt_pending == 0U) &&
-			(usbh_tick_elapsed(host, pipe->tick) > USBH_HID_TRIGGER_MAX_CNT)) {
-			usbh_notify(host, pipe->pipe_num, &usbh_hid_driver);
-		}
-	}
 }
 
 /**
@@ -940,7 +755,7 @@ static void usbh_hid_report_thread(void *param)
 	while (hid->report_task_exit == 0U) {
 		/* Serialized with the reset in usbh_hid_detach(), a short copy inside the lock */
 		usb_os_enter_critical();
-		read_len = usb_ringbuf_remove_head(&(hid->report_msg), hid->report_buf, USBH_HID_RING_NODE_LEN, NULL);
+		read_len = usb_ring_buf_remove_head(&(hid->report_msg), hid->report_buf, USBH_HID_RING_NODE_LEN, NULL);
 		usb_os_exit_critical();
 		if (read_len > 1U) {
 			/* Read once: deinit may clear it on another core */
@@ -950,7 +765,7 @@ static void usbh_hid_report_thread(void *param)
 			}
 		} else if (read_len == 0U) {
 			/* Ring drained: the ring is checked again before every wait, a binary sema is enough */
-			usb_os_sema_take(hid->report_sema, USB_OS_SEMA_TIMEOUT);
+			usb_os_sema_take(hid->report_sema, USB_OS_WAIT_FOREVER);
 		} else {
 			/* Empty report: nothing to tell */
 		}
@@ -962,8 +777,8 @@ static void usbh_hid_report_thread(void *param)
 
 /**
   * @brief  Issue one class request on an interface from the application and wait for it
-  * @note   Task context only. The host task issues it, so it is serialized with the class's own EP0 use
-  *         and arbitrated against the other classes of the device.
+  * @note   Task context only, not the host task. The core queues it with the requests of the other classes
+  *         and ends it with -RTK_ERR_IO when the device leaves. req_lock serializes the callers on ctrl_buf.
   * @param  idx: Interface index
   * @param  bm_request_type: bmRequestType
   * @param  request: bRequest
@@ -977,7 +792,9 @@ static int usbh_hid_ctrl_sync(u8 idx, u8 bm_request_type, u8 request, u16 value,
 {
 	usbh_hid_t *hid = &usbh_hid;
 	u32 wlen = (len != NULL) ? *len : 0U;
-	u32 rx_len;
+	u32 rx_len = 0U;
+	usb_host_t *host;
+	u8 itf_num;
 	int ret;
 
 	if ((usb_os_is_in_interrupt()) || (wlen > USBH_HID_CTRL_BUF_LEN) || (hid->req_lock == NULL) ||
@@ -995,50 +812,77 @@ static int usbh_hid_ctrl_sync(u8 idx, u8 bm_request_type, u8 request, u16 value,
 		usb_os_unlock(hid->req_lock);
 		return -RTK_ERR_BADARG;
 	}
-	/* A request that timed out may still be in flight in the host task, on req_setup and ctrl_buf */
-	if (hid->req_state != USBH_HID_REQ_IDLE) {
-		usb_os_exit_critical();
-		usb_os_unlock(hid->req_lock);
-		return -RTK_ERR_BUSY;
-	}
-	hid->req_setup.req.bmRequestType = bm_request_type;
-	hid->req_setup.req.bRequest = request;
-	hid->req_setup.req.wValue = value;
-	hid->req_setup.req.wIndex = hid->itf[idx].info.itf_num;
-	hid->req_setup.req.wLength = (u16)wlen;
-	hid->req_rx_len = 0U;
-	hid->req_status = -RTK_ERR_BUSY;
+	host = hid->host;
+	itf_num = hid->itf[idx].info.itf_num;
+	usb_os_exit_critical();
+
 	if ((tx != NULL) && (wlen != 0U)) {
 		usb_os_memcpy((void *)hid->ctrl_buf, (const void *)tx, wlen);
 	}
-	/* Drop a give left over by a detach that raced the end of the previous request */
-	usb_os_sema_take(hid->req_done_sema, 0U);
-	hid->req_state = USBH_HID_REQ_PENDING;
-	usb_os_exit_critical();
 
-	usbh_notify(hid->host, 0U, &usbh_hid_driver);
-
-	if (usb_os_sema_take(hid->req_done_sema, USBH_HID_CTRL_TIMEOUT_MS) == RTK_SUCCESS) {
-		ret = hid->req_status;
+	ret = usbh_hid_ctrl_itf(host, itf_num, bm_request_type, request, value, (wlen != 0U) ? hid->ctrl_buf : NULL, (u16)wlen, &rx_len);
+	if (ret == -RTK_ERR_USB_STALL) {
+		ret = -RTK_ERR_BADARG;
+	} else if ((ret == RTK_SUCCESS) && (rx != NULL) && (len != NULL)) {
 		/* Copied before the lock goes: the next request reuses ctrl_buf */
-		if ((ret == RTK_SUCCESS) && (rx != NULL) && (len != NULL)) {
-			rx_len = (hid->req_rx_len < wlen) ? hid->req_rx_len : wlen;
-			usb_os_memcpy((void *)rx, (const void *)hid->ctrl_buf, rx_len);
-			*len = rx_len;
-		}
+		usb_os_memcpy((void *)rx, (const void *)hid->ctrl_buf, rx_len);
+		*len = rx_len;
 	} else {
-		/* Longer than the core control timeout, so only a host task that stopped serving gets here */
-		ret = -RTK_ERR_TIMEOUT;
-		usb_os_enter_critical();
-		if (hid->req_state == USBH_HID_REQ_PENDING) {
-			hid->req_state = USBH_HID_REQ_IDLE;
-		}
-		usb_os_exit_critical();
+		/* Done, or the transfer error */
 	}
 
 	usb_os_unlock(hid->req_lock);
 
 	return ret;
+}
+
+/**
+  * @brief  Read one value of a field from a report
+  * @param  report: Report, Report ID first if the device uses one
+  * @param  len: Length of the report
+  * @param  field: Field found by usbh_hid_find_field()
+  * @param  idx: Value index in the field
+  * @param  value: Value read
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG if the report does not hold the field
+  */
+static int usbh_hid_get_field_value(const u8 *report, u32 len, const usbh_hid_field_t *field, u16 idx, s32 *value)
+{
+	const u8 *data = report;
+	u32 data_len = len;
+	u32 bit;
+	u32 val = 0U;
+
+	if ((report == NULL) || (field == NULL) || (value == NULL) || (idx >= field->report_count) ||
+		(field->report_size == 0U) || (field->report_size > 32U)) {
+		return -RTK_ERR_BADARG;
+	}
+
+	if (field->report_id != 0U) {
+		if ((len == 0U) || (report[0] != field->report_id)) {
+			return -RTK_ERR_BADARG;
+		}
+		data++;
+		data_len--;
+	}
+
+	/* Report data is packed least significant bit first, Ref HID 1.11 8 */
+	bit = (u32)field->bit_offset + ((u32)idx * field->report_size);
+	if ((bit + field->report_size) > (data_len * 8U)) {
+		return -RTK_ERR_BADARG;
+	}
+	for (u32 i = 0U; i < (u32)field->report_size; i++) {
+		if (((data[(bit + i) / 8U] >> ((bit + i) % 8U)) & 0x01U) != 0U) {
+			val |= (1UL << i);
+		}
+	}
+
+	/* A negative Logical Minimum makes the field two's complement, Ref HID 1.11 6.2.2.7 */
+	if ((field->logical_min < 0) && (field->report_size < 32U) && ((val & (1UL << (field->report_size - 1U))) != 0U)) {
+		val |= ~((1UL << field->report_size) - 1U);
+	}
+	*value = (s32)val;
+
+	return RTK_SUCCESS;
 }
 
 /* Exported functions --------------------------------------------------------*/
@@ -1081,20 +925,15 @@ int usbh_hid_init(const usbh_hid_cb_t *cb)
 		}
 	}
 
-	ret = usb_ringbuf_manager_init(&(hid->report_msg), USBH_HID_RING_NODE_CNT, USBH_HID_RING_NODE_LEN, 0);
+	ret = usb_ring_buf_mgr_init(&(hid->report_msg), USBH_HID_RING_NODE_CNT, USBH_HID_RING_NODE_LEN, 0);
 	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Ringbuffer init fail\n");
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Ring buffer init fail\n");
 		goto ring_fail;
 	}
 
 	ret = usb_os_sema_create(&(hid->report_sema));
 	if (ret != RTK_SUCCESS) {
 		goto report_sema_fail;
-	}
-
-	ret = usb_os_sema_create(&(hid->req_done_sema));
-	if (ret != RTK_SUCCESS) {
-		goto req_sema_fail;
 	}
 
 	ret = usb_os_lock_create(&(hid->req_lock));
@@ -1135,14 +974,11 @@ task_fail:
 	usb_os_lock_delete(hid->req_lock);
 	hid->req_lock = NULL;
 lock_fail:
-	usb_os_sema_delete(hid->req_done_sema);
-	hid->req_done_sema = NULL;
-req_sema_fail:
 	usb_os_sema_delete(hid->report_sema);
 	hid->report_sema = NULL;
 report_sema_fail:
 	/* Fails only for a NULL handle, never the case for this static instance */
-	usb_ringbuf_manager_deinit(&(hid->report_msg));
+	usb_ring_buf_mgr_deinit(&(hid->report_msg));
 ring_fail:
 	if (cb->deinit != NULL) {
 		cb->deinit();
@@ -1160,8 +996,8 @@ void usbh_hid_deinit(void)
 {
 	usbh_hid_t *hid = &usbh_hid;
 
-	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/process/detach of this class runs
-	 * any more, an EP0 request it left in flight is halted and a sof() still running on another core is
+	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/detach of this class runs
+	 * any more, an EP0 request it left in flight is halted and an ISOC completion still running on another core is
 	 * waited out. Anything else means nothing was released. */
 	if (usbh_class_unregister(&usbh_hid_driver) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Deinit refused\n");
@@ -1171,13 +1007,6 @@ void usbh_hid_deinit(void)
 	usb_os_enter_critical();
 	hid->ready = 0U;
 	usb_os_exit_critical();
-
-	/* An application request still waiting ends: the host task will not serve it any more */
-	if (hid->req_state != USBH_HID_REQ_IDLE) {
-		hid->req_status = RTK_FAIL;
-		hid->req_state = USBH_HID_REQ_IDLE;
-		usb_os_sema_give(hid->req_done_sema);
-	}
 
 	/* Stop the report thread before cb->deinit(): it calls cb->report(), so the user resources it reaches
 	   shall outlive it */
@@ -1205,8 +1034,6 @@ void usbh_hid_deinit(void)
 	}
 	usb_os_lock_delete(hid->req_lock);
 	hid->req_lock = NULL;
-	usb_os_sema_delete(hid->req_done_sema);
-	hid->req_done_sema = NULL;
 	usb_os_sema_delete(hid->report_sema);
 	hid->report_sema = NULL;
 
@@ -1216,7 +1043,7 @@ void usbh_hid_deinit(void)
 	hid->host = NULL;
 
 	/* Fails only for a NULL handle, never the case for this static instance */
-	usb_ringbuf_manager_deinit(&(hid->report_msg));
+	usb_ring_buf_mgr_deinit(&(hid->report_msg));
 }
 
 /**
@@ -1229,35 +1056,38 @@ void usbh_hid_deinit(void)
 int usbh_hid_send_report(u8 idx, u8 *buf, u32 len)
 {
 	usbh_hid_t *hid = &usbh_hid;
-	usbh_pipe_t *pipe;
+	usbh_hid_itf_t *itf;
 	usb_host_t *host;
+	int ret;
 
 	/* The OUT data is read by DMA: an unaligned buffer would only fail later in the HAL */
 	if ((buf == NULL) || (len == 0U) || (USB_IS_MEM_DMA_ALIGNED(buf) == 0)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	/* Check and claim in one step: two callers, possibly on two cores, could both see the pipe idle,
-	 * and the host task writes xfer_state as well */
+	/* Check and claim in one step: two callers, possibly on two cores, could both see the pipe idle */
 	usb_os_enter_critical();
 	if ((hid->ready == 0U) || (idx >= hid->itf_cnt) || (hid->itf[idx].pipe_out.pipe_num == 0U)) {
 		usb_os_exit_critical();
 		return -RTK_ERR_BADARG;
 	}
-	pipe = &(hid->itf[idx].pipe_out);
-	if (pipe->xfer_state != USBH_PIPE_XFER_IDLE) {
+	itf = &(hid->itf[idx]);
+	if (itf->out_busy != 0U) {
 		usb_os_exit_critical();
 		return -RTK_ERR_BUSY;
 	}
-	pipe->xfer_buf = buf;
-	pipe->xfer_len = len;
-	pipe->xfer_state = USBH_PIPE_XFER_START;
+	itf->out_busy = 1U;
 	host = hid->host;
 	usb_os_exit_critical();
 
-	usbh_notify(host, pipe->pipe_num, &usbh_hid_driver);
+	itf->xfer_out.buf = buf;
+	itf->xfer_out.len = len;
+	ret = usbh_xfer_submit(host, &(itf->xfer_out));
+	if (ret != RTK_SUCCESS) {
+		itf->out_busy = 0U;
+	}
 
-	return RTK_SUCCESS;
+	return ret;
 }
 
 /**
@@ -1418,55 +1248,6 @@ int usbh_hid_find_field(const u8 *desc, u32 len, u8 main_tag, u16 usage_page, u1
 	}
 
 	return -RTK_ERR_BADARG;
-}
-
-/**
-  * @brief  Read one value of a field from a report
-  * @param  report: Report, Report ID first if the device uses one
-  * @param  len: Length of the report
-  * @param  field: Field found by usbh_hid_find_field()
-  * @param  idx: Value index in the field
-  * @param  value: Value read
-  * @retval RTK_SUCCESS, -RTK_ERR_BADARG if the report does not hold the field
-  */
-int usbh_hid_get_field_value(const u8 *report, u32 len, const usbh_hid_field_t *field, u16 idx, s32 *value)
-{
-	const u8 *data = report;
-	u32 data_len = len;
-	u32 bit;
-	u32 val = 0U;
-
-	if ((report == NULL) || (field == NULL) || (value == NULL) || (idx >= field->report_count) ||
-		(field->report_size == 0U) || (field->report_size > 32U)) {
-		return -RTK_ERR_BADARG;
-	}
-
-	if (field->report_id != 0U) {
-		if ((len == 0U) || (report[0] != field->report_id)) {
-			return -RTK_ERR_BADARG;
-		}
-		data++;
-		data_len--;
-	}
-
-	/* Report data is packed least significant bit first, Ref HID 1.11 8 */
-	bit = (u32)field->bit_offset + ((u32)idx * field->report_size);
-	if ((bit + field->report_size) > (data_len * 8U)) {
-		return -RTK_ERR_BADARG;
-	}
-	for (u32 i = 0U; i < (u32)field->report_size; i++) {
-		if (((data[(bit + i) / 8U] >> ((bit + i) % 8U)) & 0x01U) != 0U) {
-			val |= (1UL << i);
-		}
-	}
-
-	/* A negative Logical Minimum makes the field two's complement, Ref HID 1.11 6.2.2.7 */
-	if ((field->logical_min < 0) && (field->report_size < 32U) && ((val & (1UL << (field->report_size - 1U))) != 0U)) {
-		val |= ~((1UL << field->report_size) - 1U);
-	}
-	*value = (s32)val;
-
-	return RTK_SUCCESS;
 }
 
 /**

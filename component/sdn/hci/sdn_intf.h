@@ -16,7 +16,6 @@ enum sdn_protocol_type {
 	SDN_INTF_154,
 	SDN_INTF_COEX,
 	SDN_INTF_CTRL,
-	SDN_INTF_MEM,
 	SDN_INTF_PROTOCOL_MAX,
 };
 

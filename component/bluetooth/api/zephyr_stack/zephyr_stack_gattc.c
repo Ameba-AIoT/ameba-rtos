@@ -21,24 +21,6 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <stack/host/conn_internal.h>
 
-static void *subscribe_mutex;
-static struct list_head subscribe_list;
-
-void gattc_add_subscribe(zephyr_bt_subscribe_t *sub)
-{
-	osif_mutex_take(subscribe_mutex, BT_TIMEOUT_FOREVER);
-	list_add_tail(&sub->list, &subscribe_list);
-	osif_mutex_give(subscribe_mutex);
-}
-
-void gattc_delete_subscribe(zephyr_bt_subscribe_t *sub)
-{
-	osif_mutex_take(subscribe_mutex, BT_TIMEOUT_FOREVER);
-	list_del(&sub->list);
-	osif_mutex_give(subscribe_mutex);
-	osif_mem_free(sub);
-}
-
 void bt_zephyr_mtu_exchange_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_exchange_params *params)
 {
 	(void)params;
@@ -77,7 +59,6 @@ static uint16_t bt_stack_gattc_exchange_mtu(void *param)
 	int err = 0;
 
 	conn = bt_conn_lookup_handle(conn_handle, BT_CONN_TYPE_LE);
-
 	if (!conn) {
 		return RTK_BT_ERR_NO_CONNECTION;
 	}
@@ -284,7 +265,6 @@ static uint8_t read_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_pa
 	}
 
 	req = CONTAINER_OF(params, zephyr_bt_read_req_t, params);
-
 	profile_id = req->profile_id;
 
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTC, RTK_BT_GATTC_EVT_READ_RESULT_IND, sizeof(rtk_bt_gattc_read_ind_t) + length);
@@ -498,23 +478,6 @@ static uint16_t bt_stack_gattc_write(void *p_param)
 	return 0;
 }
 
-static zephyr_bt_subscribe_t *find_subscribe(uint16_t conn_handle, uint16_t ccc_handle)
-{
-	zephyr_bt_subscribe_t *tmp, *found = NULL;
-
-	osif_mutex_take(subscribe_mutex, BT_TIMEOUT_FOREVER);
-	list_for_each_entry(tmp, &subscribe_list, list, zephyr_bt_subscribe_t) {
-		if ((tmp->conn_handle == conn_handle) &&
-			(tmp->params.ccc_handle == ccc_handle)) {
-			found = tmp;
-			break;
-		}
-	}
-	osif_mutex_give(subscribe_mutex);
-
-	return found;
-}
-
 static uint8_t sub_notify_cb(struct bt_conn *conn,
 							 struct bt_gatt_subscribe_params *params,
 							 const void *data, uint16_t length)
@@ -522,17 +485,18 @@ static uint8_t sub_notify_cb(struct bt_conn *conn,
 	rtk_bt_evt_t *p_evt = NULL;
 	rtk_bt_gattc_cccd_value_ind_t *p_ind = NULL;
 	zephyr_bt_subscribe_t *sub = NULL;
+	bool indicate = false;
 
+	sub = CONTAINER_OF(params, zephyr_bt_subscribe_t, params);
+
+	/* subscription is removed, sub shall be freed */
 	if (!data) {
+		osif_mem_free(sub);
 		return BT_GATT_ITER_STOP;
 	}
 
-	sub = find_subscribe(conn->handle, params->ccc_handle);
-	if (!sub) {
-		return BT_GATT_ITER_STOP;
-	}
-
-	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTC, sub->notify ? RTK_BT_GATTC_EVT_NOTIFY_IND : RTK_BT_GATTC_EVT_INDICATE_IND,
+	indicate = atomic_test_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_INDICATE_REPORT);
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTC, indicate ? RTK_BT_GATTC_EVT_INDICATE_IND : RTK_BT_GATTC_EVT_NOTIFY_IND,
 								sizeof(rtk_bt_gattc_cccd_value_ind_t) + length);
 	if (!p_evt) {
 		return BT_GATT_ITER_STOP;
@@ -575,7 +539,8 @@ static void common_notify_cb(struct bt_conn *conn, uint16_t handle, const void *
 	rtk_bt_evt_indicate(p_evt, NULL);
 }
 
-static void indicate_subscribe_result(bool enable, uint8_t err, uint16_t conn_handle, uint16_t profile_id, uint16_t ccc_handle, bool notify)
+static void indicate_subscribe_result(bool enable, uint8_t err, uint16_t conn_handle, uint16_t profile_id,
+									  uint16_t ccc_handle, bool notify, bool indicate)
 {
 	rtk_bt_evt_t *p_evt = NULL;
 	uint8_t evt_type;
@@ -600,7 +565,7 @@ static void indicate_subscribe_result(bool enable, uint8_t err, uint16_t conn_ha
 	p_ind->err_code = RTK_BT_ATT_ERR(err);
 	p_ind->cccd_handle = ccc_handle;
 	p_ind->bnotify = notify;
-	p_ind->bindicate = !notify;
+	p_ind->bindicate = indicate;
 
 	rtk_bt_evt_indicate(p_evt, NULL);
 }
@@ -609,49 +574,30 @@ static void subscribe_cb(struct bt_conn *conn, uint8_t err,
 						 struct bt_gatt_subscribe_params *params)
 {
 	zephyr_bt_subscribe_t *sub = NULL;
-	bool enable = false;
 
-	sub = find_subscribe(conn->handle, params->ccc_handle);
-	if (!sub) {
-		return;
-	}
+	sub = CONTAINER_OF(params, zephyr_bt_subscribe_t, params);
 
-	if ((!err) && sub->params.value) {
-		sub->status = ZEPHYR_SUBSCRIBE_DONE;
-	}
+	indicate_subscribe_result(sub->enable, err, conn->handle, sub->profile_id,
+							  params->ccc_handle, sub->notify, sub->indicate);
 
-	enable = (sub->status == ZEPHYR_SUBSCRIBE_DONE) ? true : false;
-	indicate_subscribe_result(enable, err, conn->handle, sub->profile_id, params->ccc_handle, sub->notify);
-
-	/* Free memory when subscribe fail or unsubscribed */
-	if (err || (!sub->params.value)) {
-		gattc_delete_subscribe(sub);
+	/* When subscribe OK, the sub params will keep in sub list until it is removed.
+	 * When sub is removed, the sub will be freed in sub_notify_cb. For other conditions,
+	 * sub shall be freed here. */
+	if (err || !params->value) {
+		osif_mem_free(sub);
 	}
 }
 
-static uint16_t bt_stack_gattc_update_cccd_enable(void *p_param)
+static uint16_t bt_stack_gattc_update_cccd(bool enable, void *p_param)
 {
 	rtk_bt_gattc_update_cccd_param_t *cccd = (rtk_bt_gattc_update_cccd_param_t *)p_param;
 	struct bt_conn *conn = NULL;
 	zephyr_bt_subscribe_t *sub = NULL;
 	struct bt_gatt_subscribe_params *params = NULL;
-	uint16_t conn_handle, profile_id, ccc_handle;
 	int err = 0;
 
-	conn_handle = cccd->conn_handle;
-	profile_id = cccd->profile_id;
-	ccc_handle = cccd->cccd_handle;
-
-	sub = find_subscribe(conn_handle, ccc_handle);
-
-	/* Already subscribed */
-	if (sub) {
-		if (sub->status == ZEPHYR_SUBSCRIBE_DONE) {
-			indicate_subscribe_result(true, 0, conn_handle, profile_id, ccc_handle, sub->params.value & BT_GATT_CCC_NOTIFY);
-			return 0;
-		} else {/* if (sub->status == ZEPHYR_SUBSCRIBE_PROGRESSING) */
-			return RTK_BT_ERR_ALREADY_IN_PROGRESS;
-		}
+	if (enable && (!cccd->bindicate && !cccd->bnotify)) {
+		return RTK_BT_ERR_PARAM_INVALID;
 	}
 
 	sub = (zephyr_bt_subscribe_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, sizeof(zephyr_bt_subscribe_t));
@@ -659,72 +605,53 @@ static uint16_t bt_stack_gattc_update_cccd_enable(void *p_param)
 		return RTK_BT_ERR_NO_MEMORY;
 	}
 
-	memset(sub, 0, sizeof(zephyr_bt_subscribe_t));
-	sub->conn_handle = conn_handle;
-	sub->profile_id = profile_id;
-
-	conn = bt_conn_lookup_handle(conn_handle, BT_CONN_TYPE_LE);
+	conn = bt_conn_lookup_handle(cccd->conn_handle, BT_CONN_TYPE_LE);
 	if (!conn) {
 		osif_mem_free(sub);
 		return RTK_BT_ERR_NO_CONNECTION;
 	}
 
+	memset(sub, 0, sizeof(zephyr_bt_subscribe_t));
+	sub->conn_handle = cccd->conn_handle;
+	sub->profile_id = cccd->profile_id;
+	sub->enable = enable;
 	sub->notify = cccd->bnotify;
-	sub->status = ZEPHYR_SUBSCRIBE_PROGRESSING;
+	sub->indicate = cccd->bindicate;
 	params = &sub->params;
 	params->notify = sub_notify_cb;
 	params->subscribe = subscribe_cb;
 	params->value_handle = cccd->char_val_handle;
-	params->ccc_handle = ccc_handle;
-	if (cccd->bnotify) {
-		params->value |= BT_GATT_CCC_NOTIFY;
-	} else { //if (cccd->bindicate)
-		params->value |= BT_GATT_CCC_INDICATE;
+	params->ccc_handle = cccd->cccd_handle;
+	params->value = 0;
+	if (enable) {
+		if (cccd->bnotify) {
+			params->value |= BT_GATT_CCC_NOTIFY;
+		}
+		if (cccd->bindicate) {
+			params->value |= BT_GATT_CCC_INDICATE;
+		}
+		err = bt_gatt_subscribe(conn, params);
+	} else {
+		err = bt_gatt_unsubscribe(conn, params);
 	}
-
-	gattc_add_subscribe(sub);
-	err = bt_gatt_subscribe(conn, params);
 
 	bt_conn_unref(conn);
 	if (err) {
-		gattc_delete_subscribe(sub);
+		osif_mem_free(sub);
 		return RTK_BT_ERR_LOWER_STACK_API;
 	}
 
 	return 0;
 }
 
+static uint16_t bt_stack_gattc_update_cccd_enable(void *p_param)
+{
+	return bt_stack_gattc_update_cccd(true, p_param);
+}
+
 static uint16_t bt_stack_gattc_update_cccd_disable(void *p_param)
 {
-	rtk_bt_gattc_update_cccd_param_t *param = (rtk_bt_gattc_update_cccd_param_t *)p_param;
-	struct bt_conn *conn = NULL;
-	zephyr_bt_subscribe_t *sub = NULL;
-	int err = 0;
-
-	conn = bt_conn_lookup_handle(param->conn_handle, BT_CONN_TYPE_LE);
-	if (!conn) {
-		return RTK_BT_ERR_NO_CONNECTION;
-	}
-
-	sub = find_subscribe(param->conn_handle, param->cccd_handle);
-
-	/* No subscribe exist */
-	if (!sub) {
-		indicate_subscribe_result(false, 0, param->conn_handle, param->profile_id, param->cccd_handle, param->bnotify);
-	} else {
-		if (sub->status == ZEPHYR_SUBSCRIBE_DONE) {
-			sub->status = ZEPHYR_SUBSCRIBE_PROGRESSING;
-			if (bt_gatt_unsubscribe(conn, &sub->params)) {
-				gattc_delete_subscribe(sub);
-				err = RTK_BT_ERR_LOWER_STACK_API;
-			}
-		} else {/* if (sub->status == ZEPHYR_SUBSCRIBE_PROGRESSING) */
-			err = RTK_BT_ERR_ALREADY_IN_PROGRESS;
-		}
-	}
-
-	bt_conn_unref(conn);
-	return err;
+	return bt_stack_gattc_update_cccd(false, p_param);
 }
 
 uint16_t bt_stack_gattc_act_handle(rtk_bt_cmd_t *p_cmd)
@@ -795,7 +722,7 @@ void bt_zephyr_gattc_mtu_updated(struct bt_conn *conn, uint16_t tx, uint16_t rx)
 	rtk_bt_evt_indicate(p_evt_t, NULL);
 }
 
-static struct bt_gatt_cb bt_zephyr_gatt_cb = {
+static struct bt_gatt_cb bt_zephyr_gattc_cb = {
 	.att_mtu_updated = bt_zephyr_gattc_mtu_updated
 };
 
@@ -803,14 +730,8 @@ uint16_t bt_stack_gattc_init(rtk_bt_app_conf_t *app_conf)
 {
 	(void)app_conf;
 
-	if (osif_mutex_create(&subscribe_mutex) == false) {
-		return RTK_BT_ERR_NO_MEMORY;
-	}
-
-	INIT_LIST_HEAD(&subscribe_list);
-
 	if (is_stack_never_enabled()) {
-		bt_gatt_cb_register(&bt_zephyr_gatt_cb);
+		bt_gatt_cb_register(&bt_zephyr_gattc_cb);
 	}
 
 	bt_gatt_set_common_notify_cb(common_notify_cb);
@@ -820,31 +741,10 @@ uint16_t bt_stack_gattc_init(rtk_bt_app_conf_t *app_conf)
 
 void bt_stack_gattc_deinit(void)
 {
-	zephyr_bt_subscribe_t *sub, *next;
-
 	bt_gatt_set_common_notify_cb(NULL);
-
-	osif_mutex_take(subscribe_mutex, BT_TIMEOUT_FOREVER);
-	list_for_each_entry_safe(sub, next, &subscribe_list, list, zephyr_bt_subscribe_t) {
-		list_del(&sub->list);
-		osif_mem_free(sub);
-	}
-	osif_mutex_give(subscribe_mutex);
-
-	osif_mutex_delete(subscribe_mutex);
-	subscribe_mutex = NULL;
 }
 
 void bt_stack_gattc_disconnect_clear(uint16_t conn_handle)
 {
-	zephyr_bt_subscribe_t *sub, *next;
-
-	osif_mutex_take(subscribe_mutex, BT_TIMEOUT_FOREVER);
-	list_for_each_entry_safe(sub, next, &subscribe_list, list, zephyr_bt_subscribe_t) {
-		if (sub->conn_handle == conn_handle) {
-			list_del(&sub->list);
-			osif_mem_free(sub);
-		}
-	}
-	osif_mutex_give(subscribe_mutex);
+	(void)conn_handle;
 }

@@ -19,22 +19,22 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_CDC_ECM_HOT_PLUG                               1     /* Hot plug */
+#define USBH_CDC_ECM_HOT_PLUG                                      1     /* Hot plug */
 
 // Thread priorities
-#define CONFIG_USBH_CDC_ECM_INIT_THREAD_PRIORITY                   3
-#define CONFIG_USBH_CDC_ECM_MAIN_THREAD_PRIORITY                   5
-#define CONFIG_USBH_CDC_ECM_HOTPLUG_THREAD_PRIORITY                6
-#define CONFIG_USBH_CDC_ECM_MONITOR_THREAD_PRIORITY                3
+#define USBH_CDC_ECM_INIT_THREAD_PRIORITY                          3
+#define USBH_CDC_ECM_MAIN_THREAD_PRIORITY                          5
+#define USBH_CDC_ECM_HOTPLUG_THREAD_PRIORITY                       6
+#define USBH_CDC_ECM_MONITOR_THREAD_PRIORITY                       3
 
 // Thread stack sizes
-#define CONFIG_USBH_CDC_ECM_INIT_THREAD_STACK_SIZE                 1536U
-#define CONFIG_USBH_CDC_ECM_HOTPLUG_THREAD_STACK_SIZE              1536U
-#define CONFIG_USBH_CDC_ECM_MONITOR_THREAD_STACK_SIZE              1600U
+#define USBH_CDC_ECM_INIT_THREAD_STACK_SIZE                        1536U
+#define USBH_CDC_ECM_HOTPLUG_THREAD_STACK_SIZE                     1536U
+#define USBH_CDC_ECM_MONITOR_THREAD_STACK_SIZE                     1600U
 
-#define CONFIG_USBH_CDC_ECM_MAIN_TASK_STACK_SIZE                   1280U
+#define USBH_CDC_ECM_MAIN_TASK_STACK_SIZE                          1280U
 
-#define CONFIG_USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC             1
+#define USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC                    1
 
 /* Private types -------------------------------------------------------------*/
 
@@ -61,7 +61,7 @@ static int cdc_ecm_cb_validate(usb_host_t *host, u8 cfg_max);
 
 static const char *const TAG = "ECM";
 
-#if CONFIG_USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC
+#if USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC
 static const u16 led_color[1] = {0x1122};
 static const u8 mac_valid[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
 #endif
@@ -111,8 +111,8 @@ static const usbh_config_t ecm_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.ext_intr_enable = 0, //USBH_SOF_INTR
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = CONFIG_USBH_CDC_ECM_MAIN_TASK_STACK_SIZE,
-	.main_task_priority = CONFIG_USBH_CDC_ECM_MAIN_THREAD_PRIORITY,
+	.main_task_stack_size = USBH_CDC_ECM_MAIN_TASK_STACK_SIZE,
+	.main_task_priority = USBH_CDC_ECM_MAIN_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.hub_support = 1U,
 #if defined(CONFIG_AMEBAGREEN2)
@@ -150,7 +150,7 @@ static const usbh_cb_t ecm_usr_cb = {
 };
 
 static const usbh_cdc_ecm_config_t ecm_class_cfg = {
-#if CONFIG_USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC
+#if USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC
 	led_color,
 	mac_valid,
 	sizeof(led_color) / sizeof(led_color[0]),
@@ -206,7 +206,7 @@ static void cdc_ecm_cb_detached(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
 
 	cdc_ecm_detach_pending = 1;
-#if CONFIG_USBH_CDC_ECM_HOT_PLUG
+#if USBH_CDC_ECM_HOT_PLUG
 	rtos_sema_give(cdc_ecm_detach_sema);
 #endif
 }
@@ -316,8 +316,8 @@ static void cdc_ecm_open_gate(void)
 	rtos_mutex_take(cdc_ecm_state_mutex, RTOS_MAX_TIMEOUT);
 	if ((cdc_ecm_stack_ready == 0U) && (cdc_ecm_stack_up != 0U) && (cdc_ecm_teardown == 0U) && (cdc_ecm_app.quit == 0U) &&
 		(usbh_cdc_ecm_is_ready())) {
-		/* USB enumerated and upper layer is ready: release the SOF data-transfer
-		 * gate so bulk/intr scheduling can begin (see usbh_cdc_ecm_sof()).
+		/* USB enumerated and upper layer is ready: release the data-transfer
+		 * gate so bulk/intr transfers start (see usbh_cdc_ecm_set_ready()).
 		 * Runs on both the initial bring-up and every hot-plug re-init, re-arming
 		 * the gate that detach() cleared. For devices needing upper-layer prep
 		 * (e.g. 4G AT config), gate this on the real ready signal instead of usbh_cdc_ecm_is_ready(). */
@@ -346,7 +346,7 @@ static void cdc_ecm_abort_dhcp(void)
 	}
 }
 
-#if CONFIG_USBH_CDC_ECM_HOT_PLUG
+#if USBH_CDC_ECM_HOT_PLUG
 /**
   * @brief  Tear the stack down and bring it up again, unless a stop came in meanwhile
   * @param  down_ms: Time the stack stays down
@@ -540,7 +540,7 @@ static void example_usbh_ecm_link_change_thread(void *param)
 	cdc_ecm_worker_exit(0U);
 }
 
-#if CONFIG_USBH_CDC_ECM_HOT_PLUG
+#if USBH_CDC_ECM_HOT_PLUG
 static void example_usbh_ecm_hotplug_thread(void *param)
 {
 	u8 fatal = 0U;
@@ -639,18 +639,18 @@ static int cdc_ecm_start(void)
 
 	ret = rtos_task_create(&task, "usbh_ecm_link_change_thread",
 						   example_usbh_ecm_link_change_thread, NULL,
-						   CONFIG_USBH_CDC_ECM_MONITOR_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ECM_MONITOR_THREAD_PRIORITY);
+						   USBH_CDC_ECM_MONITOR_THREAD_STACK_SIZE, USBH_CDC_ECM_MONITOR_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create monitor_link thread fail\n");
 		goto exit_stop;
 	}
 	cdc_ecm_workers++;
 
-#if CONFIG_USBH_CDC_ECM_HOT_PLUG
+#if USBH_CDC_ECM_HOT_PLUG
 	/* Created last: it owns the stack once running, so nothing after it can fail */
 	ret = rtos_task_create(&task, "usbh_ecm_hotplug_thread",
 						   example_usbh_ecm_hotplug_thread, NULL,
-						   CONFIG_USBH_CDC_ECM_HOTPLUG_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ECM_HOTPLUG_THREAD_PRIORITY);
+						   USBH_CDC_ECM_HOTPLUG_THREAD_STACK_SIZE, USBH_CDC_ECM_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug check task fail\n");
 		goto exit_stop;
@@ -777,7 +777,7 @@ void example_usbh_cdc_ecm(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH CDC ECM demo start\n");
 
 	ret = rtos_task_create(&task, "usbh_ecm_init_thread", example_usbh_cdc_ecm_thread, NULL,
-						   CONFIG_USBH_CDC_ECM_INIT_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ECM_INIT_THREAD_PRIORITY);
+						   USBH_CDC_ECM_INIT_THREAD_STACK_SIZE, USBH_CDC_ECM_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create init thread fail\n");
 	}

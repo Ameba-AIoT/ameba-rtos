@@ -50,7 +50,7 @@ None
 	| RTL8730E, RTL8721Dx (shared DFIFO) | EP1, EP3, EP5 | 1 | No, one of the two | record or feedback EP5 IN (`0x85`) |
 	| RTL8721F (dedicated TxFIFOs) | every EP, one TxFIFO each | several | Yes | record EP4 IN (`0x84`), feedback EP6 IN (`0x86`) |
 
-	On RTL8730E / RTL8721Dx enabling both stops the build with `#error "UAC: this SoC (shared DFIFO ...) supports one ISOC IN endpoint only ..."`: remove `CONFIG_USBD_UAC_RECORD=y` from `prj.conf` to build the feedback (`AT+USBDACMUAC=record` is then not registered). An application that adds more IN endpoints shall count them, the ISOC IN ones in particular, against these limits, refer to the ISOC IN endpoint budget in `usbd_uac.h`. The example also enables the SOF interrupt, which paces the feedback, and on RTL8721F gives the feedback endpoint its own TxFIFO. On a Linux host `cat /proc/asound/card<card>/stream0` shows `Endpoint: <ep> OUT (ASYNC)` and the feedback endpoint (`Sync Endpoint`) once it is built in.
+	On RTL8730E / RTL8721Dx enabling both stops the build with `#error "UAC: this SoC (shared DFIFO ...) supports one ISOC IN endpoint only ..."`: remove `CONFIG_USBD_UAC_RECORD=y` from `prj.conf` to build the feedback (`AT+USBDACMUAC=record` then returns `Not support`). An application that adds more IN endpoints shall count them, the ISOC IN ones in particular, against these limits, refer to the ISOC IN endpoint budget in `usbd_uac.h`. The example also enables the SOF interrupt, which paces the feedback, and on RTL8721F gives the feedback endpoint its own TxFIFO. On a Linux host `cat /proc/asound/card<card>/stream0` shows `Endpoint: <ep> OUT (ASYNC)` and the feedback endpoint (`Sync Endpoint`) once it is built in.
 
 	On the SoCs whose audio driver supports USB audio (RTL8730E, RTL8721Dx), selecting `UAC` also enables the audio framework (`CONFIG APPLICATION ---> Audio Config ---> Enable Audio Framework`), keep its default interface:
 	```
@@ -113,26 +113,27 @@ None
 	```
 	The reported channel count, sample rate and bit width shall match the format selected on the host side. `Track buf size` is printed twice, once when the size is computed and once after the track is initialized; if the audio framework reports no minimum size, the first line reads `Track buf resize to <value>` instead. The board plays 2 channels: a stereo stream is played as is, and with `COMP_UAC_DEMUX_CH_DEBUG` set to 1 in `example_usbd_composite_cdc_acm_uac.c` (default) a stream of 4 or more channels is cut down to its front left and right channels; set it to 0 to hand every channel to the audio framework. On the RTL8730E EVB (EV730EL0) the left channel of the 3.5 mm earphone jack is routed through jumper J6: short pins 2-3 (PB3 to AOUT_LPE), otherwise only the right ear plays. The playback data path itself prints no log. The lines above are printed again every time the host switches the format.
 
-	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F) the audio track is not created: only `[COMP-I] Audio track demo begin` is printed, then a `[COMP-I] Audio track get <len> <total>` line every 200 reads, `<total>` shall keep growing while the host plays.
+	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F) the audio track is not created: only `[COMP-I] Audio track demo begin` is printed, then a `[COMP-I] Audio track get <len> <total>` line every 10 s, `<total>` shall keep growing while the host plays.
 
 7. With the record option built, the microphone streams 16 kHz, 2 channels, 16-bit. The following guide demonstrates how to capture and verify the recording data path using Windows 11 and Audacity as the test environment.
 	```
 	- Configure Recording Software: Launch Audacity. Navigate to Audio Setup > Recording Device and select the target device: Microphone (Realtek ACM+UAC Composite Device).
 	- Initialize Data Stream: Click the Record button on the Audacity toolbar to prepare the Host to receive audio frames.
-	- Execute Test Command: In the device's serial console (UART), execute "AT+USBDACMUAC=record" command to trigger data transmission.
+	- Execute Test Command: In the device's serial console (UART), execute "AT+USBDACMUAC=record,1" command to trigger data transmission, and "AT+USBDACMUAC=record,0" to stop it.
 	- Verify Output: Audacity receives the spoken word "Realtek" repeated once per second. Stop, then play back the track: each repetition shall sound the same, a click, a gap or a pitch shift indicates lost or misplaced packets.
 	```
 	On a Linux PC, start the capture first, then trigger the replay on the board:
 	```
 	arecord -D plughw:<card>,0 -c 2 -r 16000 -f S16_LE -d 10 rec.wav     # on the PC
-	AT+USBDACMUAC=record                                                    # on the board
+	AT+USBDACMUAC=record,1                                                  # on the board
 	aplay rec.wav                                                           # on the PC, the looping clip shall be heard
 	```
 	Triggering the record command prints:
 	```
+	[COMP-I] Record on
 	[COMP-I] UAC record start
 	```
-	If the host has not configured the device yet, `[COMP-E] UAC start record fail` is printed instead and the session is dropped.
+	Before the host has configured the device the command is refused with `[COMP-W] Host not connected`.
 
 8. Hotplug check: the example tears down and re-inits the whole composite stack on every detach, so unplug and re-plug the cable, following log shall be printed for each cycle:
 	```
@@ -144,20 +145,27 @@ None
 	```
 	The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak.
 
-# Shell commands
+# AT commands
 
 | Command | Description |
 | --- | --- |
-| `AT+USBDACMUAC=help` | Print the usage, also when the example is not running. |
-| `AT+USBDACMUAC=record` | Start the microphone (USB IN) replay, which loops a built-in 1 s clip of the spoken word "Realtek" (16 kHz, 2 ch, 16-bit) to the host. Each call queues one more session. |
+| `AT+USBDACMUAC=record[,<0\|1\|on\|off>]` | Switch the microphone (USB IN) replay, which loops a built-in 1 s clip of the spoken word "Realtek" (16 kHz, 2 ch, 16-bit) to the host. No parameter is `record,1`. Switching on prints `[COMP-I] Record on`, then `[COMP-I] UAC record start` as the stream starts; `record,0` prints `[COMP-I] Record off` and `[COMP-I] UAC record stop`. Switching on while on, or off while off, changes nothing. A detach or a stop ends the stream and the switch reads off again. Needs `CONFIG_USBD_UAC_RECORD=y`, on in the default `prj.conf`. |
+| `AT+USBDACMUAC=status` | Print the state, one `key: value` per line: `host: configured\|not configured`, `mute: on\|off\|-` and `vol: <0..100>\|-` as last set by the host (`-` before the host set it), `record: on\|off\|not support`. |
+| `AT+USBDACMUAC=help` or `AT+USBDACMUAC=?` | Print the usage, also when the example is not running. |
 
-Note: the command is only registered when `CONFIG_USBD_UAC_RECORD=y`, on in the default `prj.conf`.
+The command is registered whenever the example is built. Subcommands and parameters are case-insensitive.
 
-Errors:
-* `AT+USBDACMUAC` without a parameter prints the help and ends with `ERROR: -2`.
-* `record` while the example is not running prints `[COMP-E] Not running` and ends with `ERROR: -7`.
-* `record` with an argument prints `[COMP-E] Usage: AT+USBDACMUAC=record` and ends with `ERROR: -2`; an unknown sub command prints `[COMP-E] Invalid cmd: <cmd>, try AT+USBDACMUAC=help` and ends with `ERROR: -2`.
-* `record` ends with `OK` once the session is queued; a session that can not start prints `[COMP-E] UAC start record fail` later.
+# Errors
+
+| Output | Cause |
+| --- | --- |
+| usage, `ERROR: -2` | No parameter |
+| `[COMP-E] Not running`, `ERROR: -7` | The example is not running |
+| `[COMP-E] Invalid cmd: <cmd>, try AT+USBDACMUAC=help`, `ERROR: -2` | Unknown subcommand |
+| `[COMP-W] Host not connected`, `ERROR: -7` | A subcommand other than `status` before the host configured the device |
+| `[COMP-E] Usage: AT+USBDACMUAC=<syntax>`, `ERROR: -2` | Bad parameters of a subcommand |
+| `[COMP-E] Not support`, `ERROR: -2` | `record` without the record option |
+| `[COMP-E] Record fail <err>`, `ERROR: -7` | The record thread could not be woken |
 
 # Note
 

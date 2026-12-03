@@ -151,16 +151,24 @@ static void rnat_adv_send_thread(void *param)
 	u8 bcmc[ETH_ALEN] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 	struct rtw_raw_frame_desc desc = {0};
 	struct rtw_mac softap_mac = {0};
+	u8 mac_ready = 0;
 
-	while (wifi_is_running(SOFTAP_WLAN_INDEX) == FALSE) {
-		rtos_time_delay_ms(500);
-	}
-
-	wifi_get_mac_address(SOFTAP_WLAN_INDEX, &softap_mac, 0);
-
-	while (pframe && wifi_is_running(SOFTAP_WLAN_INDEX) == TRUE) {
+	while (pframe) {
 		u16 pkt_len = 26;
 		u32 k;
+
+		/* WHY: do not leave the loop when the softap is stopped, the thread is only created by wtn_rnat_intercom_start() (skipped while
+		 * g_rnat_intercom is set), so a thread that exits during a softap restart is never created again and the node stops sending adv
+		 */
+		if (wifi_is_running(SOFTAP_WLAN_INDEX) == FALSE) {
+			rtos_time_delay_ms(500);
+			continue;
+		}
+
+		if (!mac_ready) { /* the softap mac does not change across restarts, read it once after the softap first runs */
+			wifi_get_mac_address(SOFTAP_WLAN_INDEX, &softap_mac, 0);
+			mac_ready = 1;
+		}
 
 		memset(pframe, 0, pframe_size);
 		pframe[0] = 0x88; /*qos data*/

@@ -59,6 +59,12 @@ static void usbd_uac_record_packetizer_deinit(void);
 static void usbd_uac_record_packetizer_reset(void);
 static void usbd_uac_record_packetizer_next(void);
 #endif
+static u8 usbd_uac_ring_push(usbd_uac_stream_t *stream, const u8 *buf, u32 len, u8 valid);
+static u8 usbd_uac_get_level(u16 volume, u8 mute);
+static void usbd_uac_pcm_apply_level(u8 *buf, u32 len, u8 byte_width, u8 level);
+static void usbd_uac_stream_deinit(usbd_uac_stream_t *stream);
+static bool usbd_uac_is_valid_ep(u8 ep_addr);
+static void usbd_uac_wake_reader(usbd_uac_stream_t *stream);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -108,7 +114,7 @@ static inline void usbd_uac_count_read_data(u32 audio_len)
 static int usbd_uac_ring_read(usbd_uac_stream_t *stream, u8 *buffer, u32 size,
 							  u32 *copy_len, u16 *packet_index, u32 *zero_packet_bitmap)
 {
-	usb_ringbuf_manager_t *ring = &(stream->ring);
+	usb_ring_buf_t *ring = &(stream->ring);
 	u32 read_len;
 	u8 valid = 0;
 
@@ -120,7 +126,7 @@ static int usbd_uac_ring_read(usbd_uac_stream_t *stream, u8 *buffer, u32 size,
 
 		/* The OUT ISR drops the head of a full ring, possibly on another SMP core */
 		usb_os_enter_critical();
-		read_len = usb_ringbuf_remove_head(ring, buffer + *copy_len, size - *copy_len, &valid);
+		read_len = usb_ring_buf_remove_head(ring, buffer + *copy_len, size - *copy_len, &valid);
 		usb_os_exit_critical();
 		if (read_len > 0) {
 			if (valid == 0U) {
@@ -135,7 +141,7 @@ static int usbd_uac_ring_read(usbd_uac_stream_t *stream, u8 *buffer, u32 size,
 			*copy_len += read_len;
 			(*packet_index)++;
 		}
-	} while (!usb_ringbuf_is_empty(ring));
+	} while (!usb_ring_buf_is_empty(ring));
 
 	if (*copy_len >= size) {
 		return RTK_SUCCESS;
@@ -166,7 +172,7 @@ static u32 usbd_uac_read_ring(usbd_uac_stream_t *stream, u8 *buffer, u32 size, u
 	}
 
 	if (timeout_ms == 0) {
-		if (usb_ringbuf_is_empty(&(stream->ring))) {
+		if (usb_ring_buf_is_empty(&(stream->ring))) {
 			return copy_len;
 		}
 
@@ -177,7 +183,7 @@ static u32 usbd_uac_read_ring(usbd_uac_stream_t *stream, u8 *buffer, u32 size, u
 			   refer to usbd_uac_wake_reader(), or a node queued in between on the other core is
 			   not signalled */
 			usb_os_enter_critical();
-			ring_empty = usb_ringbuf_is_empty(&(stream->ring));
+			ring_empty = usb_ring_buf_is_empty(&(stream->ring));
 			if (ring_empty) {
 				stream->read_wait_sema = 1U;
 			}
@@ -344,7 +350,7 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 #else
 	mps = usbd_uac_get_play_max_packet_size(speed);
 #endif
-	/* 1 to USBD_UAC_RING_NODE_COUNT_MAX nodes: a buffer count of 0 picks the non-zero default and
+	/* 1 to 255 nodes, the ring manager counts nodes in a u8: a buffer count of 0 picks the non-zero default and
 	   usbd_uac_version_init() caps it so that the nodes of a high speed ms still fit a u8 */
 	cnt = (u8)usbd_uac_get_ring_node_count(speed, is_record);
 	/* Read by usbd_uac_get_read_frame_time_us() only, the ring does not depend on it */
@@ -367,7 +373,7 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 	}
 #endif
 
-	if (usb_ringbuf_manager_init(&(stream->ring), stream->ring_node_count, stream->max_packet_size, 1) != RTK_SUCCESS) {
+	if (usb_ring_buf_mgr_init(&(stream->ring), stream->ring_node_count, stream->max_packet_size, 1) != RTK_SUCCESS) {
 #ifdef CONFIG_USBD_UAC_RECORD
 		if (is_record != 0U) {
 			usbd_uac_record_packetizer_deinit();
@@ -378,7 +384,7 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 
 	if (stream->sema == NULL) {
 		if (rtos_sema_create(&(stream->sema), 0U, 1U) != RTK_SUCCESS) {
-			usb_ringbuf_manager_deinit(&(stream->ring));
+			usb_ring_buf_mgr_deinit(&(stream->ring));
 #ifdef CONFIG_USBD_UAC_RECORD
 			if (is_record != 0U) {
 				usbd_uac_record_packetizer_deinit();
@@ -427,7 +433,7 @@ static void usbd_uac_status_dump_thread(void *param)
 				 stream->overwrite_count,
 				 stream->filler_overwrite_count,
 				 stream->filler_count,
-				 usb_ringbuf_get_count(&(stream->ring)),
+				 usb_ring_buf_get_count(&(stream->ring)),
 				 cdev->read_data_len,
 				 stream->streaming
 				);
@@ -582,6 +588,10 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 
 	cdev->play_volume = (cfg->volume_default != 0U) ? cfg->volume_default : USBD_UAC_DEFAULT_VOLUME;
 	cdev->play_mute = (cfg->mute_default != 0U) ? 1U : 0U;
+	/* The record data is scaled by them from the first packet on, refer to usbd_uac_write(): start from the
+	   same defaults, not from what a previous run left */
+	cdev->record_volume = cdev->play_volume;
+	cdev->record_mute = cdev->play_mute;
 	/* Non-zero default rate: the first SET_INTERFACE(alt=1) fires format_changed
 	 * with all three fields set even if the host skips SET_CUR SAMPLING_FREQ
 	 * (single discrete rate), which would otherwise leave playback silent. */
@@ -655,7 +665,165 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 	return ret;
 }
 
+/**
+  * @brief  Push a node to a ring buffer, dropping the oldest one if it is full.
+  * @note   ISR context for the OUT ring, task context for the IN ring. The other side pops the
+  *         head, possibly on another SMP core, so the head drop and the tail add are serialized
+  *         with it. The ring is released only after streaming was cleared under the same lock,
+  *         refer to usbd_uac_stream_deinit(), so nothing is pushed once it is 0.
+  * @param  stream: Stream whose ring is pushed
+  * @param  buf: node payload, NULL for a filler node
+  * @param  len: node length
+  * @param  valid: 1 for real data, 0 for a filler node
+  * @retval 1 if the oldest node was dropped, 0 otherwise
+  */
+static u8 usbd_uac_ring_push(usbd_uac_stream_t *stream, const u8 *buf, u32 len, u8 valid)
+{
+	usb_ring_buf_t *ring = &(stream->ring);
+	u8 tmp[1];
+	u8 dropped = 0U;
+
+	usb_os_enter_critical();
+	if (stream->streaming != 0U) {
+		if (usb_ring_buf_is_full(ring)) {
+			usb_ring_buf_remove_head(ring, tmp, 1, NULL);
+			dropped = 1U;
+		}
+		usb_ring_buf_add_tail(ring, buf, len, valid);
+	}
+	usb_os_exit_critical();
+
+	return dropped;
+}
+
+/**
+  * @brief  Release a stream, waiting for every task still using it
+  * @param  stream: Stream to release
+  * @retval void
+  */
+static void usbd_uac_stream_deinit(usbd_uac_stream_t *stream)
+{
+	u32 wait_ms;
+
+	/* Close the gates first, under the lock the ISRs test streaming with before touching the
+	   ring and the task APIs test is_closing with, refer to usbd_uac_ring_push() */
+	usb_os_enter_critical();
+	stream->streaming = 0;
+	stream->is_closing = 1U;
+	usb_os_exit_critical();
+
+	stream->max_packet_size = 0;
+	stream->ring_node_count = 0;
+	stream->sof_count = 0;
+	stream->data_count = 0;
+	stream->packet_count = 0;
+	stream->last_packet_len = 0;
+
+	if (stream->sema_valid != 0) {
+		/* Cleared under the lock the ISR gives the semaphore in, refer to usbd_uac_wake_reader(): once
+		   it is 0 no ISR gives it any more, so it can be deleted after the users below are gone */
+		usb_os_enter_critical();
+		stream->sema_valid = 0;
+		usb_os_exit_critical();
+
+		/* Wait for every task still inside usbd_uac_read() or usbd_uac_write() on this
+		   ring to leave. Not bounded: freeing the semaphore or the ring under such a task would be
+		   a use after free, so a starved one is reported once per USBD_UAC_USER_EXIT_WARN_MS
+		   instead. Sleep rather than spin, the woken task may have a lower priority. */
+		wait_ms = 0U;
+		while (stream->user_count != 0U) {
+			rtos_sema_give(stream->sema);
+			usb_os_sleep_ms(1U);
+			wait_ms++;
+			if (wait_ms >= USBD_UAC_USER_EXIT_WARN_MS) {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Wait ring user exit\n");
+				wait_ms = 0U;
+			}
+		}
+		rtos_sema_delete(stream->sema);
+		stream->sema = NULL;
+	}
+
+	usb_ring_buf_mgr_deinit(&(stream->ring));
+
+#ifdef CONFIG_USBD_UAC_RECORD
+	/* No usbd_uac_write() caller is left, refer to the wait above */
+	if (stream == &(usbd_uac_dev.record_stream)) {
+		usbd_uac_record_packetizer_deinit();
+	}
+#endif
+}
+
+/**
+  * @brief  Check the number of an application supplied endpoint address
+  * @note   USB_EP_NUM() keeps the reserved bits D6..D4, so a reserved address is out of range as well
+  * @param  ep_addr: Endpoint address, direction bit included
+  * @retval true for a non-control endpoint the controller has, false otherwise
+  */
+static bool usbd_uac_is_valid_ep(u8 ep_addr)
+{
+	u8 ep_num = USB_EP_NUM(ep_addr);
+
+	return ((ep_num != 0U) && (ep_num < USB_MAX_ENDPOINTS));
+}
+
+/**
+  * @brief  Wake the reader blocked in usbd_uac_read_ring() once the OUT ring holds a node
+  * @note   ISR context. The wait flag and the ring are tested in the critical section the reader
+  *         tests the ring and raises the flag in, so a node queued on one core while the reader on
+  *         the other core is going to sleep is never missed. The give does not block and stays in
+  *         the lock, the one usbd_uac_stream_deinit() clears sema_valid in before deleting
+  *         the semaphore.
+  * @param  stream: Playback stream
+  * @retval void
+  */
+static void usbd_uac_wake_reader(usbd_uac_stream_t *stream)
+{
+	usb_os_enter_critical();
+	if ((stream->sema_valid != 0U) && (stream->read_wait_sema != 0U) &&
+		(!usb_ring_buf_is_empty(&(stream->ring)))) {
+		rtos_sema_give(stream->sema);
+	}
+	usb_os_exit_critical();
+}
+
 /* Exported functions --------------------------------------------------------*/
+
+#if USBD_UAC_DESC_DUMP
+/**
+  * @brief  Dump UAC descriptor information.
+  * @param  buf: Pointer to the descriptor buffer.
+  * @param  len: Length of the descriptor buffer.
+  * @retval Status
+  */
+int usbd_uac_dump_desc(const u8 *buf, int len)
+{
+	int i = 0;
+	int j;
+	u8 len_val = 0;
+	for (i = 0; i < len;) {
+		/* Never read a header or body that runs past the buffer, a malformed bLength stops the walk */
+		if ((len - i) < (int)USB_LEN_DESC_HEADER) {
+			break;
+		}
+		len_val = buf[i];
+		if ((len_val < USB_LEN_DESC_HEADER) || ((int)len_val > (len - i))) {
+			break;
+		}
+		for (j = 0; j < (int)len_val; j++) {
+			RTK_LOGS(NOTAG, RTK_LOG_INFO, "%02x ", buf[i + j]);
+		}
+		i += len_val;
+		RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
+		if (len_val < 6) {
+			break;
+		}
+	}
+
+	RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
+	return RTK_SUCCESS;
+}
+#endif
 
 /**
   * @brief  Convert a 16-bit little-endian control word to a signed value
@@ -723,16 +891,61 @@ u8 usbd_uac_volume_linear_interpolation(s16 target_y)
 }
 
 /**
-  * @brief  Check the number of an application supplied endpoint address
-  * @note   USB_EP_NUM() keeps the reserved bits D6..D4, so a reserved address is out of range as well
-  * @param  ep_addr: Endpoint address, direction bit included
-  * @retval true for a non-control endpoint the controller has, false otherwise
+  * @brief  Map the mute and volume of a Feature Unit to a level
+  * @param  volume: Volume of the UAC driver, refer to usbd_uac_volume_linear_interpolation()
+  * @param  mute: 1 when muted
+  * @retval Level 0 (silent) to 100 (full scale). A volume out of the table maps to 100: SET_CUR never stores
+  *         one, refer to usbd_uac_handle_ep0_data_out()
   */
-bool usbd_uac_is_valid_ep(u8 ep_addr)
+static u8 usbd_uac_get_level(u16 volume, u8 mute)
 {
-	u8 ep_num = USB_EP_NUM(ep_addr);
+	u8 level;
 
-	return ((ep_num != 0U) && (ep_num < USB_MAX_ENDPOINTS));
+	if (mute != 0U) {
+		return 0U;
+	}
+
+	level = usbd_uac_volume_linear_interpolation((s16)volume);
+	return (level > 100U) ? 100U : level;
+}
+
+/**
+  * @brief  Scale little endian PCM in place by a level
+  * @param  buf: PCM data
+  * @param  len: Data length in bytes, a trailing partial sample is left untouched
+  * @param  byte_width: Bytes per sample, 2 to 4, other widths are only silenced
+  * @param  level: 0 (silent) to 100 (kept as is), refer to usbd_uac_get_level()
+  * @retval void
+  */
+static void usbd_uac_pcm_apply_level(u8 *buf, u32 len, u8 byte_width, u8 level)
+{
+	u32 gain;
+	u32 i;
+	u8 j;
+	s32 sample;
+
+	if (level == 0U) {
+		usb_os_memset((void *)buf, 0, len);
+		return;
+	}
+
+	if ((level >= 100U) || (byte_width < USBD_UAC_BYTE_WIDTH_2) || (byte_width > USBD_UAC_BYTE_WIDTH_4)) {
+		return;
+	}
+
+	/* Q8 gain, a shift instead of a 64-bit division per sample */
+	gain = ((u32)level << 8) / 100U;
+	for (i = 0U; (i + byte_width) <= len; i += byte_width) {
+		/* The top byte first, so that the sign extends */
+		sample = (s8)buf[i + byte_width - 1U];
+		for (j = byte_width - 1U; j > 0U; j--) {
+			sample = (s32)(((u32)sample << 8) | buf[i + j - 1U]);
+		}
+		sample = (s32)(((s64)sample * (s64)gain) >> 8);
+		for (j = 0U; j < byte_width; j++) {
+			buf[i + j] = (u8)((u32)sample >> (8U * j));
+		}
+	}
 }
 
 /**
@@ -769,26 +982,6 @@ int usbd_uac_receive_control_data(usb_dev_t *dev, const usb_setup_req_t *req, u1
 	}
 
 	return ret;
-}
-
-/**
-  * @brief  Wake the reader blocked in usbd_uac_read_ring() once the OUT ring holds a node
-  * @note   ISR context. The wait flag and the ring are tested in the critical section the reader
-  *         tests the ring and raises the flag in, so a node queued on one core while the reader on
-  *         the other core is going to sleep is never missed. The give does not block and stays in
-  *         the lock, the one usbd_uac_stream_deinit() clears sema_valid in before deleting
-  *         the semaphore.
-  * @param  stream: Playback stream
-  * @retval void
-  */
-void usbd_uac_wake_reader(usbd_uac_stream_t *stream)
-{
-	usb_os_enter_critical();
-	if ((stream->sema_valid != 0U) && (stream->read_wait_sema != 0U) &&
-		(!usb_ringbuf_is_empty(&(stream->ring)))) {
-		rtos_sema_give(stream->sema);
-	}
-	usb_os_exit_critical();
 }
 
 /**
@@ -881,6 +1074,35 @@ u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap)
 }
 
 /**
+  * @brief  Get the playback level the host set through the Feature Unit
+  * @param  void
+  * @retval Level 0 (muted) to 100 (full scale)
+  */
+u8 usbd_uac_get_play_level(void)
+{
+	usbd_uac_dev_t *cdev = &usbd_uac_dev;
+
+	return usbd_uac_get_level(cdev->play_volume, cdev->play_mute);
+}
+
+/**
+  * @brief  Apply the playback mute and volume the host set to PCM read by usbd_uac_read()
+  * @param  buf: PCM data in the current playback format
+  * @param  len: Data length in bytes
+  * @retval void
+  */
+void usbd_uac_apply_play_ctrl(u8 *buf, u32 len)
+{
+	usbd_uac_dev_t *cdev = &usbd_uac_dev;
+
+	if (buf == NULL) {
+		return;
+	}
+
+	usbd_uac_pcm_apply_level(buf, len, cdev->play_byte_width, usbd_uac_get_play_level());
+}
+
+/**
   * @brief  Get UAC read frame cnt
   * @param  void
   * @retval read frame cnt
@@ -890,38 +1112,7 @@ u32 usbd_uac_get_read_frames(void)
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 	usbd_uac_stream_t *stream = &(cdev->play_stream);
 
-	return usb_ringbuf_get_count(&(stream->ring));
-}
-
-/**
-  * @brief  Push a node to a ring buffer, dropping the oldest one if it is full.
-  * @note   ISR context for the OUT ring, task context for the IN ring. The other side pops the
-  *         head, possibly on another SMP core, so the head drop and the tail add are serialized
-  *         with it. The ring is released only after streaming was cleared under the same lock,
-  *         refer to usbd_uac_stream_deinit(), so nothing is pushed once it is 0.
-  * @param  stream: Stream whose ring is pushed
-  * @param  buf: node payload, NULL for a filler node
-  * @param  len: node length
-  * @param  valid: 1 for real data, 0 for a filler node
-  * @retval 1 if the oldest node was dropped, 0 otherwise
-  */
-u8 usbd_uac_ring_push(usbd_uac_stream_t *stream, const u8 *buf, u32 len, u8 valid)
-{
-	usb_ringbuf_manager_t *ring = &(stream->ring);
-	u8 tmp[1];
-	u8 dropped = 0U;
-
-	usb_os_enter_critical();
-	if (stream->streaming != 0U) {
-		if (usb_ringbuf_is_full(ring)) {
-			usb_ringbuf_remove_head(ring, tmp, 1, NULL);
-			dropped = 1U;
-		}
-		usb_ringbuf_add_tail(ring, buf, len, valid);
-	}
-	usb_os_exit_critical();
-
-	return dropped;
+	return usb_ring_buf_get_count(&(stream->ring));
 }
 
 /**
@@ -940,64 +1131,6 @@ void usbd_uac_append_filler(usbd_uac_stream_t *stream)
 #endif
 
 	usbd_uac_wake_reader(stream);
-}
-
-/**
-  * @brief  Release a stream, waiting for every task still using it
-  * @param  stream: Stream to release
-  * @retval void
-  */
-void usbd_uac_stream_deinit(usbd_uac_stream_t *stream)
-{
-	u32 wait_ms;
-
-	/* Close the gates first, under the lock the ISRs test streaming with before touching the
-	   ring and the task APIs test is_closing with, refer to usbd_uac_ring_push() */
-	usb_os_enter_critical();
-	stream->streaming = 0;
-	stream->is_closing = 1U;
-	usb_os_exit_critical();
-
-	stream->max_packet_size = 0;
-	stream->ring_node_count = 0;
-	stream->sof_count = 0;
-	stream->data_count = 0;
-	stream->packet_count = 0;
-	stream->last_packet_len = 0;
-
-	if (stream->sema_valid != 0) {
-		/* Cleared under the lock the ISR gives the semaphore in, refer to usbd_uac_wake_reader(): once
-		   it is 0 no ISR gives it any more, so it can be deleted after the users below are gone */
-		usb_os_enter_critical();
-		stream->sema_valid = 0;
-		usb_os_exit_critical();
-
-		/* Wait for every task still inside usbd_uac_read() or usbd_uac_write() on this
-		   ring to leave. Not bounded: freeing the semaphore or the ring under such a task would be
-		   a use after free, so a starved one is reported once per USBD_UAC_USER_EXIT_WARN_MS
-		   instead. Sleep rather than spin, the woken task may have a lower priority. */
-		wait_ms = 0U;
-		while (stream->user_count != 0U) {
-			rtos_sema_give(stream->sema);
-			usb_os_sleep_ms(1U);
-			wait_ms++;
-			if (wait_ms >= USBD_UAC_USER_EXIT_WARN_MS) {
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Wait ring user exit\n");
-				wait_ms = 0U;
-			}
-		}
-		rtos_sema_delete(stream->sema);
-		stream->sema = NULL;
-	}
-
-	usb_ringbuf_manager_deinit(&(stream->ring));
-
-#ifdef CONFIG_USBD_UAC_RECORD
-	/* No usbd_uac_write() caller is left, refer to the wait above */
-	if (stream == &(usbd_uac_dev.record_stream)) {
-		usbd_uac_record_packetizer_deinit();
-	}
-#endif
 }
 
 /**
@@ -1141,7 +1274,7 @@ int usbd_uac_isoc_in_ep_open(usb_dev_t *dev)
 	   partly assembled packet is dropped by the producer itself, it may be filling it on another
 	   core. is_closing is raised under this lock before the ring is freed, sema_valid is not */
 	if ((ret == RTK_SUCCESS) && (cdev->record_stream.is_closing == 0U) && (cdev->record_stream.sema_valid != 0U)) {
-		usb_ringbuf_reset(&(cdev->record_stream.ring));
+		usb_ring_buf_reset(&(cdev->record_stream.ring));
 		cdev->record_packetizer.restart = 1U;
 	}
 	usb_os_exit_critical();
@@ -1153,7 +1286,7 @@ int usbd_uac_isoc_in_ep_open(usb_dev_t *dev)
   * @brief  Pop one packet from the record TX ring buffer and transmit it on the ISOC IN endpoint.
   * @note   ISR context (SOF trigger / IN completion retrigger) or task context (usbd_uac_write
   *         kick). Nothing is submitted while the mic streaming setting is not selected, the EP is
-  *         then closed. usb_ringbuf_remove_head() returns 0 when the ring buffer is empty, which naturally
+  *         then closed. usb_ring_buf_remove_head() returns 0 when the ring buffer is empty, which naturally
   *         results in a ZLP transmit so the endpoint keeps being serviced every interval.
   *         The xfer_state test-and-set, the head pop and the submit run in one critical section, so
   *         the ISR and the record task, possibly on another SMP core, can not both pop the head or
@@ -1173,7 +1306,7 @@ void usbd_uac_isoc_in_transmit_next(usb_dev_t *dev)
 	/* streaming is cleared under this lock before the ring is released, refer to
 	   usbd_uac_stream_deinit(), so it is tested again here */
 	if ((record_ep->xfer_state == 0U) && (stream->streaming != 0U) && (cdev->record_alt_setting != 0U)) {
-		len = usb_ringbuf_remove_head(&(stream->ring), stream->dma_buf, stream->max_packet_size, NULL);
+		len = usb_ring_buf_remove_head(&(stream->ring), stream->dma_buf, stream->max_packet_size, NULL);
 
 		record_ep->xfer_state = 1U;
 		record_ep->xfer_buf = stream->dma_buf;
@@ -1435,7 +1568,7 @@ u32 usbd_uac_get_read_frame_time_us(void)
 	/* One node holds the packet of one packet period, refer to usbd_uac_get_packets_per_second() */
 	u32 base_us = (USBD_UAC_ONE_KHZ * USBD_UAC_ONE_KHZ) / usbd_uac_get_packets_per_second(speed);
 
-	return (u32)usb_ringbuf_get_count(&(stream->ring)) * base_us;
+	return (u32)usb_ring_buf_get_count(&(stream->ring)) * base_us;
 }
 
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -1496,6 +1629,8 @@ int usbd_uac_write(const u8 *buf, u32 len)
 		off += chunk;
 
 		if (packetizer->fill == packetizer->target) {
+			/* A whole packet is frame aligned, so no sample is split */
+			usbd_uac_pcm_apply_level(packetizer->buf, packetizer->fill, USBD_UAC_RECORD_BYTE_WIDTH, usbd_uac_get_level(cdev->record_volume, cdev->record_mute));
 			if (usbd_uac_ring_push(stream, packetizer->buf, packetizer->fill, 1U) != 0U) {
 				RTK_LOGS(TAG, RTK_LOG_DEBUG, "EP%02x TX drop\n", cdev->cfg->record_ep_addr);
 			}
@@ -1542,7 +1677,7 @@ int usbd_uac_start_record(void)
 	/* Published as one unit: the record engine on the other core must not see streaming set
 	   before the ring reset, nor pop the ring while it is reset */
 	usb_os_enter_critical();
-	usb_ringbuf_reset(&(stream->ring));
+	usb_ring_buf_reset(&(stream->ring));
 	/* The producer drops its partly assembled packet on its next call, refer to usbd_uac_write() */
 	cdev->record_packetizer.restart = 1U;
 	stream->sof_count = 0;

@@ -57,44 +57,6 @@ static const char *const TAG = "UVC";
 /* Private functions ---------------------------------------------------------*/
 
 /**
-  * @brief	Alloc entity memory
-  * @param	desc: descriptor of the entity, in the config descriptor buffer
-  * @param	type: bDescriptorSubtype of the entity
-  * @param	source: first source ID inside desc, NULL for an input terminal
-  * @param	source_num: number of source IDs at source
-  * @retval Pointer to alloc entity
-  * @note	The source IDs are referenced, not copied: they live as long as desc, which
-  *			usbh_uvc_desc_deinit() never outlives.
-  */
-static usbh_uvc_entity_t *usbh_uvc_entity_alloc(u8 *desc, u8 type, const u8 *source, u8 source_num)
-{
-	usbh_uvc_entity_t *entity;
-
-	entity = (usbh_uvc_entity_t *) usb_os_malloc(sizeof(usbh_uvc_entity_t));
-	if (entity == NULL) {
-		return NULL;
-	}
-
-	entity->p = desc;
-	entity->id = desc[3];
-	entity->type = type;
-	entity->source = source;
-	entity->source_num = source_num;
-
-	return entity;
-}
-
-/**
-  * @brief	Free entity memory
-  * @param	entity: entity to free
-  * @retval None
-  */
-static void usbh_uvc_entity_free(usbh_uvc_entity_t *entity)
-{
-	usb_os_mfree((void *)entity);
-}
-
-/**
   * @brief	Check that a class-specific VC descriptor is long enough to be parsed
   * @param	desc: given descriptor buffer
   * @param	remain: bytes still available in the interface block from desc on
@@ -127,7 +89,6 @@ static int usbh_uvc_parse_entity(u8 *desc, u16 remain)
 {
 	usbh_uvc_host_t *uvc = &uvc_host;
 	usbh_uvc_vc_t *vc_intf = &uvc->uvc_desc.vc_intf;
-	usbh_uvc_entity_t *entity = NULL;
 	u32 need;
 
 	if (usbh_uvc_desc_len_ok(desc, remain, USBH_UVC_PARSE_HDR_MIN_LEN) == 0U) {
@@ -187,66 +148,17 @@ static int usbh_uvc_parse_entity(u8 *desc, u16 remain)
 		break;
 
 	case USBH_UVC_VC_INPUT_TERMINAL:
-		vc_intf->entity_num ++;
-		/* The start of the topology, no source */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_INPUT_TERMINAL, NULL, 0U);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
-		break;
-
 	case USBH_UVC_VC_OUTPUT_TERMINAL:
-		vc_intf->entity_num ++;
-		/* bSourceID at offset 7, ref UVC 1.5 Table 3-5 */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_OUTPUT_TERMINAL, &desc[7], 1U);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
-		break;
-
 	case USBH_UVC_VC_SELECTOR_UNIT:
-		vc_intf->entity_num ++;
-		/* baSourceID[bNrInPins] at offset 5, ref UVC 1.5 Table 3-7 */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_SELECTOR_UNIT, &desc[5], desc[4]);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
-		break;
-
 	case USBH_UVC_VC_PROCESSING_UNIT:
-		vc_intf->entity_num ++;
-		/* bSourceID at offset 4, ref UVC 1.5 Table 3-8 */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_PROCESSING_UNIT, &desc[4], 1U);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
-		break;
-
 	case USBH_UVC_VC_EXTENSION_UNIT:
-		vc_intf->entity_num ++;
-		/* baSourceID[bNrInPins] at offset 22, ref UVC 1.5 Table 3-10 */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_EXTENSION_UNIT, &desc[22], desc[21]);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
-		break;
-
 	case USBH_UVC_VC_ENCODING_UNIT:
-		vc_intf->entity_num ++;
-		/* bSourceID at offset 4, ref UVC 1.5 Table 3-11 */
-		entity = usbh_uvc_entity_alloc(desc, USBH_UVC_VC_ENCODING_UNIT, &desc[4], 1U);
-		if (entity == NULL) {
-			return -RTK_ERR_NOMEM;
-		}
+		/* Topology not kept: only the length is validated above */
 		break;
 
 	default:
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Wrong entity t");
 		break;
-	}
-
-	if (entity != NULL) {
-		list_add_tail((struct list_head *)&entity->list, &uvc->entity_list);
 	}
 
 	return RTK_SUCCESS;
@@ -299,7 +211,6 @@ static int usbh_uvc_parse_vc(usbh_itf_t *itf_data)
 		case USBH_UVC_DESC_TYPE_CS_ITF:
 			ret = usbh_uvc_parse_entity((u8 *)desc, (u16)(itf_data->raw_data_len - itf_total_len));
 			if (ret != RTK_SUCCESS) {
-				//RTK_LOGS(TAG, RTK_LOG_ERROR, "Fail to parse entity\n");
 				return ret;
 			}
 			break;
@@ -413,12 +324,12 @@ static int usbh_uvc_parse_format(usbh_uvc_vs_t *vs_intf, u8 *pbuf, u16 *length)
 	u16 remain;
 
 	if (*length < 6U) {
-		//RTK_LOGS(TAG, RTK_LOG_DEBUG, "Desc too short\n");
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Short VS desc %d\n", *length);
 		return -RTK_ERR_BADARG;
 	}
 
 	if (desc[2] != USBH_UVC_VS_INPUT_HEADER) {
-		//RTK_LOGS(TAG, RTK_LOG_DEBUG, "Header is no vs input\n");
+		RTK_LOGS(TAG, RTK_LOG_WARN, "VS hdr subtype %d\n", desc[2]);
 		return -RTK_ERR_BADARG;
 	}
 
@@ -499,7 +410,7 @@ static int usbh_uvc_parse_format(usbh_uvc_vs_t *vs_intf, u8 *pbuf, u16 *length)
 
 	vs_intf->format_num = format_num;
 	total_frame_num = mjpeg_frame_num + uncomp_frame_num + framebased_frame_num;
-	/* usbh_uvc_vs_frame_t is __PACKED (31 bytes), so total_frame_num*31 may not be
+	/* usbh_uvc_vs_frame_t is __PACKED (14 bytes), so total_frame_num*14 may not be
 	 * 4-byte aligned. Round up to avoid misaligned u32 access in interval_store. */
 	frame_array_size = (total_frame_num * sizeof(usbh_uvc_vs_frame_t) + USBH_UVC_PARSE_4BYTE_ALIGN_MASK) & ~USBH_UVC_PARSE_4BYTE_ALIGN_MASK;
 	alloc_size = (format_num * sizeof(usbh_uvc_vs_format_t)) + \
@@ -568,12 +479,8 @@ static int usbh_uvc_parse_format(usbh_uvc_vs_t *vs_intf, u8 *pbuf, u16 *length)
 			vs_intf->format[format_idx - 1U].frame_num ++;
 			frame = &tmp_frame[parsed_frame_num];
 			frame->bFrameIndex = desc[3];
-			frame->bmCapabilities = desc[4];
 			frame->wWidth = ReadEF2Byte(desc + 5);
 			frame->wHeight = ReadEF2Byte(desc + 7);
-			frame->dwMinBitRate = ReadEF4Byte(desc + 9);
-			frame->dwMaxBitRate = ReadEF4Byte(desc + 13);
-			frame->dwMaxVideoFrameBufferSize = ReadEF4Byte(desc + 17);
 			frame->dwDefaultFrameInterval = ReadEF4Byte(desc + 21);
 			frame->bFrameIntervalType = desc[25];
 			frame->dwFrameInterval = interval_store;
@@ -592,14 +499,10 @@ static int usbh_uvc_parse_format(usbh_uvc_vs_t *vs_intf, u8 *pbuf, u16 *length)
 			vs_intf->format[format_idx - 1U].frame_num ++;
 			frame = &tmp_frame[parsed_frame_num];
 			frame->bFrameIndex = desc[3];
-			frame->bmCapabilities = desc[4];
 			frame->wWidth = ReadEF2Byte(desc + 5);
 			frame->wHeight = ReadEF2Byte(desc + 7);
-			frame->dwMinBitRate = ReadEF4Byte(desc + 9);
-			frame->dwMaxBitRate = ReadEF4Byte(desc + 13);
 			frame->dwDefaultFrameInterval = ReadEF4Byte(desc + 17);
 			frame->bFrameIntervalType = desc[21];
-			frame->dwBytesPerLine = ReadEF4Byte(desc + 22);
 			frame->dwFrameInterval = interval_store;
 			usb_os_memcpy((void *)interval_store, (const void *)&desc[26], interval_num * sizeof(u32));
 			interval_store += interval_num;
@@ -783,14 +686,12 @@ int usbh_uvc_parse_cfgdesc(usb_host_t *host)
 	/* bInterfaceProtocol is PC_PROTOCOL_UNDEFINED (0x00) up to UVC 1.1 and PC_PROTOCOL_15 (0x01)
 	 * in UVC 1.5, Ref UVC 1.5 A.3: match class and subclass only */
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS | USBH_DEV_ID_MATCH_ITF_SUBCLASS;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	if (itf_data == NULL) {
-		//RTK_LOGS(TAG, RTK_LOG_DEBUG, "Get vc itf fail\n");
 		return ret;
 	} else {
 		ret = usbh_uvc_parse_vc(itf_data);
 		if (ret != RTK_SUCCESS) {
-			//RTK_LOGS(TAG, RTK_LOG_DEBUG, "Parse vc fail\n");
 			return ret;
 		}
 	}
@@ -798,18 +699,16 @@ int usbh_uvc_parse_cfgdesc(usb_host_t *host)
 	dev_id.bInterfaceClass = USB_VIDEO_CLASS_CODE;
 	dev_id.bInterfaceSubClass = USB_VIDEO_SUBCLASS_VIDEOSTREAMING;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS | USBH_DEV_ID_MATCH_ITF_SUBCLASS;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 
 	if (itf_data == NULL) {
-		//RTK_LOGS(TAG, RTK_LOG_DEBUG, "No VS itf\n");
 		return -RTK_ERR_BADARG;
 	}
 
 	while (itf_data != NULL) {
 		ret = usbh_uvc_parse_vs(itf_data);
 		if (ret != RTK_SUCCESS) {
-			//RTK_LOGS(TAG, RTK_LOG_DEBUG, "Parse vs%d fail%d\n",
-			//		 itf_data->itf_desc_array[0].bInterfaceNumber);
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Parse VS%d fail %d\n", itf_data->itf_desc_array[0].bInterfaceNumber, ret);
 			return ret;
 		}
 		itf_data = itf_data->next;
@@ -924,10 +823,6 @@ int usbh_uvc_desc_find_frame_rate(usbh_uvc_stream_t *stream, usbh_uvc_s_ctx_t *c
 		(format_idx == NULL) || (frame_idx == NULL)) {
 		return -RTK_ERR_BADARG;
 	}
-	if (context->frame_rate == 0U) {
-		return -RTK_ERR_BADARG;
-	}
-
 	/* Guard against NULL vs_intf (e.g. called before attach or after detach). */
 	if ((stream->vs_intf == NULL) || (stream->vs_intf->format == NULL)) {
 		return -RTK_ERR_BADARG;
@@ -957,7 +852,9 @@ int usbh_uvc_desc_find_frame_rate(usbh_uvc_stream_t *stream, usbh_uvc_s_ctx_t *c
 		return -RTK_ERR_BADARG;
 	}
 
-	fps = USBH_UVC_FRAME_INTERVAL_UNIT_NS / context->frame_rate;
+	/* No frame rate asked for: the device default, which is one of the frame intervals the device supports
+	 * (Ref UVC 1.5 3.9.2.3), so the search below keeps it */
+	fps = (context->frame_rate == 0U) ? frame->dwDefaultFrameInterval : (USBH_UVC_FRAME_INTERVAL_UNIT_NS / context->frame_rate);
 
 	if (frame->bFrameIntervalType != 0U) {
 		/* Discrete: dwFrameInterval[] sorted ascending. */
@@ -1010,7 +907,7 @@ int usbh_uvc_desc_find_frame_rate(usbh_uvc_stream_t *stream, usbh_uvc_s_ctx_t *c
   */
 int usbh_uvc_desc_init(void)
 {
-	/* Release whatever a previous parse left behind before reusing the list */
+	/* Drop whatever a previous parse left behind */
 	usbh_uvc_desc_deinit();
 
 	return RTK_SUCCESS;
@@ -1024,21 +921,7 @@ int usbh_uvc_desc_init(void)
 void usbh_uvc_desc_deinit(void)
 {
 	usbh_uvc_host_t *uvc = &uvc_host;
-	struct list_head *p;
-	struct list_head *n;
-	usbh_uvc_entity_t *ent;
 
-	/* The list head is still zeroed by usbh_uvc_init() until the first init here */
-	if (uvc->entity_list.next != NULL) {
-		list_for_each_safe(p, n, &uvc->entity_list) {
-			ent = list_entry(p, usbh_uvc_entity_t, list);
-			list_del(p);
-			usbh_uvc_entity_free(ent);
-		}
-	}
-
-	INIT_LIST_HEAD(&uvc->entity_list);
-	uvc->uvc_desc.vc_intf.entity_num = 0U;
 	/* Points into the config descriptor buffer, which the core frees on detach */
 	uvc->uvc_desc.vc_intf.vcheader = NULL;
 }

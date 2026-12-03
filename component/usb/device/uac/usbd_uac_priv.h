@@ -30,6 +30,8 @@ extern "C" {
  *  @{
  */
 
+#define USBD_UAC_DESC_DUMP           0      /**< 1: usbd_uac_dump_desc() prints the config descriptor at init */
+
 #define USBD_UAC_VOLUME_ERR_VAL      255U   /**< usbd_uac_volume_linear_interpolation() result for a volume out of the table. */
 #define USBD_UAC_HS_ISOC_MPS         1024U  /**< High speed ISOC IN & OUT maximum packet size. */
 #define USBD_UAC_FS_ISOC_MPS         1023U  /**< Full speed ISOC IN & OUT maximum packet size. */
@@ -108,7 +110,6 @@ extern usbd_uac_dev_t usbd_uac_dev;
 /** @brief The class driver of the UAC version built, defined by usbd_uac1.c / usbd_uac2.c. */
 extern const usbd_class_driver_t usbd_uac_driver;
 
-
 /** @} End of Device_UAC_Priv_Variables group */
 /** @} End of USB_Device_Variables group */
 
@@ -179,28 +180,11 @@ bool usbd_uac_is_sampling_freq_supported(u32 freq, u8 speed);
 /* Common functions, implemented by usbd_uac_common.c -----------------------*/
 
 /**
-  * @brief  Push a node to a ring buffer, dropping the oldest one if it is full
-  * @param  stream: Buffer control structure of the ring
-  * @param  buf: Node payload, NULL for a filler node
-  * @param  len: Node length
-  * @param  valid: 1 for real data, 0 for a filler node
-  * @retval 1 if the oldest node was dropped, 0 otherwise
-  */
-u8 usbd_uac_ring_push(usbd_uac_stream_t *stream, const u8 *buf, u32 len, u8 valid);
-
-/**
   * @brief  Append a filler node to the OUT ring buffer when the host stops sending data
   * @note   ISR context (SOF path).
   * @param  stream: Playback stream
   */
 void usbd_uac_append_filler(usbd_uac_stream_t *stream);
-
-/**
-  * @brief  Release a ring buffer, waiting for every task still using it
-  * @note   Task context only.
-  * @param  stream: Stream to release
-  */
-void usbd_uac_stream_deinit(usbd_uac_stream_t *stream);
 
 /**
   * @brief  ISOC OUT data received, class driver ep_data_out callback
@@ -295,12 +279,15 @@ s16 usbd_uac_le16_to_s16(const u8 *buf);
   */
 u8 usbd_uac_volume_linear_interpolation(s16 target_y);
 
+#if USBD_UAC_DESC_DUMP
 /**
-  * @brief  Check the number of an application supplied endpoint address
-  * @param  ep_addr: Endpoint address, direction bit included
-  * @retval true for a non-control endpoint the controller has, false otherwise
+  * @brief  Dump a descriptor buffer, one descriptor per line.
+  * @param  buf: Pointer to the descriptor buffer.
+  * @param  len: Length of the descriptor buffer.
+  * @retval Status
   */
-bool usbd_uac_is_valid_ep(u8 ep_addr);
+int usbd_uac_dump_desc(const u8 *buf, int len);
+#endif
 
 /**
   * @brief  Accept the data stage of an H2D class or vendor request
@@ -310,13 +297,6 @@ bool usbd_uac_is_valid_ep(u8 ep_addr);
   * @retval Status
   */
 int usbd_uac_receive_control_data(usb_dev_t *dev, const usb_setup_req_t *req, u16 expected_length);
-
-/**
-  * @brief  Wake the reader blocked in usbd_uac_read() once the OUT ring holds a node
-  * @note   ISR context.
-  * @param  stream: Playback stream
-  */
-void usbd_uac_wake_reader(usbd_uac_stream_t *stream);
 
 /** @} End of Device_UAC_Priv_Functions group */
 /** @} End of USB_Device_Functions group */

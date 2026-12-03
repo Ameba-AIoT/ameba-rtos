@@ -72,21 +72,6 @@ extern "C" {
  */
 
 /**
- * @brief CDC ACM EP0 class request state machine.
- * @details Tracks the control pipe only. The BULK and INTR pipes are independent of EP0
- *          (Ref USB 2.0 5.3.2), so a data transfer has no state here and never waits for,
- *          or is blocked by, a class request.
- */
-typedef enum {
-	USBH_CDC_ACM_STATE_IDLE = 0U,                /**< State IDLE: EP0 free for a new class request. */
-	USBH_CDC_ACM_STATE_SET_LINE_CODING,          /**< State SET_LINE_CODING: Configuring line coding. */
-	USBH_CDC_ACM_STATE_GET_LINE_CODING,          /**< State GET_LINE_CODING: Retrieving line coding. */
-	USBH_CDC_ACM_STATE_SET_CONTROL_LINE_STATE,   /**< State SET_CONTROL_LINE_STATE: Setting control line state. */
-	USBH_CDC_ACM_STATE_SEND_BREAK,               /**< State SEND_BREAK: Sending break signal (PSTN §6.3.13). */
-	USBH_CDC_ACM_STATE_ERROR,                    /**< State ERROR: Error occurred. */
-} usbh_cdc_acm_state_t;
-
-/**
  * @brief 4G dongle VID/PID parameter entry.
  * @details A NULL-terminated array (vid==0 sentinel) supplied through
  *          @ref usbh_cdc_acm_config_t::dongle_param lets the driver recognise specific
@@ -202,6 +187,8 @@ typedef struct {
 
 	/**
 	 * @brief Called after the device reported its line coding, which may differ from the one requested.
+	 * @details Called from the host task during the class setup, and from the caller of
+	 *          @ref usbh_cdc_acm_set_line_coding before that call returns.
 	 * @param[in] line_coding: Pointer to the new line coding structure.
 	 */
 	void (*line_coding_changed)(usb_cdc_acm_line_coding_t *line_coding);
@@ -216,7 +203,7 @@ typedef struct {
 	const usbh_cdc_acm_config_t *cfg;           /**< Pointer to the class configuration (set by init). */
 
 	/* Class state */
-	u8 state;                                   /**< EP0 class request state, @ref usbh_cdc_acm_state_t. */
+	__IO u8 ctrl_busy;                          /**< An application class request runs, owner of both line codings. */
 	u8 comm_itf_num;                            /**< bInterfaceNumber of Communication Interface, used as wIndex in class requests (SET_CONTROL_LINE_STATE / SEND_BREAK). */
 	u8 bulk_in_busy;                            /**< BULK IN submitted and its completion not yet reported. */
 	u8 bulk_out_busy;                           /**< BULK OUT submitted and its completion not yet reported. */
@@ -227,22 +214,25 @@ typedef struct {
 	usbh_pipe_t bulk_in;                        /**< BULK IN pipe structure. */
 	usbh_pipe_t bulk_out;                       /**< BULK OUT pipe structure. */
 	usbh_pipe_t intr_in;                        /**< INTERRUPT IN pipe structure. */
+	usbh_xfer_t bulk_in_xfer;                   /**< Transfer the core drives on bulk_in up to its completion. */
+	usbh_xfer_t bulk_out_xfer;                  /**< Transfer the core drives on bulk_out up to its completion. */
+#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
+	usbh_xfer_t intr_in_xfer;                   /**< Transfer the core drives on intr_in up to its completion. */
+#endif
 
 	/* Line coding and control signals.
 	   Both line codings are the EP0 DMA buffer of GET/SET_LINE_CODING, so each must start on a cache line and own
 	   it alone (the RX invalidate would discard CPU writes to a neighbour). Heap blocks from usb_os_malloc() meet
 	   both; do not embed them in this structure. */
-	usb_cdc_acm_line_coding_t *line_coding;         /**< Current line coding of the device. */
-	usb_cdc_acm_line_coding_t *user_line_coding;    /**< User requested line coding. */
-	u16 ctrl_line_state;                       /**< Control Signal Bitmap sent in SET_CONTROL_LINE_STATE wValue: D0=DTR, D1=RTS (PSTN §6.3.12). */
-	u16 break_duration;                         /**< Duration for SEND_BREAK in milliseconds; 0xFFFF = continuous break. */
+	usb_cdc_acm_line_coding_t *line_coding;     /**< Current line coding of the device. */
+	usb_cdc_acm_line_coding_t *user_line_coding; /**< User requested line coding. */
+	u16 ctrl_line_state;                        /**< Control Signal Bitmap sent in SET_CONTROL_LINE_STATE wValue: D0=DTR, D1=RTS (PSTN §6.3.12). */
 
 #if CONFIG_USBH_CDC_ACM_4G_DONGLE
 	const usbh_cdc_acm_param_t *param_item;     /**< Matched 4G dongle param entry for the attached device. */
-	u8 data_itf_num;                          /**< Data interface number for SET_INTERFACE. */
+	u8 data_itf_num;                            /**< Data interface number for SET_INTERFACE. */
 	u8 data_itf_alt;                            /**< Data interface alternate setting carrying BULK endpoints. */
 #endif
-	u8 sub_status;                              /**< setup() control sub-state. */
 } usbh_cdc_acm_host_t;
 
 /** @} End of Host_CDC_ACM_Types group */
@@ -263,7 +253,7 @@ typedef struct {
 
 /**
  * @brief Initializes the CDC ACM host class driver.
- * @note  The class relies on the SOF interrupt to re-drive a NAKed BULK transfer and to re-arm the INTR IN poll,
+ * @note  The core relies on the SOF interrupt to resume a NAKed BULK transfer and to poll the INTR IN again,
  *        so the host shall run with usbh_config_t::tick_source = USBH_SOF_TICK, or with USBH_SOF_INTR set in
  *        usbh_config_t::ext_intr_enable.
  * @param[in] cb: Pointer to the user-defined callback structure.
@@ -274,35 +264,54 @@ int usbh_cdc_acm_init(const usbh_cdc_acm_cb_t *cb, const usbh_cdc_acm_config_t *
 
 /**
  * @brief De-initializes the CDC ACM host class driver.
+ * @note  Blocking: task context only, not from a class or host callback. No upper bound: waits for the host task
+ *        to leave the class, see @ref usbh_class_unregister().
  */
 void usbh_cdc_acm_deinit(void);
 
 /**
- * @brief Sets the line coding parameters for the device.
+ * @brief Sets the line coding parameters for the device and reads back the one in effect.
+ * @details Sends SET_LINE_CODING and waits for the device answer, then sends GET_LINE_CODING and reports
+ *          the result through usbh_cdc_acm_cb_t::line_coding_changed. A device that does not report a
+ *          line coding back is taken to run with the one it accepted.
+ * @note  Blocking: task context only, not from a class or host callback. Returns once the device answered, bounded by the
+ *        control requests queued before it, then USBH_CTRL_XFER_TIMEOUT_MS.
+ *        Former versions only queued the request and returned 0 before the device saw it.
  * @param[in] lc: Pointer to the line coding structure, checked against PSTN 1.2 Table 17.
- * @return 0 on success, -RTK_ERR_BUSY while a previous class request is still in flight, other non-zero on failure.
+ * @return 0 when the device accepted it, -RTK_ERR_BUSY while another class request of the application runs,
+ *         -RTK_ERR_BADARG for a bad argument or no device ready, -RTK_ERR_USB_STALL when the device refused it,
+ *         -RTK_ERR_IO on a transfer error or a device that left, -RTK_ERR_TIMEOUT when it did not answer.
  */
 int usbh_cdc_acm_set_line_coding(usb_cdc_acm_line_coding_t *lc);
 
 /**
- * @brief Gets the current line coding parameters from the device.
+ * @brief Gets the line coding the device runs with.
+ * @details Sends no request: returns the line coding read by the class setup or by the last
+ *          @ref usbh_cdc_acm_set_line_coding, the default 115200 8N1 for a device that reported none.
  * @param[out] lc: Pointer to the structure where the line coding will be stored.
- * @return 0 on success, -RTK_ERR_BUSY before the class setup has read it or while SET/GET_LINE_CODING is still in
- *         flight, other non-zero on failure.
+ * @return 0 on success, -RTK_ERR_BUSY before the class setup has read it or while another class request of the
+ *         application runs, other non-zero on failure.
  */
 int usbh_cdc_acm_get_line_coding(usb_cdc_acm_line_coding_t *lc);
 
 /**
  * @brief Sets the control line state (PSTN §6.3.12 SET_CONTROL_LINE_STATE).
+ * @note  Blocking: task context only, not from a class or host callback. Returns once the device answered, bounded by the
+ *        control requests queued before it, then USBH_CTRL_XFER_TIMEOUT_MS.
+ *        Former versions only queued the request and returned 0 before the device saw it.
  * @param[in] bitmap: Control Signal Bitmap written to wValue. D0=DTR, D1=RTS; all other bits reserved and shall be zero.
- * @return 0 on success, -RTK_ERR_BUSY while a previous class request is still in flight, other non-zero on failure.
+ * @return 0 when the device accepted it, otherwise as @ref usbh_cdc_acm_set_line_coding.
  */
 int usbh_cdc_acm_set_control_line_state(u16 bitmap);
 
 /**
  * @brief Sends a break signal to the device (PSTN §6.3.13).
+ * @note  Optional request: only a device whose ACM Functional Descriptor sets bmCapabilities D2 supports it
+ *        (PSTN §5.3.2), another one STALLs it and -RTK_ERR_USB_STALL is returned.
+ * @note  Blocking: task context only, not from a class or host callback. Returns once the device answered, bounded as
+ *        @ref usbh_cdc_acm_set_line_coding; it does not wait for the break to end. Former versions only queued the request.
  * @param[in] duration_ms: Break duration in milliseconds. 0xFFFF = continuous break; 0x0000 = end break.
- * @return 0 on success, -RTK_ERR_BUSY while a previous class request is still in flight, other non-zero on failure.
+ * @return 0 when the device accepted it, otherwise as @ref usbh_cdc_acm_set_line_coding.
  */
 int usbh_cdc_acm_send_break(u16 duration_ms);
 
@@ -333,7 +342,8 @@ int usbh_cdc_acm_receive(u8 *buf, u32 len);
  * @brief Prepares to receive notification data (e.g. Serial State) over the INTERRUPT IN pipe.
  * @note  Requires `CONFIG_USBH_CDC_ACM_NOTIFY`, otherwise the class owns no INTR IN pipe
  *        and this function is not built.
- *        The pipe stays busy until the notify callback, and buf must stay valid until then.
+ *        The pipe stays busy until the notify callback, and buf must stay valid until then. The
+ *        endpoint is polled every bInterval until the device sends a notification.
  *        One call receives one INTR IN packet. A device whose INTR IN MPS is below the 10-byte
  *        SERIAL_STATE splits it over two packets, which is not supported yet: such a notification
  *        is reported as notify(NULL, 0), and attach logs a warning.

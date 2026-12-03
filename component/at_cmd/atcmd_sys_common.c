@@ -514,8 +514,8 @@ static void at_tickps_help(void)
 			 "\t\t\tParameters: (none) or [max] or [min,max] (in ms)\r\n\n"
 
 			 "\tCommands Descriptions:\r\n"
-			 "\t\tR\t: Release wakelock, default lock_id 0(PMU_OS)\r\n"
-			 "\t\tA\t: Acquire wakelock, default lock_id 0(PMU_OS)\r\n"
+			 "\t\tR\t: Release wakelock, default lock_id PMU_OS\r\n"
+			 "\t\tA\t: Acquire wakelock, default lock_id PMU_OS\r\n"
 			 "\t\tGET\t: Get wakelock and deepwakelock status\r\n"
 			 "\t\tTYPE\t: Set sleep type\r\n"
 			 "\t\tDSLP\t: Enter deep-sleep mode\r\n"

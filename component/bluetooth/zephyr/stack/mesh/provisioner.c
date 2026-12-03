@@ -889,6 +889,10 @@ static int link_open_deferred(const uint8_t *uuid, const struct prov_bearer *bea
 {
 	int err;
 
+	if (atomic_test_bit(bt_mesh_prov_link.flags, LINK_ACTIVE)) {
+		return -EBUSY;
+	}
+
 	invite_deferred = true;
 	link_ready = false;
 	err = link_open(uuid, bearer, net_idx, 0, 0, bearer_cb_data, timeout);
