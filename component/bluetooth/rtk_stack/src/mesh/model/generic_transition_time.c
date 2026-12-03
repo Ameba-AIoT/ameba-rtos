@@ -61,7 +61,7 @@ uint32_t generic_transition_time_convert(generic_transition_time_t trans_time)
 
 generic_transition_time_t time_to_generic_transition_time(uint32_t time)
 {
-    generic_transition_time_t trans_time;
+    generic_transition_time_t trans_time = {};
     uint8_t index = 0;
     for (; index < sizeof(trans_time_map_max) / sizeof(trans_time_map_max[0]); ++index)
     {
