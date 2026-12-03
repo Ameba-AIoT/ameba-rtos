@@ -326,11 +326,11 @@ typedef struct
 
 typedef struct {
 	uint16_t property_id;
-	/*
-	 * just notify new cadence value in database,
-	 * do not need to modify it, just use it if needed
-	 */
-	sensor_cadence_t *cadence;
+    /*
+     * just notify new cadence value in database,
+     * do not need to modify it, just use it if needed
+     */
+    sensor_cadence_t *cadence;
 } sensor_server_set_cadence_t;
 
 typedef struct
@@ -529,14 +529,14 @@ uint8_t sensor_tolerance_to_percentage(uint16_t tolerance);
  * @param[in] period: measurement period
  * @return measurement period in seconds
  */
-double sensor_measurement_period_to_seconds(uint8_t period);
+float sensor_measurement_period_to_seconds(uint8_t period);
 
 /**
  * @brief convert update interval to seconds
  * @param[in] period: sensor update interval
  * @return sensor update interval in seconds
  */
-double sensor_update_interval_to_seconds(uint8_t period);
+float sensor_update_interval_to_seconds(uint8_t period);
 /** @} */
 
 /**

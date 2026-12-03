@@ -27,7 +27,7 @@ static mesh_msg_send_cause_t generic_default_transition_time_stat(mesh_model_inf
                                                                   uint16_t dst, uint16_t app_key_index,
                                                                   generic_transition_time_t trans_time)
 {
-    generic_default_transition_time_stat_t msg;
+    generic_default_transition_time_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_DEFAULT_TRANSITION_TIME_STAT);
     msg.trans_time = trans_time;
 
@@ -97,7 +97,7 @@ static bool generic_default_transition_time_server_receive(mesh_msg_p pmesh_msg)
                 generic_default_transition_time_server_set_t get_data = {{0, 0}};
                 if (NULL != pmodel_info->model_data_cb)
                 {
-                    generic_default_transition_time_server_set_t set_data;
+                    generic_default_transition_time_server_set_t set_data = {};
                     set_data.trans_time = pmsg->trans_time;
                     pmodel_info->model_data_cb(pmodel_info,
                                                GENERIC_DEFAULT_TRANSITION_TIME_SERVER_GET, &get_data);

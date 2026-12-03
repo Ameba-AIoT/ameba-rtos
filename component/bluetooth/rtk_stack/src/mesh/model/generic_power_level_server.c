@@ -68,7 +68,7 @@ static mesh_msg_send_cause_t generic_power_level_stat(mesh_model_info_p pmodel_i
                                                       uint16_t present_power, bool optional, uint16_t target_power,
                                                       generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    generic_power_level_stat_t msg;
+    generic_power_level_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_LEVEL_STAT);
     uint16_t msg_len;
     if (optional)
@@ -126,7 +126,7 @@ static void generic_power_level_state_change_publish(const mesh_model_info_p pmo
 static mesh_msg_send_cause_t generic_power_last_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                                      uint16_t app_key_index, uint16_t power, uint32_t delay_time)
 {
-    generic_power_last_stat_t msg;
+    generic_power_last_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_LAST_STAT);
     msg.power = power;
     return generic_power_level_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg),
@@ -136,7 +136,7 @@ static mesh_msg_send_cause_t generic_power_last_stat(mesh_model_info_p pmodel_in
 mesh_msg_send_cause_t generic_power_default_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                                  uint16_t app_key_index, uint16_t power, uint32_t delay_time)
 {
-    generic_power_default_stat_t msg;
+    generic_power_default_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_DEFAULT_STAT);
     msg.power = power;
     return generic_power_level_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg),
@@ -147,7 +147,7 @@ mesh_msg_send_cause_t generic_power_range_stat(mesh_model_info_p pmodel_info, ui
                                                uint16_t app_key_index, generic_stat_t stat, uint16_t range_min, uint16_t range_max,
                                                uint32_t delay_time)
 {
-    generic_power_range_stat_t msg;
+    generic_power_range_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_RANGE_STAT);
     msg.stat = stat;
     msg.range_min = range_min;
@@ -175,7 +175,7 @@ static int32_t generic_power_level_trans_step_change(const mesh_model_info_p pmo
     // RTK porting:avoid compile warning
 	(void) type; //avoid warning
     int32_t ret = MODEL_SUCCESS;
-    generic_power_level_server_set_t set_data;
+    generic_power_level_server_set_t set_data = {};
     generic_power_level_info_t *ppower_level_info = pmodel_info->pargs;
     if (NULL == ppower_level_info)
     {
@@ -216,7 +216,7 @@ static uint16_t generic_power_level_process(const mesh_model_info_p pmodel_info,
     power_after_set = power_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    generic_power_level_server_set_t trans_set_data;
+    generic_power_level_server_set_t trans_set_data = {};
     trans_set_data.power = target_power;
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
@@ -327,7 +327,7 @@ static bool generic_power_level_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(generic_power_level_get_t))
         {
             generic_power_level_info_t *ppower_level_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (ppower_level_info->delay_time > 0)
             {
                 remaining_time = ppower_level_info->trans_time;

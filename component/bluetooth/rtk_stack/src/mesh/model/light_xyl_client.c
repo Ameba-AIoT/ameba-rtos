@@ -29,7 +29,7 @@ static mesh_msg_send_cause_t light_xyl_client_send(const mesh_model_info_p pmode
 mesh_msg_send_cause_t light_xyl_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                     uint16_t app_key_index)
 {
-    light_xyl_get_t msg;
+    light_xyl_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_GET);
     return light_xyl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -38,7 +38,7 @@ mesh_msg_send_cause_t light_xyl_set(const mesh_model_info_p pmodel_info, uint16_
                                     uint16_t app_key_index, light_xyl_t xyl, uint8_t tid,
                                     bool optional, generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_xyl_set_t msg;
+    light_xyl_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -67,7 +67,7 @@ mesh_msg_send_cause_t light_xyl_set(const mesh_model_info_p pmodel_info, uint16_
 mesh_msg_send_cause_t light_xyl_target_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                            uint16_t app_key_index)
 {
-    light_xyl_target_get_t msg;
+    light_xyl_target_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_TARGET_GET);
     return light_xyl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -75,7 +75,7 @@ mesh_msg_send_cause_t light_xyl_target_get(const mesh_model_info_p pmodel_info, 
 mesh_msg_send_cause_t light_xyl_default_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                             uint16_t app_key_index)
 {
-    light_xyl_default_get_t msg;
+    light_xyl_default_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_DEFAULT_GET);
     return light_xyl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -83,7 +83,7 @@ mesh_msg_send_cause_t light_xyl_default_get(const mesh_model_info_p pmodel_info,
 mesh_msg_send_cause_t light_xyl_default_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                             uint16_t app_key_index, light_xyl_t xyl, bool ack)
 {
-    light_xyl_default_set_t msg;
+    light_xyl_default_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_DEFAULT_SET);
@@ -99,7 +99,7 @@ mesh_msg_send_cause_t light_xyl_default_set(const mesh_model_info_p pmodel_info,
 mesh_msg_send_cause_t light_xyl_range_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                           uint16_t app_key_index)
 {
-    light_xyl_range_get_t msg;
+    light_xyl_range_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_RANGE_GET);
     return light_xyl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -108,7 +108,7 @@ mesh_msg_send_cause_t light_xyl_range_set(const mesh_model_info_p pmodel_info, u
                                           uint16_t app_key_index, uint16_t xyl_x_range_min, uint16_t xyl_x_range_max,
                                           uint16_t xyl_y_range_min, uint16_t xyl_y_range_max, bool ack)
 {
-    light_xyl_range_set_t msg;
+    light_xyl_range_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_XYL_RANGE_SET);
@@ -133,7 +133,7 @@ static bool light_xyl_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_XYL_STATUS:
         {
             light_xyl_status_t *pmsg = (light_xyl_status_t *)pbuffer;
-            light_xyl_client_status_t status_data;
+            light_xyl_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.xyl = pmsg->xyl;
@@ -153,7 +153,7 @@ static bool light_xyl_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_XYL_TARGET_STATUS:
         {
             light_xyl_target_status_t *pmsg = (light_xyl_target_status_t *)pbuffer;
-            light_xyl_client_status_t status_data;
+            light_xyl_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.xyl = pmsg->xyl;
@@ -174,7 +174,7 @@ static bool light_xyl_client_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_xyl_default_status_t))
         {
             light_xyl_default_status_t *pmsg = (light_xyl_default_status_t *)pbuffer;
-            light_xyl_client_status_default_t default_data;
+            light_xyl_client_status_default_t default_data = {};
             default_data.src = pmesh_msg->src;
             default_data.xyl = pmsg->xyl;
 
