@@ -6,7 +6,7 @@ The example mounts a FATFS filesystem on the attached U-disk and runs a write/re
 
 ## Hotplug modes
 
-The behaviour after a test pass, and how a detach is handled, is selected by the `CONFIG_USBH_MSC_HOTPLUG` switch at the top of `example_usbh_msc.c`:
+The behaviour after a test pass, and how a detach is handled, is selected by the `USBH_MSC_HOTPLUG` switch at the top of `example_usbh_msc.c`:
 
 | Value | Mode | Behaviour |
 |-------|------|-----------|
@@ -39,9 +39,9 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 # SW configuration
 
-1. (Optional) Select the hotplug mode by editing `CONFIG_USBH_MSC_HOTPLUG` in `example_usbh_msc.c` (see the table above). Default is `1` (continuous).
+1. (Optional) Select the hotplug mode by editing `USBH_MSC_HOTPLUG` in `example_usbh_msc.c` (see the table above). Default is `1` (continuous).
 
-2. (Optional) Set `USBH_MSC_CHECK_DATA` to `1` in `example_usbh_msc.c` to compare the read-back data with the written data for every payload size. Default is `0` (no data check, performance only).
+2. (Optional) `USBH_MSC_CHECK_DATA` in `example_usbh_msc.c` compares the read-back data with the written data for every payload size. Default is `1`; set it to `0` to measure performance only.
 
 3. Default configuration
 
@@ -161,18 +161,18 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[MSC-E] Seek err rc=<rc>
 	[MSC-E] WR<size> check err: ...
 	```
-	`rc` is the FatFs `FRESULT`: 1 `FR_DISK_ERR`, 3 `FR_NOT_READY`, 13 `FR_NO_FILESYSTEM`. The `WR<size> check err` line only appears with `USBH_MSC_CHECK_DATA` set to `1`.
+	`rc` is the FatFs `FRESULT`: 1 `FR_DISK_ERR`, 3 `FR_NOT_READY`, 13 `FR_NO_FILESYSTEM`. The `WR<size> check err` line only appears with `USBH_MSC_CHECK_DATA` set to `1` (default).
 
-4. After a full pass, the behaviour depends on `CONFIG_USBH_MSC_HOTPLUG`:
+4. After a full pass, the behaviour depends on `USBH_MSC_HOTPLUG`:
 
-	- **`CONFIG_USBH_MSC_HOTPLUG = 0` (replug loop):** the demo stops and waits for a physical replug. Unplug and replug the U-disk to run the test again.
+	- **`USBH_MSC_HOTPLUG = 0` (replug loop):** the demo stops and waits for a physical replug. Unplug and replug the U-disk to run the test again.
 		```
 		[MSC-I] Test done, unplug and replug to repeat
 		[MSC-I] Wait for device attach...
 		```
 		If the U-disk is unplugged during the test, `Test interrupted, unplug and replug to repeat` is printed instead of `Test done, ...`.
 
-	- **`CONFIG_USBH_MSC_HOTPLUG = 1` (continuous):** the demo repeats immediately without a replug.
+	- **`USBH_MSC_HOTPLUG = 1` (continuous):** the demo repeats immediately without a replug.
 		```
 		[MSC-I] All files done, repeat from 0
 		[MSC-I] Wait for device attach...
@@ -193,7 +193,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 # Note
 
-- No AT command is provided; the test runs automatically on every attach.
+- This example provides no AT command; it runs automatically after boot. The test runs on every attach.
 - The test files `TEST0.DAT` … `TEST9.DAT` are not deleted after the test.
 
 # Supported IC

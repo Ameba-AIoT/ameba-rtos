@@ -15,7 +15,6 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define USBD_UAC_DESC_DUMP (0)
 #define USBD_UAC_FS_DEFAULT_BINTERVAL               1U      /**< FS ISOC bInterval used in EP descriptors */
 /* Ref UAC 1.0 4.6.1.1: one packet per ms. At High Speed bInterval counts 2^(n-1) microframes, so 4 is 1 ms */
 #define USBD_UAC_HS_DEFAULT_BINTERVAL               4U      /**< HS ISOC bInterval used in EP descriptors */
@@ -150,9 +149,6 @@ static void usbd_uac_set_itf_base(u8 base);
 #endif
 static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev);
 static void usbd_uac_handle_sof(usb_dev_t *dev);
-#if USBD_UAC_DESC_DUMP
-static int usbd_uac_dump_desc(const u8 *buf, int len);
-#endif
 static u8 usbd_uac_is_owned_itf(u16 itf_num);
 
 /* Private variables ---------------------------------------------------------*/
@@ -704,42 +700,6 @@ const usbd_class_driver_t usbd_uac_driver = {
 };
 
 /* Private functions ---------------------------------------------------------*/
-
-#if USBD_UAC_DESC_DUMP
-/**
-  * @brief  Dump UAC descriptor information.
-  * @param  buf: Pointer to the descriptor buffer.
-  * @param  len: Length of the descriptor buffer.
-  * @retval Status
-  */
-static int usbd_uac_dump_desc(const u8 *buf, int len)
-{
-	int i = 0;
-	int j;
-	u8 len_val = 0;
-	for (i = 0; i < len;) {
-		/* Never read a header or body that runs past the buffer, a malformed bLength stops the walk */
-		if ((len - i) < (int)USB_LEN_DESC_HEADER) {
-			break;
-		}
-		len_val = buf[i];
-		if ((len_val < USB_LEN_DESC_HEADER) || ((int)len_val > (len - i))) {
-			break;
-		}
-		for (j = 0; j < (int)len_val; j++) {
-			RTK_LOGS(NOTAG, RTK_LOG_INFO, "%02x ", buf[i + j]);
-		}
-		i += len_val;
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
-		if (len_val < 6) {
-			break;
-		}
-	}
-
-	RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
-	return RTK_SUCCESS;
-}
-#endif
 
 /**
   * @brief  Check whether an endpoint address belongs to this class
@@ -1442,11 +1402,16 @@ static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev)
 			}
 		} else if ((USB_HIGH_BYTE(ctrl_req->wIndex) == USBD_UAC_CTRL_ENTITYID_INPUTTERMINAL_FEATUREUNIT) &&
 				   ((ctrl_req->bmRequestType & USB_REQ_RECIPIENT_MASK) == USB_REQ_RECIPIENT_INTERFACE)) {
-			/* Mic Feature Unit: cached for GET_CUR, the record path is not scaled by the class */
+			/* Mic Feature Unit: cached for GET_CUR, applied to the record data by usbd_uac_write() */
 			if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_MUTE) && (ctrl_req->wLength == 0x01)) {
 				cdev->record_mute = (ep0_out->xfer_buf[0] != 0U) ? 1U : 0U;
 			} else if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_VOLUME) && (ctrl_req->wLength == 0x02)) {
-				cdev->record_volume = (u16)ep0_out->xfer_buf[0] + ((u16)(ep0_out->xfer_buf[1]) << 8);
+				volume_value = usbd_uac_le16_to_s16(ep0_out->xfer_buf);
+				/* Same rule as the playback: a wVolume out of the range, 0x8000 included, is acknowledged
+				   and the volume kept, so the record data is never scaled by a value the table can not map */
+				if (usbd_uac_volume_linear_interpolation(volume_value) != USBD_UAC_VOLUME_ERR_VAL) {
+					cdev->record_volume = (u16)volume_value;
+				}
 			}
 		}
 
@@ -1675,9 +1640,6 @@ static void usbd_uac_set_itf_base(u8 base)
 }
 #endif
 
-#if USBD_UAC_DEBUG
-#endif
-
 /* Exported functions --------------------------------------------------------*/
 
 /**
@@ -1784,7 +1746,6 @@ bool usbd_uac_is_sampling_freq_supported(u32 freq, u8 speed)
 	return false;
 }
 
-
 /**
   * @brief  Receive UAC data
   * @param  void
@@ -1812,7 +1773,7 @@ int usbd_uac_play_ep_arm(void)
 	   and not at all on a bus reset. None of the calls below blocks, they nest the same lock. */
 	usb_os_enter_critical();
 	if (cdev->is_configured != 0U) {
-		usb_ringbuf_reset(&(stream->ring));
+		usb_ring_buf_reset(&(stream->ring));
 		stream->sof_count = 0;
 		stream->data_count = 0;
 		stream->packet_count = 0;
@@ -1841,5 +1802,3 @@ int usbd_uac_play_ep_arm(void)
 	return ret;
 }
 
-#ifdef CONFIG_USBD_COMPOSITE
-#endif

@@ -246,7 +246,8 @@ endif()
 
 if(CONFIG_WHC_INTF_USB)
     ameba_list_append(private_includes
-        ${c_CMPT_USB_DIR}/common
+        ${c_CMPT_USB_DIR}/common/core
+        ${c_CMPT_USB_DIR}/common/class
         ${c_CMPT_USB_DIR}/device/core
     )
     if(CONFIG_AMEBADPLUS)

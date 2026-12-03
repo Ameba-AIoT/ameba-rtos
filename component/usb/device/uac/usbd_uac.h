@@ -10,7 +10,7 @@
 /* Includes ------------------------------------------------------------------*/
 
 #include "usbd.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,11 +38,6 @@ extern "C" {
  */
 #define USBD_UAC_PLAY_FILLER_THRESHOLD   3U
 
-/**
- * @brief 2^(n) shorthand used across UAC MPS/ring/interval scaling.
- */
-#define USBD_UAC_POW2(n)            (1U << (n))
-
 #if USBD_UAC_DEBUG && (USBD_TP_TRACE_DEBUG == 0)
 #error "Please set USBD_TP_TRACE_DEBUG in usbd.h"
 #endif
@@ -50,7 +45,6 @@ extern "C" {
 /* Defaults applied when the matching @ref usbd_uac_config_t field is left 0. */
 #define USBD_UAC_DEFAULT_PLAY_BUF_COUNT    20U    /**< Default playback ring buffer slot count. */
 #define USBD_UAC_DEFAULT_RECORD_BUF_COUNT  20U    /**< Default record ring buffer slot count. */
-#define USBD_UAC_RING_NODE_COUNT_MAX       255U   /**< Ring buffer node limit, the ring manager counts nodes in a u8. */
 #ifdef CONFIG_SUPPORT_USB_FS_ONLY
 #define USBD_UAC_BUFFER_COUNT_MAX          255U   /**< Largest play_buf_count / record_buf_count: full speed uses 1 node per slot. */
 #else
@@ -334,7 +328,7 @@ typedef struct {
 	u32 last_packet_time_us;         /**< Timestamp of the previous packet, for gap check. */
 #endif
 
-	usb_ringbuf_manager_t ring;  /**< Ring of ISOC packets. */
+	usb_ring_buf_t ring;  /**< Ring of ISOC packets. */
 
 	u16 last_packet_len;         /**< Last packet length, used to size an appended filler. */
 	u16 max_packet_size;         /**< Ring node size, the MPS of the stream. */
@@ -343,7 +337,7 @@ typedef struct {
 	u8 binterval;                /**< bInterval the ring is paced at. */
 	u8 sema_valid;               /**< sema created. */
 	__IO u8 read_wait_sema;      /**< The reader waits on sema. */
-	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_start_playback() / start_record(). */
+	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_start_playback() / usbd_uac_start_record(). */
 	__IO u8 is_closing;          /**< Set by the stream teardown: usbd_uac_read() (playback) or
 	                                  usbd_uac_write() (record) rejects new callers.
 	                                  Written under the USB critical section. */
@@ -533,6 +527,28 @@ int usbd_uac_write(const u8 *buf, u32 len);
   * @retval return the read data length in bytes
   */
 u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap);
+
+/**
+  * @brief  Apply the playback mute and volume the host set to PCM read by @ref usbd_uac_read, in place
+  * @details Ref UAC 1.0 5.2.2.4.3 / UAC 2.0 5.2.5.7: the host mutes and sets the volume through the
+  *          Feature Unit and keeps streaming, the device applies them. Muted data is zeroed, otherwise
+  *          each sample is scaled linearly by the volume level 0 to 100 reported by
+  *          @ref usbd_uac_cb_t::volume_changed. The record path is handled by @ref usbd_uac_write itself.
+  *          A player with its own gain stage, e.g. an AudioTrack of the mixer, uses
+  *          @ref usbd_uac_get_play_level instead.
+  * @note   Task context. Call it on the data as read, before the data is played.
+  * @param[in,out] buf: PCM data in the playback byte width the host selected.
+  * @param[in] len: length of the data in bytes.
+  */
+void usbd_uac_apply_play_ctrl(u8 *buf, u32 len);
+
+/**
+  * @brief  Get the playback level the host set through the Feature Unit mute and volume
+  * @details The level @ref usbd_uac_apply_play_ctrl scales the data by, for a player that applies it
+  *          itself, e.g. AudioTrack_SetVolume(track, level / 100.0, level / 100.0).
+  * @retval 0 when muted, else the volume level 0 to 100 reported by @ref usbd_uac_cb_t::volume_changed.
+  */
+u8 usbd_uac_get_play_level(void);
 
 /**
   * @brief  Get the read frame packet count

@@ -45,7 +45,7 @@ None
 
 	The `prj.conf` of this example selects UAC 2.0 (`CONFIG_USBD_UAC2_MENU=y`); the playback is 2 channels, 16-bit and 48 kHz max by default.
 
-	The microphone is on by default (`CONFIG_USBD_UAC_RECORD=y` in `prj.conf`, menuconfig `Enable record (microphone)`): it is reported to the host and `AT+USBDHIDUAC=record` is registered. Remove the line to build playback only. UAC 1.0 and UAC 2.0 both support it, and both run at High Speed on an HS-capable SoC. The microphone streams the single format chosen under `Enable record (microphone)`: `Record channels`, `Record bit width` and `Record sampling rate`, 16 kHz, 2 channels, 16-bit by default. The built-in clip of the example is in that format, so the build stops with an error for any other one.
+	The microphone is on by default (`CONFIG_USBD_UAC_RECORD=y` in `prj.conf`, menuconfig `Enable record (microphone)`): it is reported to the host and `AT+USBDHIDUAC=record` works. Remove the line to build playback only. UAC 1.0 and UAC 2.0 both support it, and both run at High Speed on an HS-capable SoC. The microphone streams the single format chosen under `Enable record (microphone)`: `Record channels`, `Record bit width` and `Record sampling rate`, 16 kHz, 2 channels, 16-bit by default. The built-in clip of the example is in that format, so the build stops with an error for any other one.
 
 	Asynchronous playback with a feedback endpoint is off by default. Add `CONFIG_USBD_UAC_PLAY_FEEDBACK=y` to `prj.conf` (menuconfig `UAC ---> Enable playback feedback endpoint (asynchronous)`) to declare the playback endpoint asynchronous with an explicit feedback ISOC IN endpoint (Ref USB 2.0 5.12.4.2, UAC 1.0 and UAC 2.0 alike): once per ms the device reports the rate it consumes, and the host adjusts the playback rate to the device clock instead of its own, so the playback buffer neither overruns nor underruns over a long stream. The example reports the nominal rate corrected by the fill level of the playback ring (kept half full, within 0.1% of the nominal rate), see `composite_uac_cb_get_play_feedback()`. The feedback, like the microphone, is an ISOC IN endpoint, so the SoC limits apply:
 
@@ -54,7 +54,7 @@ None
 	| RTL8730E, RTL8721Dx (shared DFIFO) | EP1, EP3, EP5 | 1 | No, one of the two | record or feedback EP3 IN (`0x83`) |
 	| RTL8721F (dedicated TxFIFOs) | every EP, one TxFIFO each | several | Yes | record EP4 IN (`0x84`), feedback EP3 IN (`0x83`) |
 
-	On RTL8730E / RTL8721Dx enabling both stops the build with `#error "UAC: this SoC (shared DFIFO ...) supports one ISOC IN endpoint only ..."`: remove `CONFIG_USBD_UAC_RECORD=y` from `prj.conf` to build the feedback (`AT+USBDHIDUAC=record` is then not registered). An application that adds more IN endpoints shall count them, the ISOC IN ones in particular, against these limits, refer to the ISOC IN endpoint budget in `usbd_uac.h`. The example also enables the SOF interrupt, which paces the feedback, and on RTL8721F gives the feedback endpoint its own TxFIFO. On a Linux host `cat /proc/asound/card<card>/stream0` shows `Endpoint: <ep> OUT (ASYNC)` and the feedback endpoint (`Sync Endpoint`) once it is built in.
+	On RTL8730E / RTL8721Dx enabling both stops the build with `#error "UAC: this SoC (shared DFIFO ...) supports one ISOC IN endpoint only ..."`: remove `CONFIG_USBD_UAC_RECORD=y` from `prj.conf` to build the feedback (`AT+USBDHIDUAC=record` then returns `Not support`). An application that adds more IN endpoints shall count them, the ISOC IN ones in particular, against these limits, refer to the ISOC IN endpoint budget in `usbd_uac.h`. The example also enables the SOF interrupt, which paces the feedback, and on RTL8721F gives the feedback endpoint its own TxFIFO. On a Linux host `cat /proc/asound/card<card>/stream0` shows `Endpoint: <ep> OUT (ASYNC)` and the feedback endpoint (`Sync Endpoint`) once it is built in.
 
 	On the SoCs whose audio driver supports USB audio (RTL8730E, RTL8721Dx), selecting `UAC` also enables the audio framework (`CONFIG APPLICATION ---> Audio Config ---> Enable Audio Framework`), keep its default interface:
 	```
@@ -100,7 +100,7 @@ None
 	```
 	The reported channel count, sample rate and bit width shall match the format selected on the host side: playback is 44.1 kHz or 48 kHz, 2 channels, 16-bit with the default `UAC` menu. `Track buf size` is printed twice, once when the size is computed and once after the track is initialized; if the audio framework reports no minimum size, the first line reads `Track buf resize to <value>` instead. The board plays 2 channels: a stereo stream is played as is, and with `COMP_UAC_DEMUX_CH_DEBUG` set to 1 in `example_usbd_composite_hid_uac.c` (default) a stream of 4 or more channels is cut down to its front left and right channels; set it to 0 to hand every channel to the audio framework. On the RTL8730E EVB (EV730EL0) the left channel of the 3.5 mm earphone jack is routed through jumper J6: short pins 2-3 (PB3 to AOUT_LPE), otherwise only the right ear plays. The playback data path itself prints no log. Every mute/volume change issued by the host prints `[COMP-I] Mute:<0|1> vol:<value>`.
 
-	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F) the audio track is not created: only `[COMP-I] Audio track demo begin` is printed, then a `[COMP-I] Audio track get <len> <total>` line every 200 reads, `<total>` shall keep growing while the host plays.
+	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F) the audio track is not created: only `[COMP-I] Audio track demo begin` is printed, then a `[COMP-I] Audio track get <len> <total>` line every 10 s, `<total>` shall keep growing while the host plays.
 
 	Play music on a PC, if you connect a speaker to the board, sound will come out
    ```
@@ -121,28 +121,29 @@ None
 	```
 	- Configure Recording Software: Launch Audacity. Navigate to Audio Setup > Recording Device and select the target device: Microphone (Realtek HID+UAC Composite Device).
 	- Initialize Data Stream: Click the Record button on the Audacity toolbar to prepare the Host to receive audio frames.
-	- Execute Test Command: In the device's serial console (UART), execute "AT+USBDHIDUAC=record" command to trigger data transmission.
+	- Execute Test Command: In the device's serial console (UART), execute "AT+USBDHIDUAC=record,1" command to start data transmission, "AT+USBDHIDUAC=record,0" stops it.
 	- Verify Output: Audacity receives the spoken word "Realtek" repeated once per second. Stop, then play back the track: each repetition shall sound the same, a click, a gap or a pitch shift indicates lost or misplaced packets.
 	```
 	On a Linux PC, start the capture first, then trigger the replay on the board:
 	```
 	arecord -D plughw:<card>,0 -c 2 -r 16000 -f S16_LE -d 10 rec.wav     # on the PC
-	AT+USBDHIDUAC=record                                                    # on the board
+	AT+USBDHIDUAC=record,1                                                  # on the board
 	aplay rec.wav                                                           # on the PC, the looping clip shall be heard
 	```
-	Triggering the record command prints:
+	Switching the record on prints:
 	```
+	[COMP-I] Record on
 	[COMP-I] UAC record start
 	```
-	If the host has not configured the device yet, `[COMP-E] UAC start record fail` is printed instead and the session is dropped.
+	Before the host configured the device the command fails with `[COMP-W] Host not connected`.
 
 5. Headset button check: type the commands below in the LOGUART console, each clicks one button (press, then release), the host reacts as to the buttons of a Type-C headset:
 	```
-	AT+USBDHIDUAC=key,volup      # Volume Up: the OS volume bar pops up and the volume goes up
-	AT+USBDHIDUAC=key,voldown    # Volume Down
-	AT+USBDHIDUAC=key,mute       # Mute toggle
-	AT+USBDHIDUAC=key,play       # Play/Pause the media player, on a phone it also answers / hangs up a call
-	AT+USBDHIDUAC=key,voice      # Voice Command: launches the voice assistant on Android, ignored by most PCs
+	AT+USBDHIDUAC=vol,up         # Volume Up: the OS volume bar pops up and the volume goes up
+	AT+USBDHIDUAC=vol,down       # Volume Down
+	AT+USBDHIDUAC=mute           # Mute toggle
+	AT+USBDHIDUAC=play           # Play/Pause the media player, on a phone it also answers / hangs up a call
+	AT+USBDHIDUAC=voice          # Voice Command: launches the voice assistant on Android, ignored by most PCs
 	```
 	A headset that lacks a button just never reports it, the host needs nothing more.
 
@@ -158,23 +159,42 @@ None
 	```
 	The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak.
 
-# Shell commands
+# AT commands
 
 | Command | Description |
 | --- | --- |
-| `AT+USBDHIDUAC=help` | Print the usage, also when the example is not running. |
-| `AT+USBDHIDUAC=key,<play\|volup\|voldown\|voice\|mute>` | Click one headset button: report it pressed, then released. `play`: Play/Pause, `volup`/`voldown`: Volume Up/Down, `voice`: Voice Command, `mute`: Mute. |
-| `AT+USBDHIDUAC=record` | Start the microphone (USB IN) replay, which loops a built-in 1 s clip of the spoken word "Realtek" (16 kHz, 2 ch, 16-bit) to the host. Each call queues one more session. Only with the record option built. |
+| `AT+USBDHIDUAC=play` | Click the HID Play/Pause key once. |
+| `AT+USBDHIDUAC=vol,<up\|down>` | Click the HID Volume Up or Volume Down key once; the host adjusts its volume and sets it back, see `status`. |
+| `AT+USBDHIDUAC=mute` | Click the HID Mute key once; the host toggles its mute and sets it back, see `status`. |
+| `AT+USBDHIDUAC=voice` | Click the HID Voice Command key once. |
+| `AT+USBDHIDUAC=record[,<0\|1\|on\|off>]` | Switch the microphone (USB IN) replay, which loops a built-in 1 s clip of the spoken word "Realtek" (16 kHz, 2 ch, 16-bit) to the host. No parameter is `record,1`. Switching on prints `[COMP-I] Record on`, then `[COMP-I] UAC record start` as the stream starts; `record,0` prints `[COMP-I] Record off` and `[COMP-I] UAC record stop`. Switching on while on, or off while off, changes nothing. A detach or a stop ends the stream and the switch reads off again. Needs `CONFIG_USBD_UAC_RECORD=y`, on in the default `prj.conf`. |
+| `AT+USBDHIDUAC=status` | Print the state, one `key: value` per line: `host: configured\|not configured`, `mute: on\|off\|-` and `vol: <0..100>\|-` as last set by the host (`-` before the host set it), `record: on\|off\|not support`. |
+| `AT+USBDHIDUAC=help` or `AT+USBDHIDUAC=?` | Print the usage, also when the example is not running. |
 
-Note: `record` is only registered when `CONFIG_USBD_UAC_RECORD=y`, on in the default `prj.conf`.
+The command is registered whenever the example is built. Subcommands and parameters are case-insensitive.
 
-Errors:
-* `AT+USBDHIDUAC` without a parameter prints the help and ends with `ERROR: -2`.
-* Any sub command other than `help` while the example is not running prints `[COMP-E] Not running` and ends with `ERROR: -7`.
-* A bad or missing key name prints `[COMP-E] Usage: AT+USBDHIDUAC=key,<play|volup|voldown|voice|mute>`, `record` with an argument prints `[COMP-E] Usage: AT+USBDHIDUAC=record`, both end with `ERROR: -2`.
-* An unknown sub command, also `record` on a build without it, prints `[COMP-E] Invalid cmd: <cmd>, try AT+USBDHIDUAC=help` and ends with `ERROR: -2`.
-* If a key report can not be sent (e.g. the host has not configured the device, or the stack is being re-initialized after a detach), `[COMP-W] HID key fail <ret>` is printed and the command ends with `ERROR: <ret>`.
-* `record` ends with `OK` once the session is queued; a session that can not start prints `[COMP-E] UAC start record fail` later.
+The device side only clicks HID keys: the host owns the playback volume and mute and decides what a key does. Compare with the host example `usbh_composite_hid_uac`:
+
+| To | On the host (`AT+USBHHIDUAC`) | On this device (`AT+USBDHIDUAC`) |
+| --- | --- | --- |
+| Raise / lower the volume | `vol,up` / `vol,down`, or `vol,<0..100>` | `vol,up` / `vol,down`: sends Volume Up / Down, the host adjusts |
+| Mute | `mute[,<0\|1\|on\|off>]`: sets, or toggles without a value | `mute`: sends Mute, the host toggles |
+| Play / pause | `play,<0\|1\|on\|off>`: switches the host playback | `play`: sends Play/Pause, the host application decides |
+| Microphone | `record,<0\|1\|on\|off>`: switches the host capture | `record[,<0\|1\|on\|off>]`: switches the clip streamed to the host |
+| State | `status` | `status` |
+
+# Errors
+
+| Output | Cause |
+| --- | --- |
+| usage, `ERROR: -2` | No parameter |
+| `[COMP-E] Not running`, `ERROR: -7` | The example is not running |
+| `[COMP-E] Invalid cmd: <cmd>, try AT+USBDHIDUAC=help`, `ERROR: -2` | Unknown subcommand |
+| `[COMP-W] Host not connected`, `ERROR: -7` | A subcommand other than `status` before the host configured the device |
+| `[COMP-E] Usage: AT+USBDHIDUAC=<syntax>`, `ERROR: -2` | Bad parameters of a subcommand, e.g. `mute,1`: a key click takes no value |
+| `[COMP-E] Not support`, `ERROR: -2` | `record` without the record option |
+| `[COMP-E] Key fail <err>`, `ERROR: -7` | The HID report could not be sent |
+| `[COMP-E] Record fail <err>`, `ERROR: -7` | The record thread could not be woken |
 
 # Note
 

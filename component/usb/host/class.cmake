@@ -3,9 +3,32 @@
 set(USBH_CLASS_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 ameba_list_append(private_includes
-    ${USBH_CLASS_DIR}/../common
+    ${USBH_CLASS_DIR}/../common/core
+    ${USBH_CLASS_DIR}/../common/class
     ${USBH_CLASS_DIR}/core
 )
+
+# Ring buffer shared by the classes that queue data between the ISR and a task, see device/class.cmake
+if(CONFIG_USBH_HID OR CONFIG_USBH_UAC)
+    ameba_list_append(private_sources
+        ${c_CMPT_USB_DIR}/common/class/usb_ring_buf.c
+    )
+endif()
+
+# Helpers shared by the Ethernet-carrying CDC classes, and the Realtek dongle requests of ECM and NCM
+if(CONFIG_USBH_CDC_ECM OR CONFIG_USBH_CDC_NCM OR CONFIG_USBH_RNDIS)
+    ameba_list_append(private_includes
+        ${USBH_CLASS_DIR}/common/cdc
+    )
+    ameba_list_append(private_sources
+        ${USBH_CLASS_DIR}/common/cdc/usbh_cdc.c
+    )
+endif()
+if(CONFIG_USBH_CDC_ECM OR CONFIG_USBH_CDC_NCM)
+    ameba_list_append(private_sources
+        ${USBH_CLASS_DIR}/common/cdc/usbh_rtl815x.c
+    )
+endif()
 
 if(CONFIG_USBH_CDC_ACM)
     ameba_list_append(private_includes

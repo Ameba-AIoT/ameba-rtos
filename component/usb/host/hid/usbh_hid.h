@@ -12,7 +12,7 @@
 #include "usbh.h"
 #include "usb_ch9.h"
 #include "usb_hid.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,12 +71,12 @@ extern "C" {
 #define USBH_HID_ITEM_DATA_RELATIVE            0x4U    /**< 0: Absolute, 1: Relative */
 
 /* HID Global Item Tags */
-#define USBH_HID_GLOBAL_ITEM_TAG_USAGE_PAGE    0x0U    /**< Usage Page Tag */
+#define USBH_HID_GLOBAL_ITEM_TAG_USAGE_PAGE      0x0U  /**< Usage Page Tag */
 #define USBH_HID_GLOBAL_ITEM_TAG_LOGICAL_MINIMUM 0x1U  /**< Logical Minimum Tag */
 #define USBH_HID_GLOBAL_ITEM_TAG_LOGICAL_MAXIMUM 0x2U  /**< Logical Maximum Tag */
-#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_SIZE   0x7U    /**< Report Size Tag */
-#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_ID     0x8U    /**< Report ID Tag */
-#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_COUNT  0x9U    /**< Report Count Tag */
+#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_SIZE     0x7U  /**< Report Size Tag */
+#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_ID       0x8U  /**< Report ID Tag */
+#define USBH_HID_GLOBAL_ITEM_TAG_REPORT_COUNT    0x9U  /**< Report Count Tag */
 
 /* HID Local Item Tags */
 #define USBH_HID_LOCAL_ITEM_TAG_USAGE          0x0U    /**< Usage Tag */
@@ -96,7 +96,6 @@ extern "C" {
 #define USBH_HID_REPORT_MAX_LEN                64U     /**< Largest INTR IN report delivered, Ref USB 2.0 5.7.3 FS/LS maximum */
 #define USBH_HID_DESC_LEN                      9U      /**< HID descriptor length with one class descriptor, Ref HID 1.11 6.2.1 */
 #define USBH_HID_HALT_RETRY_MAX_CNT            3U      /**< CLEAR_FEATURE(ENDPOINT_HALT) attempts before the device is re-enumerated */
-#define USBH_HID_CTRL_TIMEOUT_MS               6000U   /**< Bound of a class request issued by the application, beyond the core control timeout */
 
 /** @} End of Host_HID_Constants group */
 /** @} End of USB_Host_Constants group */
@@ -195,7 +194,7 @@ int usbh_hid_init(const usbh_hid_cb_t *cb);
 
 /**
  * @brief  De-Initialize the HID host class.
- * @note   Task context only, not from a class callback.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the request in progress.
  */
 void usbh_hid_deinit(void);
 
@@ -215,8 +214,9 @@ int usbh_hid_send_report(u8 idx, u8 *buf, u32 len);
  * @brief  SET_PROTOCOL, Ref HID 1.11 7.2.6. Only a boot interface accepts it.
  * @param  idx: Interface index.
  * @param  protocol: USBH_HID_PROTOCOL_BOOT or USBH_HID_PROTOCOL_REPORT.
- * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device, or the transfer error.
- * @note   Task context only, blocks up to USBH_HID_CTRL_TIMEOUT_MS. Not from a class callback.
+ * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device or a bad argument, -RTK_ERR_TIMEOUT, -RTK_ERR_IO.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the control requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS. -RTK_ERR_IO if the device leaves meanwhile.
  */
 int usbh_hid_set_protocol(u8 idx, u8 protocol);
 
@@ -227,8 +227,9 @@ int usbh_hid_set_protocol(u8 idx, u8 protocol);
  * @param  id: Report ID, 0 if the device uses none.
  * @param  buf: Report, Report ID first if id is not 0.
  * @param  len: Length of the report in bytes, at most USBH_HID_REPORT_MAX_LEN.
- * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device, or the transfer error.
- * @note   Task context only, blocks up to USBH_HID_CTRL_TIMEOUT_MS. Not from a class callback.
+ * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device or a bad argument, -RTK_ERR_TIMEOUT, -RTK_ERR_IO.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the control requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS. -RTK_ERR_IO if the device leaves meanwhile.
  */
 int usbh_hid_set_report(u8 idx, u8 type, u8 id, const u8 *buf, u32 len);
 
@@ -239,8 +240,9 @@ int usbh_hid_set_report(u8 idx, u8 type, u8 id, const u8 *buf, u32 len);
  * @param  id: Report ID, 0 if the device uses none.
  * @param  buf: Destination, Report ID first if id is not 0.
  * @param  len: In: capacity of buf, at most USBH_HID_REPORT_MAX_LEN. Out: bytes received.
- * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device, or the transfer error.
- * @note   Task context only, blocks up to USBH_HID_CTRL_TIMEOUT_MS. Not from a class callback.
+ * @return RTK_SUCCESS, -RTK_ERR_BADARG if refused by the device or a bad argument, -RTK_ERR_TIMEOUT, -RTK_ERR_IO.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the control requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS. -RTK_ERR_IO if the device leaves meanwhile.
  */
 int usbh_hid_get_report(u8 idx, u8 type, u8 id, u8 *buf, u32 *len);
 
@@ -255,17 +257,6 @@ int usbh_hid_get_report(u8 idx, u8 type, u8 id, u8 *buf, u32 *len);
  * @return RTK_SUCCESS if found, -RTK_ERR_BADARG otherwise.
  */
 int usbh_hid_find_field(const u8 *desc, u32 len, u8 main_tag, u16 usage_page, u16 usage, usbh_hid_field_t *field);
-
-/**
- * @brief  Read one value of a field from a report.
- * @param  report: Report as passed to usbh_hid_cb_t::report, Report ID first if the device uses one.
- * @param  len: Length of the report in bytes.
- * @param  field: Field found by usbh_hid_find_field().
- * @param  idx: Value index in the field, 0..report_count-1.
- * @param  value: Filled with the value, sign extended if logical_min is negative.
- * @return RTK_SUCCESS, -RTK_ERR_BADARG if the report has another Report ID or is too short.
- */
-int usbh_hid_get_field_value(const u8 *report, u32 len, const usbh_hid_field_t *field, u16 idx, s32 *value);
 
 /**
  * @brief  Whether the usage a field was found for is active in a report, e.g. a key held.

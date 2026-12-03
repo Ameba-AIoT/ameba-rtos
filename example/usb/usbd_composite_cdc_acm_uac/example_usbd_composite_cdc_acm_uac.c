@@ -63,8 +63,11 @@
 
 /* The board plays 2 channels: a host stream of more channels (4/6/8) is cut down to its front
    left and right channels, a stereo or mono stream is played as is */
-#define COMP_UAC_DEMUX_CH_DEBUG                      1
+#define COMP_UAC_DEMUX_CH_DEBUG                       1
 #define COMP_UAC_PLAY_MAX_TRACK_CHANNEL               2U
+
+/* Without an audio framework the playback thread only counts the data, printed once per interval */
+#define COMP_UAC_PLAY_LOG_INTERVAL_MS                 10000U
 
 /* Mic recording, built with the class record path: CONFIG USB > UAC > Enable record (microphone) */
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -90,7 +93,7 @@
 #define COMP_HOTPLUG_THREAD_STACK_SIZE                1024U
 
 #if COMP_UAC_ENABLE_RECORD
-/* Mic loopback record thread, triggered by the "AT+USBDACMUAC=record" command */
+/* Mic loopback record thread, switched by the "AT+USBDACMUAC=record" command */
 #define COMP_UAC_RECORD_THREAD_PRIORITY               4U
 #define COMP_UAC_RECORD_THREAD_STACK_SIZE             (1024U * 4)
 /* 1 ms of the 16kHz/2ch/16bit record format */
@@ -139,6 +142,9 @@ static int composite_cdc_acm_cb_deinit(void);
 static int composite_cdc_acm_cb_setup(usb_setup_req_t *req, u8 *buf);
 static int composite_cdc_acm_cb_received(u8 *buf, u32 Len);
 static void composite_uac_cb_format_changed(u32 sampling_freq, u8 channel_count, u8 byte_width);
+static int composite_uac_cb_set_config(void);
+static void composite_uac_cb_mute_changed(u8 mute);
+static void composite_uac_cb_volume_changed(u8 volume);
 #ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
 static u32 composite_uac_cb_get_play_feedback(void);
 #endif
@@ -155,10 +161,9 @@ static void composite_cb_status_changed(u8 old_status, u8 status);
 #endif
 static void composite_teardown(void);
 static void example_audio_track_play(void);
-#if COMP_UAC_ENABLE_RECORD
+static void composite_cmd_usage(void);
 static int composite_cmd(u16 argc, char *argv[]);
-static void composite_cmd_at(u16 argc, char **argv);
-#endif
+static void composite_atcmd(u16 argc, char **argv);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -233,10 +238,10 @@ static usbd_uac_cb_t composite_uac_cb = {
 	.init = NULL,
 	.deinit = NULL,
 	.setup = NULL,
-	.set_config = NULL,
+	.set_config = composite_uac_cb_set_config,
 	.status_changed = NULL,
-	.mute_changed = NULL,
-	.volume_changed = NULL,
+	.mute_changed = composite_uac_cb_mute_changed,
+	.volume_changed = composite_uac_cb_volume_changed,
 	.format_changed = composite_uac_cb_format_changed,
 	.sof = NULL,
 #ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
@@ -309,21 +314,29 @@ static composite_uac_play_format_t uac_play_format = {
 static uac_play_level_t uac_play_level;
 #endif
 
+/* 1 from the SET_CONFIGURATION of the host to the next detach, refer to composite_uac_cb_set_config() */
+static volatile u8 composite_host_configured;
+/* Last mute and volume (percent) the host set, COMP_UAC_STATE_UNSET until it sets one */
+#define COMP_UAC_STATE_UNSET                          0xFFU
+static volatile u8 composite_host_mute = COMP_UAC_STATE_UNSET;
+static volatile u8 composite_host_volume = COMP_UAC_STATE_UNSET;
+
 #if COMP_UAC_ENABLE_RECORD
 /* Created once and never deleted: the record command gives it from the shell thread, which
    the example can not join, so it is never provably unreferenced */
 static rtos_sema_t uac_record_start_sema;
+/* Record switch of AT+USBDACMUAC=record: set by the shell thread, cleared by the record thread when a
+   session ends on a detach or a stop, under RTOS_CRITICAL_USB */
+static volatile u8 composite_record_on;
 #endif
 
 /* Exported variables --------------------------------------------------------*/
 
-#if COMP_UAC_ENABLE_RECORD
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t composite_acm_uac_cmd_table[] = {
-	{"+USBDACMUAC", composite_cmd_at},
+const log_item_t usbd_composite_cdc_acm_uac_cmd_table[] = {
+	{"+USBDACMUAC", composite_atcmd},
 };
-#endif
 
 /* Private functions ---------------------------------------------------------*/
 
@@ -449,9 +462,15 @@ static void example_audio_track_play(void)
 	composite_uac_play_format_t play_format;
 #endif
 	u32 read_dat_len = 0;
+#if defined(CONFIG_SUPPORT_AUDIO_FOR_USB) && defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
+	/* Level set on the AudioTrack, refer to usbd_uac_get_play_level() */
+	u8 play_level = 100U;
+	u8 level;
+	int32_t vol_ret;
+#endif
 #ifndef CONFIG_SUPPORT_AUDIO_FOR_USB
 	u32 total_len = 0;
-	u32 read_cnt = 0;
+	u32 log_ms = 0U;
 #endif
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Audio track demo begin\n");
@@ -564,6 +583,20 @@ static void example_audio_track_play(void)
 		while (!audio_task_stop && !composite_detaching && !composite_app.quit) {
 			read_dat_len = usbd_uac_read(recv_buf, COMP_USBD_AUDIO_MS_BUF_SIZE * 2, 500, NULL);
 			if (read_dat_len > 0) {
+				/* The host mutes and sets the volume on the Feature Unit and keeps streaming: the mixer
+				   applies it as the track volume, the passthrough version (no track volume) scales the data */
+#if defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
+				level = usbd_uac_get_play_level();
+				if (level != play_level) {
+					vol_ret = AudioTrack_SetVolume(audio_track, (float)level / 100.0f, (float)level / 100.0f);
+					/* Retried on the next read when refused */
+					if (vol_ret == AUDIO_OK) {
+						play_level = level;
+					}
+				}
+#else
+				usbd_uac_apply_play_ctrl(recv_buf, read_dat_len);
+#endif
 #if COMP_UAC_DEMUX_CH_DEBUG
 				if (play_track_channel == g_track_channel) {
 					uac_track_write(audio_track, recv_buf, read_dat_len);
@@ -603,12 +636,14 @@ static void example_audio_track_play(void)
 #else
 	/* No audio framework on this SoC: keep draining the ISOC OUT stream so the host
 	   still sees a working speaker endpoint, and report the throughput instead. */
+	log_ms = rtos_time_get_current_system_time_ms();
 	while (!audio_task_stop && !composite_detaching && !composite_app.quit) {
 		read_dat_len = usbd_uac_read(recv_buf, COMP_USBD_AUDIO_MS_BUF_SIZE * 2, 500, NULL);
-		read_cnt++;
 		if (read_dat_len > 0) {
 			total_len += read_dat_len;
-			if ((read_cnt % 200U) == 0U) {
+			/* At most one line per interval: a read returns about 1 ms of audio */
+			if ((rtos_time_get_current_system_time_ms() - log_ms) >= COMP_UAC_PLAY_LOG_INTERVAL_MS) {
+				log_ms = rtos_time_get_current_system_time_ms();
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Audio track get %d %d\n", read_dat_len, total_len);
 			}
 		} else {
@@ -751,6 +786,39 @@ static void composite_uac_cb_format_changed(u32 sampling_freq, u8 channel_count,
 }
 
 /**
+  * @brief  SET_CONFIGURATION of the host
+  * @note   ISR context
+  * @retval RTK_SUCCESS
+  */
+static int composite_uac_cb_set_config(void)
+{
+	composite_host_configured = 1U;
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Mute set by the host
+  * @note   ISR context
+  * @param  mute: 1 muted, 0 not
+  * @retval None
+  */
+static void composite_uac_cb_mute_changed(u8 mute)
+{
+	composite_host_mute = mute;
+}
+
+/**
+  * @brief  Volume set by the host
+  * @note   ISR context
+  * @param  volume: Volume in percent
+  * @retval None
+  */
+static void composite_uac_cb_volume_changed(u8 volume)
+{
+	composite_host_volume = volume;
+}
+
+/**
   * @brief  Bring up the whole composite stack (core + each class + framework).
   * @note   Reused by both the initial start-up and the hotplug re-init path.
   * @retval RTK_SUCCESS on success, other HAL_Status code on failure (all partial resources rolled back)
@@ -856,6 +924,9 @@ static void composite_unlock_all(void)
 static void composite_cb_status_changed(u8 old_status, u8 status)
 {
 	UNUSED(old_status);
+	if (status == USBD_ATTACH_STATUS_DETACHED) {
+		composite_host_configured = 0U;
+	}
 	composite_attach_status = status;
 	rtos_sema_give(composite_attach_status_changed_sema);
 }
@@ -991,7 +1062,8 @@ static void example_usbd_composite_acm_uac_record_thread(void *param)
 		   class APIs this thread is inside. composite_detaching is raised before the lock is
 		   asked for, so the loop below always leaves. */
 		rtos_mutex_take(composite_record_lock, RTOS_MAX_TIMEOUT);
-		if (composite_stack_ready == 0U) {
+		/* Switched off again before this session started */
+		if ((composite_stack_ready == 0U) || (composite_record_on == 0U)) {
 			rtos_mutex_give(composite_record_lock);
 			continue;
 		}
@@ -999,6 +1071,7 @@ static void example_usbd_composite_acm_uac_record_thread(void *param)
 		/* Fails before the host has configured the device: the record ring would stay unsized */
 		if (usbd_uac_start_record() != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "UAC start record fail\n");
+			composite_record_on = 0U;
 			rtos_mutex_give(composite_record_lock);
 			continue;
 		}
@@ -1006,7 +1079,7 @@ static void example_usbd_composite_acm_uac_record_thread(void *param)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "UAC record start\n");
 		offset = 0U;
 		tx_fail_cnt = 0U;
-		while ((composite_app.quit == 0U) && (composite_detaching == 0U)) {
+		while ((composite_record_on != 0U) && (composite_app.quit == 0U) && (composite_detaching == 0U)) {
 			/* One ms of audio per call, the class cuts it into per-(micro)frame packets. A live
 			   stream tolerates a lost chunk, so keep the 1 ms pace and only report the first
 			   failure of a run, to stay off the console at 1 kHz. */
@@ -1025,6 +1098,13 @@ static void example_usbd_composite_acm_uac_record_thread(void *param)
 			rtos_time_delay_ms(COMP_UAC_RECORD_CHUNK_DELAY_MS);
 		}
 		usbd_uac_stop_record();
+		/* A detach or a stop ends the session for good: the switch reads off until the next record,1 */
+		rtos_critical_enter(RTOS_CRITICAL_USB);
+		if ((composite_app.quit != 0U) || (composite_detaching != 0U)) {
+			composite_record_on = 0U;
+		}
+		rtos_critical_exit(RTOS_CRITICAL_USB);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "UAC record stop\n");
 		rtos_mutex_give(composite_record_lock);
 	}
 
@@ -1032,15 +1112,125 @@ static void example_usbd_composite_acm_uac_record_thread(void *param)
 	rtos_task_delete(NULL);
 }
 
+#endif /* COMP_UAC_ENABLE_RECORD */
+
+/**
+  * @brief  Parse a switch parameter
+  * @param  arg: Parameter, 0|1|on|off, case-insensitive
+  * @param  val: Result, 0 or 1
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG for anything else
+  */
+static int composite_parse_bool(const char *arg, u8 *val)
+{
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
+	}
+	if ((_stricmp(arg, "1") == 0) || (_stricmp(arg, "on") == 0)) {
+		*val = 1U;
+	} else if ((_stricmp(arg, "0") == 0) || (_stricmp(arg, "off") == 0)) {
+		*val = 0U;
+	} else {
+		return -RTK_ERR_BADARG;
+	}
+
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Print the AT+USBDACMUAC usage
+  * @retval None
+  */
+static void composite_cmd_usage(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDACMUAC=<cmd>[,<args>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  record[,<0|1|on|off>]  Loop the built-in clip on the mic (USB IN) stream, or stop it; default 1\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status                 Print the host, mute, volume and record state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help                   Print this help\n");
+}
+
+/**
+  * @brief  Print the AT+USBDACMUAC=status lines
+  * @retval None
+  */
+static void composite_cmd_status(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "host: %s\n", (composite_host_configured != 0U) ? "configured" : "not configured");
+	if (composite_host_mute == COMP_UAC_STATE_UNSET) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "mute: -\n");
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "mute: %s\n", (composite_host_mute != 0U) ? "on" : "off");
+	}
+	if (composite_host_volume == COMP_UAC_STATE_UNSET) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "vol: -\n");
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "vol: %d\n", composite_host_volume);
+	}
+#if COMP_UAC_ENABLE_RECORD
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record: %s\n", (composite_record_on != 0U) ? "on" : "off");
+#else
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record: not support\n");
+#endif
+}
+
+/**
+  * @brief  AT+USBDACMUAC=record[,<0|1|on|off>]
+  * @note   Shell thread. Switching on wakes the record thread, which streams until record,0, a detach or a
+  *         stop; switching it on again while on, or off while off, changes nothing.
+  * @param  argc: Parameter count, the subcommand included
+  * @param  argv: Parameters
+  * @retval Status
+  */
+static int composite_cmd_record(u16 argc, char *argv[])
+{
+#if COMP_UAC_ENABLE_RECORD
+	u8 on = 1U;
+	u8 was;
+
+	if (composite_host_configured == 0U) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Host not connected\n");
+		return -RTK_ERR_IO;
+	}
+	if ((argc > 2U) || ((argc == 2U) && (composite_parse_bool(argv[1], &on) != RTK_SUCCESS))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDACMUAC=record[,<0|1|on|off>]\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	rtos_critical_enter(RTOS_CRITICAL_USB);
+	was = composite_record_on;
+	composite_record_on = on;
+	rtos_critical_exit(RTOS_CRITICAL_USB);
+	/* NULL only if the example never created it; once created it is never deleted, so the handle
+	   cannot be freed under this shell thread */
+	if ((on != 0U) && (was == 0U)) {
+		if ((uac_record_start_sema == NULL) || (rtos_sema_give(uac_record_start_sema) != RTK_SUCCESS)) {
+			composite_record_on = 0U;
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Record fail %d\n", -RTK_ERR_IO);
+			return -RTK_ERR_IO;
+		}
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Record %s\n", (on != 0U) ? "on" : "off");
+
+	return RTK_SUCCESS;
+#else
+	UNUSED(argc);
+	UNUSED(argv);
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+	return -RTK_ERR_BADARG;
+#endif
+}
+
+/**
+  * @brief  AT+USBDACMUAC dispatcher
+  * @param  argc: Parameter count, the subcommand included
+  * @param  argv: Parameters, argv[0] the subcommand
+  * @retval Status
+  */
 static int composite_cmd(u16 argc, char *argv[])
 {
 	const char *cmd = (argc != 0U) ? argv[0] : NULL;
 
 	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDACMUAC=<cmd>\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  record   Loop the built-in \"Realtek\" clip on the mic (USB IN) stream once the host\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "           configured it; each call queues one more session\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  help     Print this help\n");
+		composite_cmd_usage();
 		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 
@@ -1050,17 +1240,17 @@ static int composite_cmd(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
-	if (_stricmp(cmd, "record") == 0) {
+	if (_stricmp(cmd, "status") == 0) {
 		if (argc != 1U) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDACMUAC=record\n");
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDACMUAC=status\n");
 			return -RTK_ERR_BADARG;
 		}
-		/* NULL only if the example never created it; once created it is never deleted, so the
-		   handle cannot be freed under this shell thread */
-		if ((uac_record_start_sema == NULL) || (rtos_sema_give(uac_record_start_sema) != RTK_SUCCESS)) {
-			return -RTK_ERR_IO;
-		}
+		composite_cmd_status();
 		return RTK_SUCCESS;
+	}
+
+	if (_stricmp(cmd, "record") == 0) {
+		return composite_cmd_record(argc, argv);
 	}
 
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDACMUAC=help\n", cmd);
@@ -1068,7 +1258,7 @@ static int composite_cmd(u16 argc, char *argv[])
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void composite_cmd_at(u16 argc, char **argv)
+static void composite_atcmd(u16 argc, char **argv)
 {
 	int ret = composite_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
@@ -1078,7 +1268,6 @@ static void composite_cmd_at(u16 argc, char **argv)
 		at_printf(ATCMD_ERROR_END_STR, (int)ret);
 	}
 }
-#endif /* COMP_UAC_ENABLE_RECORD */
 
 /**
   * @brief  Release the stack if still up and the objects of one run
@@ -1155,6 +1344,12 @@ static int composite_start(void)
 	/* Raised by the hotplug thread or the format_changed callback of a previous run */
 	audio_task_stop = 0;
 	composite_detaching = 0U;
+	composite_host_configured = 0U;
+	composite_host_mute = COMP_UAC_STATE_UNSET;
+	composite_host_volume = COMP_UAC_STATE_UNSET;
+#if COMP_UAC_ENABLE_RECORD
+	composite_record_on = 0U;
+#endif
 
 #if COMP_HOTPLUG
 	ret = rtos_sema_create(&composite_attach_status_changed_sema, 0U, 1U);
