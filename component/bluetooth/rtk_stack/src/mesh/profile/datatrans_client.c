@@ -122,7 +122,7 @@ static void datatrans_disc_state_cb(uint8_t conn_id, T_DISCOVERY_STATE disc_stat
     bool descriptor_disc_flag = FALSE;
     uint16_t start_handle;
     uint16_t end_handle;
-    datatrans_client_cb_data_t cb_data;
+    datatrans_client_cb_data_t cb_data = {};
     cb_data.cb_type = DATATRANS_CLIENT_CB_TYPE_DISC_STATE;
     printi("datatrans_discover_state_cb: disc_state = %d", disc_state);
     switch (disc_state)
@@ -277,7 +277,7 @@ static void datatrans_disc_result_cb(uint8_t conn_id, T_DISCOVERY_RESULT_TYPE re
 static void datatrans_read_result_cb(uint8_t conn_id,  uint16_t cause, uint16_t handle,
                                      uint16_t value_size, uint8_t *p_value)
 {
-    datatrans_client_cb_data_t cb_data;
+    datatrans_client_cb_data_t cb_data = {};
     cb_data.cb_type = DATATRANS_CLIENT_CB_TYPE_READ_RESULT;
     cb_data.cb_content.read_result.cause = cause;
     printi("datatrans_client_read_result_cb: cause = %d, handle = 0x%x, size = %d", cause, handle,
@@ -335,7 +335,7 @@ static void datatrans_write_result_cb(uint8_t conn_id, T_GATT_WRITE_TYPE type, u
     /** if write req success, branch to fetch value and send to application */
     if (handle == datatrans_hdl_cache[HDL_DATATRANS_DATA_IN])
     {
-        datatrans_client_cb_data_t cb_data;
+        datatrans_client_cb_data_t cb_data = {};
         cb_data.cb_type = DATATRANS_CLIENT_CB_TYPE_WRITE_RESULT;
         cb_data.cb_content.write_result.cause = cause;
         cb_data.cb_content.write_result.type = DATATRANS_WRITE_DATA_IN;
@@ -366,7 +366,7 @@ static T_APP_RESULT datatrans_notify_indicate_result_cb(uint8_t conn_id, bool no
 
     if (notify && (handle == datatrans_hdl_cache[HDL_DATATRANS_DATA_OUT]))
     {
-        datatrans_client_cb_data_t cb_data;
+        datatrans_client_cb_data_t cb_data = {};
         cb_data.cb_type = DATATRANS_CLIENT_CB_TYPE_NOTIF_IND_RESULT;
         cb_data.cb_content.notify_indicate_data.type = DATATRANS_DATA_OUT_NOTIFY;
         if (value_size > DATATRANS_CLIENT_MAX_DATA_OUT_LEN)

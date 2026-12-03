@@ -36,7 +36,7 @@ static mesh_msg_send_cause_t generic_battery_stat(const mesh_model_info_p pmodel
                                                   uint32_t time_to_discharge, uint32_t time_to_charge,
                                                   generic_battery_flags_t flags, uint32_t delay_time)
 {
-    generic_battery_stat_t msg;
+    generic_battery_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_BATTERY_STAT);
     uint16_t msg_len = sizeof(generic_battery_stat_t);
     uint8_t discharge[4], charge[4];

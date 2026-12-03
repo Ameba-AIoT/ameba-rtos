@@ -10,77 +10,76 @@
 * @version  v1.0
 * *************************************************************************************
 */
-#include <math.h>
 #include "generic_location.h"
 #if MODEL_ENABLE_DELAY_MSG_RSP
 #include "delay_msg_rsp.h"
 #endif
 
-#define CONVERT_FACTOR (2147483647.0)
+#define CONVERT_FACTOR  (2147483647)
+#define CONVERT_LAT_MAX (90 * GENERIC_LOCATION_DEGREE_UNIT)
+#define CONVERT_LON_MAX (180 * GENERIC_LOCATION_DEGREE_UNIT)
 
 static bool location_global_period_pub_enabled = TRUE;
 static bool location_local_period_pub_enabled = TRUE;
 
-double generic_location_latitude_global_to_x(int32_t latitude_g)
+int32_t generic_location_latitude_global_to_x(int32_t latitude_g)
 {
-    return latitude_g / CONVERT_FACTOR * 90;
+    return (int32_t)((int64_t)latitude_g * CONVERT_LAT_MAX / CONVERT_FACTOR);
 }
 
-int32_t generic_location_latitude_x_to_global(double latitude_x)
+int32_t generic_location_latitude_x_to_global(int32_t latitude_x)
 {
-    return latitude_x / 90 * CONVERT_FACTOR;
+    latitude_x = CLAMP(latitude_x, -CONVERT_LAT_MAX, CONVERT_LAT_MAX);
+    return (int32_t)((int64_t)latitude_x * CONVERT_FACTOR / CONVERT_LAT_MAX);
 }
 
-double generic_location_longitude_global_to_x(int32_t longitude_g)
+int32_t generic_location_longitude_global_to_x(int32_t longitude_g)
 {
-    return longitude_g / CONVERT_FACTOR * 180;
+    return (int32_t)((int64_t)longitude_g * CONVERT_LON_MAX / CONVERT_FACTOR);
 }
 
-int32_t generic_location_longitude_x_to_global(double longitude_x)
+int32_t generic_location_longitude_x_to_global(int32_t longitude_x)
 {
-    return longitude_x / 180 * CONVERT_FACTOR;
+    longitude_x = CLAMP(longitude_x, -CONVERT_LON_MAX, CONVERT_LON_MAX);
+    return (int32_t)((int64_t)longitude_x * CONVERT_FACTOR / CONVERT_LON_MAX);
 }
 
-double generic_location_update_time_to_seconds(uint8_t update_time)
+float generic_location_update_time_to_seconds(uint8_t update_time)
 {
     update_time &= 0x0f;
-    return pow(2, update_time - 3);
+    return (float)(1u << update_time) / 8.0f;
 }
 
-uint8_t generic_location_seconds_to_update_time(double seconds)
+uint8_t generic_location_seconds_to_update_time(float seconds)
 {
     int8_t update_time = 0;
-    update_time = log(seconds) / log(2);
-    update_time += 3;
-    if (update_time < 0)
+
+    /* the largest update time whose value is not larger than seconds */
+    while (update_time < 15 && generic_location_update_time_to_seconds(update_time + 1) <= seconds)
     {
-        update_time = 0;
+        update_time++;
     }
 
-    update_time &= 0x0f;
-
-    return update_time;
+    return (uint8_t)update_time;
 }
 
-double generic_location_precision_to_meters(uint8_t precision)
+float generic_location_precision_to_meters(uint8_t precision)
 {
     precision &= 0x0f;
-    return pow(2, precision - 3);
+    return (float)(1u << precision) / 8.0f;
 }
 
-uint8_t generic_location_meters_to_precision(double meters)
+uint8_t generic_location_meters_to_precision(float meters)
 {
     int8_t precision = 0;
-    precision = log(meters) / log(2);
-    precision += 3;
-    if (precision < 0)
+
+    /* the largest precision whose value is not larger than meters */
+    while (precision < 15 && generic_location_precision_to_meters(precision + 1) <= meters)
     {
-        precision = 0;
+        precision++;
     }
 
-    precision &= 0x0f;
-
-    return precision;
+    return (uint8_t)precision;
 }
 
 void generic_location_period_pub_enable(bool global, bool local)
@@ -112,7 +111,7 @@ mesh_msg_send_cause_t generic_location_global_status(mesh_model_info_p pmodel_in
                                                      generic_location_global_t global,
                                                      uint16_t delay_time)
 {
-    generic_location_global_status_t msg;
+    generic_location_global_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_GLOBAL_STATUS);
     msg.global = global;
     return generic_location_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
@@ -124,7 +123,7 @@ mesh_msg_send_cause_t generic_location_local_status(mesh_model_info_p pmodel_inf
                                                     generic_location_local_t local,
                                                     uint16_t delay_time)
 {
-    generic_location_local_status_t msg;
+    generic_location_local_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_LOCAL_STATUS);
     msg.local = local;
     return generic_location_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
