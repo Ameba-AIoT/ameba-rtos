@@ -105,10 +105,17 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg)
 	}
 
 	usb_os_memset((void *)uvc, 0x00, sizeof(usbh_uvc_host_t));
-	/* A GET request data stage reserves whole EP0 packets, refer to usbh_ctrl_request() */
+	/* A GET request data stage reserves whole EP0 packets, refer to usbh_ctrl_xfer_t::buf */
 	uvc->request_buf = (u8 *)usb_os_malloc(usb_get_dma_len(USBH_UVC_REQUEST_BUF_LEN, USB_MAX_EP0_SIZE));
 	if (uvc->request_buf == NULL) {
 		return -RTK_ERR_NOMEM;
+	}
+
+	ret = usb_os_lock_create(&uvc->ctrl_lock);
+	if (ret != RTK_SUCCESS) {
+		usb_os_mfree((void *)uvc->request_buf);
+		uvc->request_buf = NULL;
+		return ret;
 	}
 
 	for (i = 0; i < USBH_UVC_VS_DESC_MAX_NUM; i++) {
@@ -128,6 +135,8 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg)
 	ret = usbh_uvc_class_init();
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Reg class fail %d\n", ret);
+		usb_os_lock_delete(uvc->ctrl_lock);
+		uvc->ctrl_lock = NULL;
 		usb_os_mfree((void *)uvc->request_buf);
 		uvc->request_buf = NULL;
 		return ret;
@@ -142,6 +151,8 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg)
 			 * does not leak request_buf or leave the class registered.
 			 * (Any DEBUG dump task is torn down by usbh_uvc_deinit if needed.) */
 			usbh_uvc_class_deinit();
+			usb_os_lock_delete(uvc->ctrl_lock);
+			uvc->ctrl_lock = NULL;
 			usb_os_mfree((void *)uvc->request_buf);
 			uvc->request_buf = NULL;
 			return ret;
@@ -149,9 +160,8 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg)
 	}
 
 	/* Allocate per-stream runtime resources for every stream (frame buffers,
-	 * worker threads, HW channels) and bring them to READY here. This absorbs the
-	 * former usbh_uvc_open(): the per-stream frame buffer size comes from
-	 * cfg->frame_buf_size. Device transfer still begins later in usbh_uvc_start(). */
+	 * worker threads, HW channels) and bring them to READY here. The per-stream frame
+	 * buffer size comes from cfg->frame_buf_size. Device transfer begins later in usbh_uvc_start(). */
 	for (i = 0; i < USBH_UVC_VS_DESC_MAX_NUM; i++) {
 		stream = &uvc->stream[i];
 		stream->frame_buffer_size = CACHE_LINE_ALIGNMENT(cfg->frame_buf_size);
@@ -169,6 +179,8 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg)
 				uvc->cb->deinit();
 			}
 			usbh_uvc_class_deinit();
+			usb_os_lock_delete(uvc->ctrl_lock);
+			uvc->ctrl_lock = NULL;
 			usb_os_mfree((void *)uvc->request_buf);
 			uvc->request_buf = NULL;
 			return ret;
@@ -227,8 +239,8 @@ void usbh_uvc_deinit(void)
 	u8 wait_cnt = 0U;
 #endif
 
-	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/process/detach of this
-	 * class runs any more, an EP0 request it left in flight is halted and a sof() still
+	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/detach of this
+	 * class runs any more, an EP0 request it left in flight is halted and an ISOC completion still
 	 * running on another core is waited out. Anything else means nothing was released. */
 	if (usbh_uvc_class_deinit() != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Deinit refused\n");
@@ -239,7 +251,6 @@ void usbh_uvc_deinit(void)
 	 * detach(), so its streaming channels are still enabled and its descriptor tree still
 	 * allocated. Halt the channels before stream_close() frees the buffers they DMA into. */
 	if (uvc->host != NULL) {
-		uvc->state = UVC_STATE_IDLE;
 		usbh_uvc_class_release_dev(uvc);
 	}
 
@@ -254,6 +265,8 @@ void usbh_uvc_deinit(void)
 
 	usb_os_mfree((void *)uvc->request_buf);
 	uvc->request_buf = NULL;
+	usb_os_lock_delete(uvc->ctrl_lock);
+	uvc->ctrl_lock = NULL;
 
 #if USBH_UVC_USE_HW && USBH_UVC_DEBUG
 	if (uvc->hw_dump_task_alive != 0U) {
@@ -300,7 +313,30 @@ void usbh_uvc_deinit(void)
 }
 
 /**
+  * @brief	Take ctrl_lock for a control sequence on an attached device
+  * @param	uvc: UVC host handle
+  * @retval RTK_SUCCESS with ctrl_lock held, -RTK_ERR_BADARG from an ISR or before init, -RTK_ERR_IO with no device set up
+  */
+static int usbh_uvc_ctrl_lock(usbh_uvc_host_t *uvc)
+{
+	if (usb_os_is_in_interrupt() || (uvc->ctrl_lock == NULL) || (usb_os_lock(uvc->ctrl_lock) != RTK_SUCCESS)) {
+		return -RTK_ERR_BADARG;
+	}
+
+	/* Under the lock: detach() takes it before it drops the host and frees the descriptors */
+	if (!usbh_dev_is_ready(uvc->host)) {
+		usb_os_unlock(uvc->ctrl_lock);
+		return -RTK_ERR_IO;
+	}
+
+	return RTK_SUCCESS;
+}
+
+/**
   * @brief	Set video parameter
+  * @note	Task context. The negotiation runs in the caller, which waits for it: STREAMOFF, SET_INTERFACE(0),
+  *			Probe/Commit and SET_INTERFACE(alt), refer to usbh_uvc_class_set_param(). Its result is also
+  *			reported through usbh_uvc_cb_t::set_param, from the caller thread before this returns.
   * @param	para: user parameter, such as FPS, resolution
   * @retval Status
   * The CFG may have been rewritten to the closest configuration supported by the device.
@@ -331,11 +367,16 @@ int usbh_uvc_set_param(usbh_uvc_s_ctx_t *para, u8 stream_index)
 		return -RTK_ERR_BADARG;
 	}
 
+	ret = usbh_uvc_ctrl_lock(uvc);
+	if (ret != RTK_SUCCESS) {
+		return ret;
+	}
+
 	stream = &uvc->stream[stream_index];
-	uvc->stream_ctrl_idx = stream->stream_idx;
 	/*Find format and closest resolution*/
 	ret = usbh_uvc_desc_find_format_frame(stream, para, &format_idx, &frame_idx);
 	if (ret != RTK_SUCCESS) {
+		usb_os_unlock(uvc->ctrl_lock);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Find fmt frm fail\n");
 		return -RTK_ERR_BADARG;
 	}
@@ -343,6 +384,7 @@ int usbh_uvc_set_param(usbh_uvc_s_ctx_t *para, u8 stream_index)
 	/*Find closest frame rate*/
 	ret = usbh_uvc_desc_find_frame_rate(stream, para, &frame_interval, &format_idx, &frame_idx);
 	if (ret != RTK_SUCCESS) {
+		usb_os_unlock(uvc->ctrl_lock);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Find fmt rate fail\n");
 		return -RTK_ERR_BADARG;
 	}
@@ -359,13 +401,14 @@ int usbh_uvc_set_param(usbh_uvc_s_ctx_t *para, u8 stream_index)
 	ctrl->dwMaxVideoFrameSize = max_frame_size;
 	ctrl->dwMaxPayloadTransferSize = max_xfer_size;
 
-	uvc->state = UVC_STATE_CTRL;
-	stream->state = STREAM_STATE_SET_PARA;
-	if (uvc->host != NULL) {
-		usbh_notify(uvc->host, 0U, &usbh_uvc_driver);
+	ret = usbh_uvc_class_set_param(stream);
+	usb_os_unlock(uvc->ctrl_lock);
+
+	if ((uvc->cb != NULL) && (uvc->cb->set_param != NULL)) {
+		uvc->cb->set_param(ret);
 	}
 
-	return RTK_SUCCESS;
+	return ret;
 }
 
 /**
@@ -474,9 +517,8 @@ usbh_uvc_frame_t *usbh_uvc_get_frame(u8 stream_index)
 		}
 
 		frame_done_size = uvc_dec->frame_done_size;
-		/* dec_sema take (xQueueSemaphoreTake) + give (xQueueGiveFromISR) share the
-		 * same task_lock spinlock internally, providing a happens-before barrier
-		 * that makes the ISR writes of frame_done_idx/size visible here. */
+		/* The ISR writes frame_done_idx/size before it gives dec_sema, and a semaphore
+		 * give/take pair orders memory, so the writes are visible here once the take returns. */
 
 		frame = &stream->frame_buffer[frame_done_idx];
 		frame->byteused = frame_done_size;
@@ -652,26 +694,12 @@ int usbh_uvc_stop(u8 stream_index)
 	ret = usbh_uvc_stream_stop(stream);
 
 	/* Send SET_INTERFACE(bInterfaceNumber, 0) to the camera so it stops transmitting
-	 * ISOC data. Guard: only when device is still connected and an alt was selected.
-	 * Fire-and-forget via ctrl state machine (set_alt=0 → no probe after reset). */
-	if ((uvc->host != NULL) &&
-		(usbh_dev_is_ready(uvc->host)) &&
-		(stream->cur_setting.valid != 0U)) {
-		/* Alt 0 of a VS interface carries no isochronous endpoint (USB 2.0 §9.6.5) and the
-		 * isochronous bandwidth is released with it (§5.6.4), so the streaming pipe must be
-		 * closed here and re-established by a fresh SET_INTERFACE in usbh_uvc_start().
-		 * pipe_num 0 is the core's control channel - never close that one. */
-		if (stream->cur_setting.pipe.pipe_num != 0U) {
-			usbh_pipe_close(uvc->host, &stream->cur_setting.pipe);
+	 * ISOC data, waited for. Only when device is still connected and an alt was selected. */
+	if (usbh_uvc_ctrl_lock(uvc) == RTK_SUCCESS) {
+		if (stream->cur_setting.valid != 0U) {
+			usbh_uvc_class_reset_alt(stream);
 		}
-		stream->alt_active = 0U;
-		stream->start_pending = 0U;
-		stream->set_alt = 0U;
-		stream->set_alt_retry = 0U;
-		stream->state = STREAM_STATE_RESET_ALT;
-		uvc->state = UVC_STATE_CTRL;
-		uvc->stream_ctrl_idx = stream->stream_idx;
-		usbh_notify(uvc->host, 0U, &usbh_uvc_driver);
+		usb_os_unlock(uvc->ctrl_lock);
 	}
 
 	return ret;
@@ -687,14 +715,15 @@ int usbh_uvc_stop(u8 stream_index)
  * @note     Data-flow-axis entry of the public lifecycle; pair with usbh_uvc_stop().
  *           Delegates to the stream mechanic usbh_uvc_stream_start().
  *           After usbh_uvc_stop() the camera sits on alt 0, so this call first re-issues
- *           SET_INTERFACE(itf, alt) through the ctrl state machine and returns RTK_SUCCESS
- *           immediately; the pipe is re-opened and the data path kicked off from
- *           usbh_uvc_ctrl_set_alt_done(), the same single point used by set_param().
+ *           SET_INTERFACE(itf, alt) and waits for it; the pipe is re-opened and the data path
+ *           kicked off from usbh_uvc_set_alt_done(), the same single point used by set_param().
+ *           Task context.
  */
 int usbh_uvc_start(u8 stream_index)
 {
 	usbh_uvc_host_t *uvc = &uvc_host;
 	usbh_uvc_stream_t *stream = NULL;
+	int ret;
 #if USBH_UVC_USE_HW
 	u32 i;
 #endif
@@ -724,19 +753,14 @@ int usbh_uvc_start(u8 stream_index)
 	 * still valid, so only the isochronous interface has to be re-selected. Probe/Commit
 	 * is deliberately not re-run - SET_INTERFACE alone re-arms the endpoint and re-reserves
 	 * the bandwidth (USB 2.0 §5.6.4, §9.4.10). */
-	if ((stream->stream_state == UVC_STREAM_READY) &&
-		(stream->alt_active == 0U) &&
-		(stream->cur_setting.valid != 0U) &&
-		(uvc->host != NULL) &&
-		(usbh_dev_is_ready(uvc->host))) {
-		stream->start_pending = 1U;
-		stream->set_alt = 1U;
-		stream->set_alt_retry = 0U;
-		stream->state = STREAM_STATE_SET_ALT;
-		uvc->state = UVC_STATE_CTRL;
-		uvc->stream_ctrl_idx = stream->stream_idx;
-		usbh_notify(uvc->host, 0U, &usbh_uvc_driver);
-		return RTK_SUCCESS;
+	if ((stream->stream_state == UVC_STREAM_READY) && (stream->alt_active == 0U) && (stream->cur_setting.valid != 0U) &&
+		(usbh_uvc_ctrl_lock(uvc) == RTK_SUCCESS)) {
+		ret = usbh_uvc_class_restart(stream);
+		usb_os_unlock(uvc->ctrl_lock);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "S%d restart fail %d\n", stream_index, ret);
+		}
+		return ret;
 	}
 
 	return usbh_uvc_stream_start(stream);

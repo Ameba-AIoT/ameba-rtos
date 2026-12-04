@@ -103,34 +103,48 @@ None
 	```
 	The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. The DHCP server lines come from a separate thread polling every second, so they may interleave with the lines above.
 
-# Shell commands
+# AT commands
 
-| Command | Description |
-| --- | --- |
-| `AT+USBDECM=help` | Print the usage, also when the example is not running. |
-| `AT+USBDECM=link,<0\|1>` | Report the upper-layer network link state to the host. `1` means link up, `0` means link down; any other value is rejected. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports `1` after every class init; the host only sees the link up while its data interface is active. |
+The command name is case-sensitive, the sub commands and values are not.
+
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBDECM=link,<0\|1\|on\|off>` | `1`/`on`: up, `0`/`off`: down | Report the upper-layer network link state to the host. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports up after every class init; the host only sees the link up while its data interface is active. |
+| `AT+USBDECM=status` | - | Print `host: attached\|detached`, `link: up\|down` and `dhcp: on\|off`, one item per line. |
+| `AT+USBDECM=help` | - | Print the usage, also when the example is not running. `?` is the same. |
 
 Example:
 ```
 AT+USBDECM=link,0
-[ECM-I] Set ECM link status -> DOWN
+[ECM-I] Link down
 OK
 [ECM-I] Stopping USB ECM DHCP Server...
 [ECM-I] DHCP Server stopped
 
-AT+USBDECM=link,1
-[ECM-I] Set ECM link status -> UP
+AT+USBDECM=link,on
+[ECM-I] Link up
 OK
 [ECM-I] DHCP Server MAC: 02:11:22:33:44:56
 [ECM-I] Device IP: 192.168.45.1
 [ECM-I] DHCP Server started
+
+AT+USBDECM=status
+[ECM-I] host: attached
+[ECM-I] link: up
+[ECM-I] dhcp: on
+OK
 ```
 The link thread of the example follows the link state seen by the host, so it stops the DHCP server within a second after `link,0` and starts it again after `link,1`. On a Linux host `ip link show enx021122334455` shows `NO-CARRIER` after `link,0` and the carrier back after `link,1`.
 
-Errors:
-* `AT+USBDECM` without a parameter prints the help and ends with `ERROR: -2`.
-* A bad sub command or value prints `[ECM-E] Usage: AT+USBDECM=link,<0|1>` and ends with `ERROR: -2`.
-* `link` while the example is not running prints `[ECM-E] Not running` and ends with `ERROR: -7`.
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running | `[ECM-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[ECM-E] Invalid cmd: <cmd>, try AT+USBDECM=help` | `ERROR: -2` |
+| Bad value | `[ECM-E] Usage: AT+USBDECM=link,<0\|1\|on\|off>` | `ERROR: -2` |
+| The class refused the change | `[ECM-E] Link fail <err>` | `ERROR: -7` |
 
 # Linux host
 

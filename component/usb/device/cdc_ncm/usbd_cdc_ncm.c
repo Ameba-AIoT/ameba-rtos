@@ -145,8 +145,6 @@ static void usbd_cdc_ncm_set_itf_base(u8 base);
 #endif
 static int usbd_cdc_ncm_intr_in_send(void *data, u16 len);
 static int usbd_cdc_ncm_send_notification(void);
-static inline char usbd_cdc_ncm_char_to_hex(u8 value);
-static void usbd_cdc_ncm_mac_to_str(const u8 *mac, char *mac_str);
 static void usbd_cdc_ncm_set_mac(const u8 *mac);
 static int usbd_cdc_ncm_bulk_send(u8 *buf, u32 len);
 
@@ -173,7 +171,8 @@ static void usbd_cdc_ncm_trace_task_deinit(void);
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "NCM";
-static const u8 usbd_cdc_ncm_default_mac[6] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};  /**< Default MAC address */
+/* Locally administered unicast (Ref IEEE 802 9.2): I/G bit 0, U/L bit 1 */
+static const u8 usbd_cdc_ncm_default_mac[USB_CDC_MAC_LEN] = {0x8A, 0x88, 0x88, 0x88, 0x88, 0x88};
 
 /* USB Standard Device Descriptor */
 static const u8 usbd_cdc_ncm_dev_desc[USB_LEN_DEV_DESC] = {
@@ -753,7 +752,7 @@ static void usbd_cdc_ncm_tx_task(void *param)
 		/* The data interface is down: drop what was queued for it.  This task is the only
 		 * consumer of tx_raw_rb, so it does it rather than the ISR that saw alt 0. */
 		if (ncm->data_alt_setting == 0U) {
-			usb_ringbuf_drop_all(&ncm->tx_raw_rb);
+			usb_ring_buf_drop_all(&ncm->tx_raw_rb);
 			usb_os_sema_give(ncm->tx_raw_free_sema);
 			continue;
 		}
@@ -763,7 +762,7 @@ static void usbd_cdc_ncm_tx_task(void *param)
 		 * (the link state reported to the host, which also depends on the
 		 * uplink), so this task never publishes an NTB for a de-initialised
 		 * endpoint. */
-		while ((ncm->data_alt_setting != 0U) && !usb_ringbuf_is_empty(&ncm->tx_raw_rb)) {
+		while ((ncm->data_alt_setting != 0U) && !usb_ring_buf_is_empty(&ncm->tx_raw_rb)) {
 
 			/* Wait for NTB ring to have room for a new slot.  Only a teardown ends the
 			 * task: an alt 0 just stops this drain, the outer loop then drops the queued
@@ -789,7 +788,7 @@ static void usbd_cdc_ncm_tx_task(void *param)
 			 * copied straight from its ring node, which stays owned by this task until
 			 * popped: a frame the current NTB cannot hold is left queued for the next one. */
 			while (slot->frame_count < ncm->ntb_in_max_datagrams) {
-				frame = usb_ringbuf_peek_head(&ncm->tx_raw_rb, &frame_len);
+				frame = usb_ring_buf_peek_head(&ncm->tx_raw_rb, &frame_len);
 				if (frame == NULL) {
 					break;
 				}
@@ -799,7 +798,7 @@ static void usbd_cdc_ncm_tx_task(void *param)
 					break;
 				}
 
-				usb_ringbuf_pop_head(&ncm->tx_raw_rb);
+				usb_ring_buf_pop_head(&ncm->tx_raw_rb);
 				usb_os_sema_give(ncm->tx_raw_free_sema);
 			}
 
@@ -811,7 +810,7 @@ static void usbd_cdc_ncm_tx_task(void *param)
 				if (frame != NULL) {
 					RTK_LOGS(TAG, RTK_LOG_ERROR, "TX drop(%u): exceeds NTB limit %u\n",
 							 frame_len, usbd_cdc_ncm_tx_ntb_limit());
-					usb_ringbuf_pop_head(&ncm->tx_raw_rb);
+					usb_ring_buf_pop_head(&ncm->tx_raw_rb);
 					usb_os_sema_give(ncm->tx_raw_free_sema);
 				}
 				continue;
@@ -874,43 +873,6 @@ static void usbd_cdc_ncm_tx_task_deinit(void)
 #endif /* CONFIG_USBD_CDC_NCM_TX_AGGREGATION */
 
 /**
- * @brief Convert a nibble (0-15) to its ASCII hex character.
- * @param value: Nibble value (0x0-0xF).
- * @retval ASCII character '0'-'9' or 'A'-'F'. Returns '0' for out-of-range input.
- */
-static inline char usbd_cdc_ncm_char_to_hex(u8 value)
-{
-	if (value <= 0x9U) {
-		return (char)('0' + value);
-	} else if (value <= 0xFU) {
-		return (char)('A' + (value - 0xAU));
-	} else {
-		return '0';
-	}
-}
-
-/**
- * @brief Convert a 6-byte MAC address to a 12-character uppercase hex string.
- * @param mac:     Input MAC address buffer (6 bytes).
- * @param mac_str: Output null-terminated string (must be at least 13 bytes).
- */
-static void usbd_cdc_ncm_mac_to_str(const u8 *mac, char *mac_str)
-{
-	u8 str_index = 0;
-	u8 i;
-
-	for (i = 0; i < 6; i++) {
-		/* high 4 bits */
-		mac_str[str_index++] = usbd_cdc_ncm_char_to_hex((u8)((mac[i] >> 4) & 0x0FU));
-
-		/* low 4 bits */
-		mac_str[str_index++] = usbd_cdc_ncm_char_to_hex((u8)(mac[i] & 0x0FU));
-	}
-
-	mac_str[str_index] = '\0';
-}
-
-/**
  * @brief Set the device MAC address from an external source.
  * @param mac: Pointer to a 6-byte MAC address buffer, never NULL: the only caller falls back
  *             to the default MAC.
@@ -919,11 +881,11 @@ static void usbd_cdc_ncm_set_mac(const u8 *mac)
 {
 	usbd_cdc_ncm_dev_t *ncm = &usbd_cdc_ncm_dev;
 
-	usb_os_memcpy((void *) & (ncm->mac[0]), (const void *)mac, USBD_CDC_NCM_MAC_STR_LEN);
+	usb_os_memcpy((void *) & (ncm->mac[0]), (const void *)mac, USB_CDC_MAC_LEN);
 
 	/* Keep the string form in step: the core holds it by pointer for the iMACAddress
 	   string descriptor, so it is formatted here rather than on each request */
-	usbd_cdc_ncm_mac_to_str(ncm->mac, ncm->mac_str);
+	usbd_cdc_mac_to_str(ncm->mac, ncm->mac_str);
 }
 
 /**
@@ -1297,7 +1259,7 @@ static int usbd_cdc_ncm_tx_enqueue(const u8 *buf, u32 len, u8 block)
 	 * and advances tx_wd.  No NTB construction or critical sections here. */
 	if (block != 0U) {
 		do {
-			ret = usb_ringbuf_add_tail(&ncm->tx_raw_rb, buf, len, 1U);
+			ret = usb_ring_buf_add_tail(&ncm->tx_raw_rb, buf, len, 1U);
 			if (ret == RTK_SUCCESS) {
 				break;
 			}
@@ -1316,7 +1278,7 @@ static int usbd_cdc_ncm_tx_enqueue(const u8 *buf, u32 len, u8 block)
 			}
 		} while (1);
 	} else {
-		ret = usb_ringbuf_add_tail(&ncm->tx_raw_rb, buf, len, 1U);
+		ret = usb_ring_buf_add_tail(&ncm->tx_raw_rb, buf, len, 1U);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "TX drop(%u): raw rb full\n", len);
 			return -RTK_ERR_BUSY;
@@ -2572,7 +2534,7 @@ static int usbd_cdc_ncm_private_init(const usbd_cdc_ncm_cb_t *cb, const usbd_cdc
 	   object, so a re-init after deinit must not inherit a stale pending flag. */
 	ncm->ctrl_req_pending = 0U;
 	/* The core owns the string table, so the same call works in standalone and composite
-	   mode. mac_str is registered by pointer, so it may still be empty here: set_mac()
+	   mode. mac_str is registered by pointer, so it may still be empty here: usbd_cdc_ncm_set_mac()
 	   formats it below, before enumeration can request it. */
 	ncm->mac_str_idx = usbd_add_str(ncm->mac_str);
 	ncm->itf_str_idx = usbd_add_str(cfg->itf_str);
@@ -2662,9 +2624,9 @@ static int usbd_cdc_ncm_private_init(const usbd_cdc_ncm_cb_t *cb, const usbd_cdc
 
 #ifdef CONFIG_USBD_CDC_NCM_TX_AGGREGATION
 	/* Raw frame ring buffer: lwIP -> TX task. */
-	if (usb_ringbuf_manager_init(&ncm->tx_raw_rb,
-								 (cfg->tx_raw_queue_depth != 0U) ? cfg->tx_raw_queue_depth : USBD_CDC_NCM_DEFAULT_TX_RAW_QUEUE_DEPTH,
-								 USB_CDC_NCM_MAX_ETHERNET_FRAME_SIZE, 1) != RTK_SUCCESS) {
+	if (usb_ring_buf_mgr_init(&ncm->tx_raw_rb,
+							  (cfg->tx_raw_queue_depth != 0U) ? cfg->tx_raw_queue_depth : USBD_CDC_NCM_DEFAULT_TX_RAW_QUEUE_DEPTH,
+							  USB_CDC_NCM_MAX_ETHERNET_FRAME_SIZE, 1) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Init TX raw ring buffer fail\n");
 		ret = -RTK_ERR_NOMEM;
 		goto cleanup_bulk_tx_slot_sema;
@@ -2787,7 +2749,7 @@ cleanup_bulk_tx_slot_sema:
 		usb_os_sema_delete(ncm->tx_raw_sema);
 		ncm->tx_raw_sema = NULL;
 	}
-	usb_ringbuf_manager_deinit(&ncm->tx_raw_rb);
+	usb_ring_buf_mgr_deinit(&ncm->tx_raw_rb);
 #endif
 
 cleanup_rx_buf1:
@@ -2954,7 +2916,7 @@ void usbd_cdc_ncm_deinit(void)
 	/* The aggregation task was joined at the top of this function, and every
 	 * transmit() caller waited for above; only the buffers and semaphores are
 	 * left to release here. */
-	usb_ringbuf_manager_deinit(&ncm->tx_raw_rb);
+	usb_ring_buf_mgr_deinit(&ncm->tx_raw_rb);
 	if (ncm->tx_raw_sema != NULL) {
 		usb_os_sema_delete(ncm->tx_raw_sema);
 		ncm->tx_raw_sema = NULL;

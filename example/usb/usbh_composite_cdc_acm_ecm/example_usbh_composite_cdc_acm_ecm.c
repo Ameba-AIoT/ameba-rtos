@@ -20,32 +20,32 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_COMP_HOT_PLUG_TEST                          1     /* Hot plug test */
-#define CONFIG_USBH_COMP_ENABLE_USER_SET_DONGLE_MAC             1
+#define USBH_COMP_HOT_PLUG_TEST                                 1     /* Hot plug test */
+#define USBH_COMP_ENABLE_USER_SET_DONGLE_MAC                    1
 
-#define CONFIG_USBH_COMP_PBUF_MAX_LEN                           (1024)
-#define CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR                   (128)
+#define USBH_COMP_PBUF_MAX_LEN                                  (1024)
+#define USBH_COMP_NETWORK_INFO_MAX_STR                          (128)
 
 /* Thread priorities */
-#define CONFIG_USBH_COMP_INIT_THREAD_PRIORITY                   5U
-#define CONFIG_USBH_COMP_HOTPLUG_THREAD_PRIORITY                6U
-#define CONFIG_USBH_COMP_LINK_THREAD_PRIORITY                   3U
+#define USBH_COMP_INIT_THREAD_PRIORITY                          5U
+#define USBH_COMP_HOTPLUG_THREAD_PRIORITY                       6U
+#define USBH_COMP_LINK_THREAD_PRIORITY                          3U
 
 /* Thread stack sizes */
-#define CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE                 (1536U)
-#define CONFIG_USBH_COMP_START_THREAD_STACK_SIZE                (1536U)
-#define CONFIG_USBH_COMP_HOTPLUG_THREAD_STACK_SIZE              (1536U)
-#define CONFIG_USBH_COMP_LINK_THREAD_STACK_SIZE                 (1600U)
+#define USBH_COMP_INIT_THREAD_STACK_SIZE                        (1536U)
+#define USBH_COMP_START_THREAD_STACK_SIZE                       (1536U)
+#define USBH_COMP_HOTPLUG_THREAD_STACK_SIZE                     (1536U)
+#define USBH_COMP_LINK_THREAD_STACK_SIZE                        (1600U)
 
 /**
  * @brief Enable GPIO-driven power control for the attached USB device
- * When enabled, a GPIO pin (CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO) is wired to the device's power switch
+ * When enabled, a GPIO pin (USBH_COMP_USB_DEV_PWR_CTRL_GPIO) is wired to the device's power switch
  * and registered as usbh_cb_t::set_vbus: the host core then owns VBUS and power cycles a device that
  * no longer answers a port reset. AT+USBHACMECM=hotplug requests such a power cycle.
- * This is distinct from CONFIG_USBH_COMP_HOT_PLUG_TEST, which only re-initializes the
+ * This is distinct from USBH_COMP_HOT_PLUG_TEST, which only re-initializes the
  * host stack in software after a detach event.
  */
-#define CONFIG_USBH_COMP_GPIO_POWER_CTRL                        0
+#define USBH_COMP_GPIO_POWER_CTRL                               0
 
 /* Private types -------------------------------------------------------------*/
 
@@ -100,10 +100,10 @@ typedef enum {
 } simcom_dongle_state_t;
 
 typedef struct {
-	u8 ip[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 mask[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 gw[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 dns[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 ip[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 mask[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 gw[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 dns[USBH_COMP_NETWORK_INFO_MAX_STR];
 } network_info_t;
 
 /*
@@ -166,7 +166,7 @@ typedef struct {
 /* Private function prototypes -----------------------------------------------*/
 
 static int composite_cmd(u16 argc, char *argv[]);
-static void composite_cmd_at(u16 argc, char **argv);
+static void composite_atcmd(u16 argc, char **argv);
 static int composite_hotplug_test(void);
 
 static int composite_cb_init(void);
@@ -179,7 +179,7 @@ static void composite_acm_transmitted(int status);
 static void composite_worker_exit(u8 fatal);
 static void composite_cb_process(usb_host_t *host, u8 msg);
 static int composite_cb_validate(usb_host_t *host, u8 cfg_max);
-#if CONFIG_USBH_COMP_GPIO_POWER_CTRL
+#if USBH_COMP_GPIO_POWER_CTRL
 static int composite_set_vbus(usb_host_t *host, u8 on);
 #endif
 
@@ -187,14 +187,14 @@ static int composite_set_vbus(usb_host_t *host, u8 on);
 
 static const char *const TAG = "COMP";
 
-#if CONFIG_USBH_COMP_ENABLE_USER_SET_DONGLE_MAC
+#if USBH_COMP_ENABLE_USER_SET_DONGLE_MAC
 static const u16 composite_ecm_led_color[1] = {0x1122};
 static const u8 composite_ecm_mac_str[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
 #endif
 
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 /* Given by cb_detached and by the stop owner, taken by the hot-plug thread. Guarded because
-   every use of it already sits inside a CONFIG_USBH_COMP_HOT_PLUG_TEST block, so with
+   every use of it already sits inside a USBH_COMP_HOT_PLUG_TEST block, so with
    hot-plug disabled the object is unreferenced and the build rejects it
    (-Werror=unused-variable). */
 static rtos_sema_t composite_detach_sema;
@@ -205,8 +205,8 @@ static rtos_sema_t composite_detach_sema;
 static volatile u8 composite_keep_stack = 0;
 #endif
 
-static u8 composite_acm_tx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN] USB_DMA_ALIGNED;
-static u8 composite_acm_rx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN] USB_DMA_ALIGNED;
+static u8 composite_acm_tx_buf[USBH_COMP_PBUF_MAX_LEN] USB_DMA_ALIGNED;
+static u8 composite_acm_rx_buf[USBH_COMP_PBUF_MAX_LEN] USB_DMA_ALIGNED;
 
 static rtos_sema_t composite_acm_rx_done_sema;
 static rtos_sema_t composite_acm_send_sema;
@@ -224,7 +224,7 @@ static usbh_cdc_acm_param_t composite_dongle_array[] = {
 static dongle_ctx_t dongle_ctx;
 
 static const usbh_cdc_ecm_config_t composite_ecm_class_cfg = {
-#if CONFIG_USBH_COMP_ENABLE_USER_SET_DONGLE_MAC
+#if USBH_COMP_ENABLE_USER_SET_DONGLE_MAC
 	composite_ecm_led_color,
 	composite_ecm_mac_str,
 	sizeof(composite_ecm_led_color) / sizeof(composite_ecm_led_color[0]),
@@ -240,7 +240,7 @@ static const usbh_config_t usbh_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.isr_priority = INT_PRI_MIDDLE,
 	.main_task_stack_size = 1792U,
-	.main_task_priority = CONFIG_USBH_COMP_INIT_THREAD_PRIORITY,
+	.main_task_priority = USBH_COMP_INIT_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.class_num = 2U,   /* CDC-ACM + CDC-ECM */
 #if defined(CONFIG_AMEBAGREEN2)
@@ -285,7 +285,7 @@ static const usbh_cdc_ecm_cb_t composite_ecm_cfg = {
 static const usbh_cb_t composite_usr_cb = {
 	.event = composite_cb_process,
 	.validate = composite_cb_validate,
-#if CONFIG_USBH_COMP_GPIO_POWER_CTRL
+#if USBH_COMP_GPIO_POWER_CTRL
 	.set_vbus = composite_set_vbus,
 #endif
 };
@@ -345,8 +345,8 @@ static usb_app_ctx_t composite_app;
 
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbh_composite_dongle_atcmd[] = {
-	{"+USBHACMECM", composite_cmd_at},
+const log_item_t composite_cmd_table[] = {
+	{"+USBHACMECM", composite_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -421,11 +421,11 @@ static void composite_dongle_set_netinfo(u8 *pbuf, u8 *pdst, const char *name)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Type(%s)=[%s(%u)]\n", name, pbuf, len);
 
 	/* The token points into the device-supplied AT response, so len is bounded only by
-	   CONFIG_USBH_COMP_PBUF_MAX_LEN-1 while the destination is a fixed
-	   CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR array. A dotted-quad address never exceeds
+	   USBH_COMP_PBUF_MAX_LEN-1 while the destination is a fixed
+	   USBH_COMP_NETWORK_INFO_MAX_STR array. A dotted-quad address never exceeds
 	   15 chars, so an over-long token is a malformed response: drop it rather than store
 	   a truncated value that inet_aton() would silently misread. */
-	if (len >= CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR) {
+	if (len >= USBH_COMP_NETWORK_INFO_MAX_STR) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Type(%s) len %u too long\n", name, len);
 		pdst[0] = 0;
 		return;
@@ -455,7 +455,7 @@ static void composite_cb_process(usb_host_t *host, u8 msg)
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Choose config fail\n");
 		}
 		break;
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	case USBH_EVENT_RESET:
 	case USBH_EVENT_POWER_CYCLE:
 	case USBH_EVENT_ERROR:
@@ -515,7 +515,7 @@ static void composite_cb_attached(void)
 static void composite_cb_detached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	/* Idempotent: only signal the hot-plug thread once per detach cycle. */
 	if (dongle_ctx.in_detach == 0U) {
 		dongle_ctx.in_detach = 1U;
@@ -630,14 +630,14 @@ static int composite_acm_send_cmd(const u8 *cmd, u32 cmd_len)
 {
 	int ret;
 
-	if (cmd_len + 2U > CONFIG_USBH_COMP_PBUF_MAX_LEN) {
+	if (cmd_len + 2U > USBH_COMP_PBUF_MAX_LEN) {
 		return -RTK_ERR_BADARG;
 	}
 	if (rtos_mutex_take(composite_at_tx_mutex, RTOS_MAX_TIMEOUT) != RTK_SUCCESS) {
 		return -RTK_ERR_IO;
 	}
 
-	memset((void *)composite_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+	memset((void *)composite_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 	memcpy((void *)composite_acm_tx_buf, (const void *)cmd, cmd_len);
 	composite_acm_tx_buf[cmd_len + 0U] = 0x0D;
 	composite_acm_tx_buf[cmd_len + 1U] = 0x0A;
@@ -677,12 +677,12 @@ static void composite_acm_received(u8 *pbuf, u32 len, int status)  /* type is us
 
 	/* The bulk IN transfer delivers raw stream bytes with no NUL terminator, but the
 	   AT-response parsing below scans pbuf as a C string (strstr/strsep/strlen/atoi).
-	   pbuf is composite_acm_rx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN], the only buffer armed
-	   with usbh_cdc_acm_receive(), so len <= CONFIG_USBH_COMP_PBUF_MAX_LEN. Cap len at the last
+	   pbuf is composite_acm_rx_buf[USBH_COMP_PBUF_MAX_LEN], the only buffer armed
+	   with usbh_cdc_acm_receive(), so len <= USBH_COMP_PBUF_MAX_LEN. Cap len at the last
 	   index so the NUL always lands inside the buffer; a full-size transfer gives up its last byte.
 	   Done on a local copy, len itself is left as delivered. */
-	if (rx_len > (CONFIG_USBH_COMP_PBUF_MAX_LEN - 1U)) {
-		rx_len = CONFIG_USBH_COMP_PBUF_MAX_LEN - 1U;
+	if (rx_len > (USBH_COMP_PBUF_MAX_LEN - 1U)) {
+		rx_len = USBH_COMP_PBUF_MAX_LEN - 1U;
 	}
 	pbuf[rx_len] = '\0';
 
@@ -961,15 +961,16 @@ static void composite_cmd_usage(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHACMECM=<cmd>[,<args>], 4G dongle (CDC ACM + ECM) host\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  send,<at>   Send one AT command, CR LF appended, to the dongle on its ACM port\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "              <at> is taken as typed, commas included, e.g. AT+USBHACMECM=send,AT+CGDCONT=1,\"IP\",\"cmnet\"\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "              At most %d chars, and the whole line must fit the console buffer\n", CONFIG_USBH_COMP_PBUF_MAX_LEN - 2);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              At most %d chars, and the whole line must fit the console buffer\n", USBH_COMP_PBUF_MAX_LEN - 2);
 	RTK_LOGS(TAG, RTK_LOG_INFO, "              Quectel / Fibocom LE271 / SIMCOM SIM767X dongles only; retried up to 10 times\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "              at 1 s interval, so the shell can be blocked for about 10 s\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  hotplug     Power-cycle the dongle via VBUS, needs GPIO power control\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status      Print the dongle state\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  help        Print this help\n");
 }
 
 /**
-  * @brief  Shell command of the example: send an AT command to the dongle, or power-cycle it
+  * @brief  AT+USBHACMECM handler: send an AT command to the dongle, power-cycle it, or print its state
   * @param  argc: Argument count
   * @param  argv: Arguments, argv[0] is the sub command
   * @retval RTK_SUCCESS, or the error of the sub command
@@ -995,6 +996,24 @@ static int composite_cmd(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
+	if (_stricmp(argv[0], "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHACMECM=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "device: %s\n", ((composite_stack_ready != 0U) && (dongle_ctx.in_detach == 0)) ? "attached" : "detached");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "vid: %04x\n", dongle_ctx.vid);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "pid: %04x\n", dongle_ctx.pid);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "ecm: %s\n", usbh_cdc_ecm_is_ready() ? "ready" : "not ready");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "link: %s\n", usbh_cdc_ecm_get_link_status() ? "up" : "down");
+		return RTK_SUCCESS;
+	}
+
+	if ((_stricmp(argv[0], "hotplug") != 0) && (_stricmp(argv[0], "send") != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHACMECM=help\n", argv[0]);
+		return -RTK_ERR_BADARG;
+	}
+
 	if (_stricmp(argv[0], "hotplug") == 0) {
 		if (argc != 1U) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHACMECM=hotplug\n");
@@ -1003,9 +1022,11 @@ static int composite_cmd(u16 argc, char *argv[])
 		return composite_hotplug_test();
 	}
 
-	if (_stricmp(argv[0], "send") != 0) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHACMECM=help\n", argv[0]);
-		return -RTK_ERR_BADARG;
+	if ((composite_stack_ready == 0U) || (dongle_ctx.in_detach != 0) ||
+		((USBH_CDC_ACM_QUECTEL_DONGLE_VID != dongle_ctx.vid) && (USBH_CDC_ACM_FIBOCOM_DONGLE_LE271_VID != dongle_ctx.vid) &&
+		 (USBH_CDC_ACM_SIMCOM_DONGLE_SIM767X_VID != dongle_ctx.vid))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		return -RTK_ERR_IO;
 	}
 	if ((argc < 2U) || (argv[1][0] == '\0')) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHACMECM=send,<at>\n");
@@ -1020,18 +1041,11 @@ static int composite_cmd(u16 argc, char *argv[])
 	}
 	cmd_len = composite_strlen(cmd);
 	/* The shell line can exceed the TX buffer with CONFIG_LONGER_CMD; keep room for CR LF */
-	if (cmd_len + 2U > CONFIG_USBH_COMP_PBUF_MAX_LEN) {
+	if (cmd_len + 2U > USBH_COMP_PBUF_MAX_LEN) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Cmd too long %u\n", cmd_len);
 		return -RTK_ERR_BADARG;
 	}
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "At cmd(%s)\n", cmd);
-	if ((USBH_CDC_ACM_QUECTEL_DONGLE_VID != dongle_ctx.vid) &&
-		(USBH_CDC_ACM_FIBOCOM_DONGLE_LE271_VID != dongle_ctx.vid) &&
-		(USBH_CDC_ACM_SIMCOM_DONGLE_SIM767X_VID != dongle_ctx.vid)) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "No supported dongle, VID %04x\n", dongle_ctx.vid);
-		return -RTK_ERR_IO;
-	}
 
 	/* Only while the app runs: a teardown waits for composite_at_busy to clear before it frees
 	   the send sema and the stack, see composite_teardown_all() */
@@ -1046,7 +1060,6 @@ static int composite_cmd(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Pre AtCmd\n");
 	while ((try_cnt >  0) && (composite_app.quit == 0U)) {
 		ret = composite_acm_send_cmd(cmd, cmd_len);
 		if (RTK_SUCCESS == ret) {
@@ -1058,15 +1071,15 @@ static int composite_cmd(u16 argc, char *argv[])
 	}
 	composite_at_busy = 0U;
 	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "AT cmd(%s) TX fail\n", cmd);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Send fail %d\n", ret);
 		return -RTK_ERR_IO;
 	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "AT cmd(%s) done\n", cmd);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Sent %s\n", cmd);
 	return RTK_SUCCESS;
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void composite_cmd_at(u16 argc, char **argv)
+static void composite_atcmd(u16 argc, char **argv)
 {
 	int ret = composite_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
@@ -1785,12 +1798,12 @@ static void composite_ecm_received(u8 *buf, u32 len)
 	netif_adapter_usb_eth_recv(buf, len);
 }
 
-#if CONFIG_USBH_COMP_GPIO_POWER_CTRL
-#define CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO                  _PA_3
+#if USBH_COMP_GPIO_POWER_CTRL
+#define USBH_COMP_USB_DEV_PWR_CTRL_GPIO                         _PA_3
 
 /**
   * @brief  Configure the device power-control GPIO as a push-pull output.
-  * @param  GPIO_Pin: Pin wired to the USB device power switch (CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO).
+  * @param  GPIO_Pin: Pin wired to the USB device power switch (USBH_COMP_USB_DEV_PWR_CTRL_GPIO).
   * @retval None
   */
 static void composite_gpio_power_init(uint32_t GPIO_Pin)
@@ -1810,7 +1823,7 @@ static void composite_gpio_power_init(uint32_t GPIO_Pin)
 static void composite_gpio_trigger(u8 level)
 {
 	level = level & BIT0;
-	GPIO_WriteBit(CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO, level);
+	GPIO_WriteBit(USBH_COMP_USB_DEV_PWR_CTRL_GPIO, level);
 }
 
 /**
@@ -1826,7 +1839,7 @@ static void composite_gpio_init(void)
 	if (init_ok == 0) {
 		init_ok = 1;
 		RTK_LOGS(TAG, RTK_LOG_INFO, "GPIO init\n");
-		composite_gpio_power_init(CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO);
+		composite_gpio_power_init(USBH_COMP_USB_DEV_PWR_CTRL_GPIO);
 		composite_gpio_trigger(0);
 	}
 }
@@ -1853,28 +1866,30 @@ static int composite_set_vbus(usb_host_t *host, u8 on)
   *         the recovery it falls back on for a device no longer answering a port
   *         reset. The device drops off the bus and is enumerated again; the stack
   *         is kept, see composite_keep_stack.
-  *         Only available when CONFIG_USBH_COMP_GPIO_POWER_CTRL is enabled.
+  *         Only available when USBH_COMP_GPIO_POWER_CTRL is enabled.
   * @retval RTK_SUCCESS if the power cycle was scheduled, an error otherwise
   */
 static int composite_hotplug_test(void)
 {
-#if CONFIG_USBH_COMP_GPIO_POWER_CTRL
+#if USBH_COMP_GPIO_POWER_CTRL
 	int ret;
 
-	if (composite_stack_ready == 0U) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not ready\n");
+	if ((composite_stack_ready == 0U) || (dongle_ctx.in_detach != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
 		return -RTK_ERR_IO;
 	}
 	ret = usbh_dev_power_cycle();
 	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "VBUS cycle fail %d\n", ret);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Hotplug fail %d\n", ret);
+		return -RTK_ERR_IO;
 	}
-
-	return ret;
-#else
-	RTK_LOGS(TAG, RTK_LOG_WARN, "Not support\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Hotplug started\n");
 
 	return RTK_SUCCESS;
+#else
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+
+	return -RTK_ERR_BADARG;
 #endif
 }
 
@@ -1906,7 +1921,7 @@ static void composite_acm_rx_thread(void *param)
 
 			/* Lock covers the arming only, see composite_acm_transmit(). */
 			if (composite_lock(composite_acm_mutex) == RTK_SUCCESS) {
-				armed = (usbh_cdc_acm_receive(composite_acm_rx_buf, CONFIG_USBH_COMP_PBUF_MAX_LEN) == RTK_SUCCESS) ? 1 : 0;
+				armed = (usbh_cdc_acm_receive(composite_acm_rx_buf, USBH_COMP_PBUF_MAX_LEN) == RTK_SUCCESS) ? 1 : 0;
 				composite_unlock(composite_acm_mutex);
 			}
 
@@ -2140,7 +2155,7 @@ static int composite_teardown_all(u32 workers)
 	composite_net_down();
 
 	/* The hotplug thread waits on the detach sema, the RX pump on its done sema, the others poll quit */
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	if (composite_detach_sema != NULL) {
 		rtos_sema_give(composite_detach_sema);
 	}
@@ -2165,7 +2180,7 @@ static int composite_teardown_all(u32 workers)
 	/* Every worker is gone. The stack is down already if the hotplug thread left mid-rebuild. */
 	composite_deinit_stack();
 
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	if (composite_detach_sema != NULL) {
 		rtos_sema_delete(composite_detach_sema);
 		composite_detach_sema = NULL;
@@ -2333,7 +2348,7 @@ static void composite_first_bring_up(void)
 	}
 }
 
-#if !CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if !USBH_COMP_HOT_PLUG_TEST
 /* Bring-up worker when no hotplug thread owns the stack */
 static void example_usbh_composite_init_task(void *param)
 {
@@ -2344,7 +2359,7 @@ static void example_usbh_composite_init_task(void *param)
 }
 #endif
 
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 /**
  * @brief  Hot-plug worker thread. Blocks on detach sema, tears down the USB
  *         stack, re-initializes it. composite_bring_up() manages in_detach on its own,
@@ -2496,7 +2511,7 @@ static int composite_start(void)
 
 	rltk_usb_eth_init();
 
-#if CONFIG_USBH_COMP_GPIO_POWER_CTRL
+#if USBH_COMP_GPIO_POWER_CTRL
 	composite_gpio_init();
 #endif
 
@@ -2511,7 +2526,7 @@ static int composite_start(void)
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create acm send sema fail\n");
 		goto exit_stop;
 	}
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	ret = rtos_sema_create(&composite_detach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create detach sema fail\n");
@@ -2524,24 +2539,24 @@ static int composite_start(void)
 		goto exit_stop;
 	}
 
-	ret = rtos_task_create(&task, "composite_acm_rx_thread", composite_acm_rx_thread, NULL, CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_INIT_THREAD_PRIORITY);
+	ret = rtos_task_create(&task, "composite_acm_rx_thread", composite_acm_rx_thread, NULL, USBH_COMP_INIT_THREAD_STACK_SIZE,
+						   USBH_COMP_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create acm_rx thread fail\n");
 		goto exit_stop;
 	}
 	composite_workers++;
-	ret = rtos_task_create(&task, "usbh_composite_link_change_thread", example_usbh_composite_link_change_thread, NULL, CONFIG_USBH_COMP_LINK_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_LINK_THREAD_PRIORITY);
+	ret = rtos_task_create(&task, "usbh_composite_link_change_thread", example_usbh_composite_link_change_thread, NULL, USBH_COMP_LINK_THREAD_STACK_SIZE,
+						   USBH_COMP_LINK_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create link_change thread fail\n");
 		goto exit_stop;
 	}
 	composite_workers++;
-#if !CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if !USBH_COMP_HOT_PLUG_TEST
 	/* The first bring-up waits for the dongle, so it runs in a worker and start returns */
-	ret = rtos_task_create(&task, "usbh_composite_init_thread", example_usbh_composite_init_task, NULL, CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_INIT_THREAD_PRIORITY);
+	ret = rtos_task_create(&task, "usbh_composite_init_thread", example_usbh_composite_init_task, NULL, USBH_COMP_INIT_THREAD_STACK_SIZE,
+						   USBH_COMP_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create init thread fail\n");
 		goto exit_stop;
@@ -2549,10 +2564,10 @@ static int composite_start(void)
 	composite_workers++;
 #endif
 
-#if CONFIG_USBH_COMP_HOT_PLUG_TEST
+#if USBH_COMP_HOT_PLUG_TEST
 	/* Created last: it owns the stack once running, so nothing after it can fail */
-	ret = rtos_task_create(&task, "usbh_composite_hotplug_thread", example_usbh_composite_hotplug_thread, NULL, CONFIG_USBH_COMP_HOTPLUG_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_HOTPLUG_THREAD_PRIORITY);
+	ret = rtos_task_create(&task, "usbh_composite_hotplug_thread", example_usbh_composite_hotplug_thread, NULL, USBH_COMP_HOTPLUG_THREAD_STACK_SIZE,
+						   USBH_COMP_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug thread fail\n");
 		goto exit_stop;
@@ -2647,7 +2662,7 @@ void example_usbh_composite_cdc_acm_ecm(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH ACM+ECM comp demo start\n");
 
 	ret = rtos_task_create(&task, "usbh_composite_start_thread", example_usbh_composite_thread, NULL,
-						   CONFIG_USBH_COMP_START_THREAD_STACK_SIZE, CONFIG_USBH_COMP_INIT_THREAD_PRIORITY);
+						   USBH_COMP_START_THREAD_STACK_SIZE, USBH_COMP_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create init thread fail\n");
 	}

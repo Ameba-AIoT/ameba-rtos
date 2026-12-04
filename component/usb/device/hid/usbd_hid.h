@@ -239,7 +239,7 @@ void usbd_hid_deinit(void);
  * @details The data is sent as given, so it shall be one whole Input report: the vendor variant
  *          puts @ref USBD_HID_VENDOR_IN_REPORT_ID first and sends @ref USBD_HID_VENDOR_REPORT_LEN
  *          bytes, the headset variant sends the @ref USBD_HID_HEADSET_REPORT_LEN byte key bitmap.
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @return 0 on success, non-zero on failure.
  */

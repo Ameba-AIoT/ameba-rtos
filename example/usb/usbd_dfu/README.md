@@ -121,6 +121,7 @@ None
 
 # Note
 
+- This example provides no AT command; it runs automatically after boot.
 - This example stores the firmware in a 4 KB RAM buffer (`USBD_DFU_DEMO_BUF_SIZE`) and does not program flash. To use DFU for real OTA updates, implement the `write` and `manifest` callbacks in `example_usbd_dfu.c` to call the flash driver.
 - The device keeps the VID/PID in both modes (VID `0x0BDA`), only `bInterfaceProtocol` changes (Run-Time `0x01`, DFU `0x02`).
 

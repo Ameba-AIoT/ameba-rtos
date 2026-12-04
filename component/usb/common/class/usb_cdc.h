@@ -92,6 +92,12 @@ extern "C" {
 #define USB_CDC_CONNECTION_BITRATE_HS                   480000000U /**< High Speed: 480 Mbit/s */
 #define USB_CDC_CONNECTION_BITRATE_FS                   12000000U  /**< Full Speed: 12 Mbit/s */
 
+/* MAC address carried by an Ethernet-carrying CDC function, Ref CDC ECM 1.2 5.4: the iMACAddress string
+ * descriptor holds it as 12 hexadecimal digits, most significant first, in UTF-16LE */
+#define USB_CDC_MAC_LEN                                 6U  /**< MAC address length in bytes */
+#define USB_CDC_MAC_STR_LEN                             (USB_CDC_MAC_LEN * 2U)  /**< Hex string length of a MAC address, without the terminator */
+#define USB_CDC_MAC_STR_DESC_LEN                        (2U + (USB_CDC_MAC_STR_LEN * 2U))  /**< iMACAddress string descriptor length */
+
 /** @} End of USB_Common_CDC_Constants group */
 /** @} End of USB_Common_Constants group */
 

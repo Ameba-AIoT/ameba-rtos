@@ -105,6 +105,8 @@ The device declares YUY2, NV12, MJPEG, H.264 and H.265 formats at 1920x1080 and 
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 This example does not re-init the USB stack on cable detach, so no hotplug log sequence is printed. Re-plugging the cable makes the host enumerate and negotiate again, which repeats the descriptor, format and `Start to send the frame` lines of steps 3 and 4.
 
 # Supported IC

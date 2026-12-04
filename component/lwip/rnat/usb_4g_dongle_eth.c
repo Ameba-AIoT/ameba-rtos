@@ -20,16 +20,16 @@
 /*                              Config                                        */
 /* ========================================================================== */
 
-#define CONFIG_USBH_COMP_PBUF_MAX_LEN           (1024)
-#define CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR   (128)
+#define USBH_COMP_PBUF_MAX_LEN                  (1024)
+#define USBH_COMP_NETWORK_INFO_MAX_STR          (128)
 
-#define CONFIG_USBH_COMP_INIT_THREAD_PRIORITY    5U
-#define CONFIG_USBH_COMP_HOTPLUG_THREAD_PRIORITY 6U
-#define CONFIG_USBH_COMP_LINK_THREAD_PRIORITY    3U
+#define USBH_COMP_INIT_THREAD_PRIORITY           5U
+#define USBH_COMP_HOTPLUG_THREAD_PRIORITY        6U
+#define USBH_COMP_LINK_THREAD_PRIORITY           3U
 
-#define CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE     (1024U)
-#define CONFIG_USBH_COMP_HOTPLUG_THREAD_STACK_SIZE  (1024U)
-#define CONFIG_USBH_COMP_LINK_THREAD_STACK_SIZE     (1600U)
+#define USBH_COMP_INIT_THREAD_STACK_SIZE            (1024U)
+#define USBH_COMP_HOTPLUG_THREAD_STACK_SIZE         (1024U)
+#define USBH_COMP_LINK_THREAD_STACK_SIZE            (1600U)
 
 /* ========================================================================== */
 /*                              Types                                         */
@@ -83,10 +83,10 @@ typedef enum {
 } simcom_dongle_state_t;
 
 typedef struct {
-	u8 ip[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 mask[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 gw[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
-	u8 dns[CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 ip[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 mask[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 gw[USBH_COMP_NETWORK_INFO_MAX_STR];
+	u8 dns[USBH_COMP_NETWORK_INFO_MAX_STR];
 } network_info_t;
 
 typedef struct {
@@ -161,8 +161,8 @@ static rtos_task_t usbh_comp_link_check_task;
 static rtos_task_t usbh_comp_ecm_init_task;
 static rtos_task_t usbh_comp_acm_rx_task;
 
-static u8 usbh_comp_acm_tx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN] __attribute__((aligned(CACHE_LINE_SIZE)));
-static u8 usbh_comp_acm_rx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN] __attribute__((aligned(CACHE_LINE_SIZE)));
+static u8 usbh_comp_acm_tx_buf[USBH_COMP_PBUF_MAX_LEN] __attribute__((aligned(CACHE_LINE_SIZE)));
+static u8 usbh_comp_acm_rx_buf[USBH_COMP_PBUF_MAX_LEN] __attribute__((aligned(CACHE_LINE_SIZE)));
 
 static rtos_sema_t usbh_comp_acm_rx_done_sema;
 static rtos_sema_t usbh_comp_acm_send_sema;
@@ -188,7 +188,7 @@ static const usbh_config_t usbh_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.isr_priority = INT_PRI_MIDDLE,
 	.main_task_stack_size = 1792U,
-	.main_task_priority = CONFIG_USBH_COMP_INIT_THREAD_PRIORITY,
+	.main_task_priority = USBH_COMP_INIT_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.class_num = 2U,
 #if defined(CONFIG_AMEBAGREEN2)
@@ -268,8 +268,8 @@ static void usbh_comp_dongle_set_netinfo(u8 *pbuf, u8 *name)
 		pbuf[len - 1] = 0;
 	}
 	len = usbh_comp_strlen(pbuf);
-	if (len >= CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR) {
-		len = CONFIG_USBH_COMP_NETWORK_INFO_MAX_STR - 1;
+	if (len >= USBH_COMP_NETWORK_INFO_MAX_STR) {
+		len = USBH_COMP_NETWORK_INFO_MAX_STR - 1;
 	}
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Type(%s)=[%s(%d)]\n", name, pbuf, len);
 
@@ -454,11 +454,11 @@ static void usbh_comp_acm_received(u8 *pbuf, u32 len, int status)
 
 	/* The bulk IN transfer delivers raw stream bytes with no NUL terminator, but the
 	   AT-response parsing below scans pbuf as a C string (strstr/strsep/strlen/atoi).
-	   pbuf is usbh_comp_acm_rx_buf[CONFIG_USBH_COMP_PBUF_MAX_LEN], the only buffer armed
-	   with usbh_cdc_acm_receive(), so len <= CONFIG_USBH_COMP_PBUF_MAX_LEN. Cap len at the last
+	   pbuf is usbh_comp_acm_rx_buf[USBH_COMP_PBUF_MAX_LEN], the only buffer armed
+	   with usbh_cdc_acm_receive(), so len <= USBH_COMP_PBUF_MAX_LEN. Cap len at the last
 	   index so the NUL always lands inside the buffer; a full-size transfer gives up its last byte. */
-	if (len > (CONFIG_USBH_COMP_PBUF_MAX_LEN - 1U)) {
-		len = CONFIG_USBH_COMP_PBUF_MAX_LEN - 1U;
+	if (len > (USBH_COMP_PBUF_MAX_LEN - 1U)) {
+		len = USBH_COMP_PBUF_MAX_LEN - 1U;
 	}
 	pbuf[len] = '\0';
 
@@ -691,7 +691,7 @@ static void usbh_comp_acm_rx_thread(void *param)
 
 			/* Lock covers the arming only, see usbh_comp_acm_transmit(). */
 			if (usbh_comp_lock(usbh_comp_acm_mutex) == HAL_OK) {
-				armed = (usbh_cdc_acm_receive(usbh_comp_acm_rx_buf, CONFIG_USBH_COMP_PBUF_MAX_LEN) == HAL_OK) ? 1 : 0;
+				armed = (usbh_cdc_acm_receive(usbh_comp_acm_rx_buf, USBH_COMP_PBUF_MAX_LEN) == HAL_OK) ? 1 : 0;
 				usbh_comp_unlock(usbh_comp_acm_mutex);
 			}
 
@@ -776,7 +776,7 @@ static u8 usbh_comp_quectel_eg915_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_ECM_CFG:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata1, usbh_comp_strlen(pdata1));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata1) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata1) + 1] = 0x0A;
@@ -786,7 +786,7 @@ static u8 usbh_comp_quectel_eg915_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_SEARCH:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata2, usbh_comp_strlen(pdata2));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata2) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata2) + 1] = 0x0A;
@@ -796,7 +796,7 @@ static u8 usbh_comp_quectel_eg915_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_SET_APN:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata3, usbh_comp_strlen(pdata3));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata3) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata3) + 1] = 0x0A;
@@ -806,7 +806,7 @@ static u8 usbh_comp_quectel_eg915_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_DIAG:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata4, usbh_comp_strlen(pdata4));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata4) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata4) + 1] = 0x0A;
@@ -823,7 +823,7 @@ static u8 usbh_comp_quectel_eg915_ctrl(void)
 			break;
 		case QUECTEL_DONGLE_STATUS_DIAG_STATUS:
 			if (usbh_dongle_ctx.quectel.ip_ready == 0) {
-				memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+				memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 				memcpy(usbh_comp_acm_tx_buf, pdata5, usbh_comp_strlen(pdata5));
 				usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata5) + 0] = 0x0D;
 				usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata5) + 1] = 0x0A;
@@ -881,7 +881,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_ECM_CFG:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata1, usbh_comp_strlen(pdata1));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata1) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata1) + 1] = 0x0A;
@@ -891,7 +891,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_SEARCH:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata2, usbh_comp_strlen(pdata2));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata2) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata2) + 1] = 0x0A;
@@ -901,7 +901,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_SET_APN:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata3, usbh_comp_strlen(pdata3));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata3) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata3) + 1] = 0x0A;
@@ -911,7 +911,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			state++;
 			break;
 		case QUECTEL_DONGLE_STATUS_DIAG:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata4, usbh_comp_strlen(pdata4));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata4) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata4) + 1] = 0x0A;
@@ -940,7 +940,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			if (usbh_dongle_ctx.in_detach != 0) {
 				return 1;
 			}
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata5, usbh_comp_strlen(pdata5));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata5) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata5) + 1] = 0x0A;
@@ -963,7 +963,7 @@ static u8 usbh_comp_quectel_eg91_ctrl(void)
 			}
 			break;
 		case QUECTEL_DONGLE_STATUS_GET_MAC:
-			memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+			memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 			memcpy(usbh_comp_acm_tx_buf, pdata6, usbh_comp_strlen(pdata6));
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata6) + 0] = 0x0D;
 			usbh_comp_acm_tx_buf[usbh_comp_strlen(pdata6) + 1] = 0x0A;
@@ -1000,10 +1000,10 @@ static int usbh_comp_fibocom_send_wait(const char *cmd, volatile u8 *ready_flag,
 	u32 cmd_len = usbh_comp_strlen((u8 *)cmd);
 	u32 elapsed = 0;
 
-	if (cmd_len + 2 > CONFIG_USBH_COMP_PBUF_MAX_LEN) {
+	if (cmd_len + 2 > USBH_COMP_PBUF_MAX_LEN) {
 		return -1;
 	}
-	memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+	memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 	memcpy(usbh_comp_acm_tx_buf, cmd, cmd_len);
 	usbh_comp_acm_tx_buf[cmd_len + 0] = 0x0D;
 	usbh_comp_acm_tx_buf[cmd_len + 1] = 0x0A;
@@ -1206,10 +1206,10 @@ static int usbh_comp_simcom_send_wait(const char *cmd, volatile u8 *ready_flag, 
 	u32 cmd_len = usbh_comp_strlen((u8 *)cmd);
 	u32 elapsed = 0;
 
-	if (cmd_len + 2 > CONFIG_USBH_COMP_PBUF_MAX_LEN) {
+	if (cmd_len + 2 > USBH_COMP_PBUF_MAX_LEN) {
 		return -1;
 	}
-	memset(usbh_comp_acm_tx_buf, 0x00, CONFIG_USBH_COMP_PBUF_MAX_LEN);
+	memset(usbh_comp_acm_tx_buf, 0x00, USBH_COMP_PBUF_MAX_LEN);
 	memcpy(usbh_comp_acm_tx_buf, cmd, cmd_len);
 	usbh_comp_acm_tx_buf[cmd_len + 0] = 0x0D;
 	usbh_comp_acm_tx_buf[cmd_len + 1] = 0x0A;
@@ -1658,8 +1658,8 @@ void usb_eth_init(void)
 
 	ret = rtos_task_create(&usbh_comp_acm_rx_task, "usb_4g_acm_rx",
 						   usbh_comp_acm_rx_thread, NULL,
-						   CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_INIT_THREAD_PRIORITY);
+						   USBH_COMP_INIT_THREAD_STACK_SIZE,
+						   USBH_COMP_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create acm rx task fail\n");
 		goto err_send_sema;
@@ -1673,8 +1673,8 @@ void usb_eth_init(void)
 
 	ret = rtos_task_create(&hotplug_task, "usb_4g_hotplug",
 						   usb_4g_hotplug_thread, NULL,
-						   CONFIG_USBH_COMP_HOTPLUG_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_HOTPLUG_THREAD_PRIORITY);
+						   USBH_COMP_HOTPLUG_THREAD_STACK_SIZE,
+						   USBH_COMP_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug task fail\n");
 		goto err_detach_sema;
@@ -1682,8 +1682,8 @@ void usb_eth_init(void)
 
 	ret = rtos_task_create(&usbh_comp_link_check_task, "usb_4g_link",
 						   usb_4g_link_thread, NULL,
-						   CONFIG_USBH_COMP_LINK_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_LINK_THREAD_PRIORITY);
+						   USBH_COMP_LINK_THREAD_STACK_SIZE,
+						   USBH_COMP_LINK_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create link task fail\n");
 		goto err_detach_sema;
@@ -1691,8 +1691,8 @@ void usb_eth_init(void)
 
 	ret = rtos_task_create(&usbh_comp_ecm_init_task, "usb_4g_init",
 						   usb_4g_init_task, NULL,
-						   CONFIG_USBH_COMP_INIT_THREAD_STACK_SIZE,
-						   CONFIG_USBH_COMP_INIT_THREAD_PRIORITY);
+						   USBH_COMP_INIT_THREAD_STACK_SIZE,
+						   USBH_COMP_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create init task fail\n");
 		goto err_detach_sema;

@@ -91,6 +91,8 @@ None
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 The real WHC function (WHC host driver, Wi-Fi over USB) is not part of this example, refer to https://aiot.realmcu.com/en/latest/rtos/whc/index.html .
 
 # Supported IC

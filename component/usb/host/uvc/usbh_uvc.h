@@ -80,7 +80,7 @@ extern "C" {
 #if (USBH_UVC_USE_HW == 0)
 /* USB Request Block (URB) Configuration
  * SW path uses a lock-free SPSC ring of single-packet URBs: each URB slot holds
- * exactly one mps (cur_setting.pipe.xfer_len) isoc packet. Depth = USBH_UVC_URB_NUMS
+ * exactly one mps (cur_setting.xfer_len) isoc packet. Depth = USBH_UVC_URB_NUMS
  * (usable depth is NUMS-1; one slot is always the in-flight tail). The ISR (producer)
  * gives urb_ready_sema only once the ready-count reaches USBH_UVC_URB_WATERMARK; the
  * combine thread (consumer) then batch-drains the whole ring. Both are tunable. */
@@ -112,16 +112,16 @@ extern "C" {
  * @brief UVC Streaming State.
  */
 typedef enum {
-	UVC_STREAM_OFF = 0U,   /**< No streaming resources: before stream_on / after stream_off. */
-	UVC_STREAM_READY,     /**< Resources ready, idle: after stream_on / after stream_stop. */
-	UVC_STREAM_ACTIVE,    /**< Actively transferring: after stream_start. */
+	UVC_STREAM_OFF = 0U,  /**< No streaming resources: before usbh_uvc_stream_open() / after usbh_uvc_stream_close(). */
+	UVC_STREAM_READY,     /**< Resources ready, idle: after usbh_uvc_stream_open() / after usbh_uvc_stream_stop(). */
+	UVC_STREAM_ACTIVE,    /**< Actively transferring: after usbh_uvc_stream_start(). */
 } usbh_uvc_streaming_state_t;
 
 /**
  * @brief UVC Frame Buffer State.
  */
 typedef enum  {
-	UVC_FRAME_INIT = 0U,    /**< Frame buffer initialized / empty. */
+	UVC_FRAME_INIT = 0U,   /**< Frame buffer initialized / empty. */
 	UVC_FRAME_FLYING,      /**< Frame is being filled (memcpying/receiving). */
 	UVC_FRAME_READY,       /**< Frame is complete and ready to commit to application. */
 	UVC_FRAME_INUSE        /**< Frame is currently held by the application. */
@@ -134,8 +134,8 @@ typedef struct  {
 	u32 frame_buf_size;    /**< Size of a single video frame buffer in bytes. */
 	u16 width;             /**< Video frame width in pixels. */
 	u16 height;            /**< Video frame height in pixels. */
-	u8 frame_rate;        /**< Video frame rate (fps). */
-	u8 fmt_type;          /**< Video format type (e.g., USBH_UVC_FORMAT_MJPEG). */
+	u8 frame_rate;         /**< Video frame rate (fps), 0 for the default frame rate of the device. */
+	u8 fmt_type;           /**< Video format type (e.g., USBH_UVC_FORMAT_MJPEG). */
 } usbh_uvc_s_ctx_t;
 
 /**
@@ -190,6 +190,7 @@ typedef struct {
 	 *        (Probe/Commit/SET_INTERFACE) completes; status is RTK_SUCCESS
 	 *        on success, -RTK_ERR_NOMEM if the streaming buffers cannot be
 	 *        allocated, or -RTK_ERR_IO on any other failure.
+	 * @note  Called from the usbh_uvc_set_param() caller before it returns the same status.
 	 */
 	void (*set_param)(int status);
 } usbh_uvc_cb_t;
@@ -204,11 +205,10 @@ typedef struct {
 	u32 timestamp;              /**< Presentation timestamp of the frame. */
 #if USBH_UVC_DEBUG
 	u32 get_frame_ts;           /**< Timestamp recorded when consumer gets this frame. */
-	u32 submit_frame_ts;        /**< Timestamp recorded when driver submits this frame. */
 #endif
 	struct list_head list;      /**< Linked list node for queue management. */
-	u8 err;                    /**< Error flags associated with this frame. */
-	u8 state;             /**< Current state of this frame buffer, @ref usbh_uvc_frame_state_t. */
+	u8 err;                     /**< Error flags associated with this frame. */
+	u8 state;                   /**< Current state of this frame buffer, @ref usbh_uvc_frame_state_t. */
 } usbh_uvc_frame_t;
 
 /** @} End of Host_UVC_Types group */
@@ -221,46 +221,14 @@ typedef struct {
  * UVC translation unit needs, mirroring the sibling class convention.
  */
 
-/**
- * @brief UVC host controller state (state machine driver, @ref usbh_uvc_host_t).
- */
-typedef enum {
-	UVC_STATE_IDLE = 0,
-	UVC_STATE_CTRL,
-	UVC_STATE_XFER,
-	UVC_STATE_STOP,
-	UVC_STATE_ERROR
-} usbh_uvc_state_t;
-
-/**
- * @brief UVC per-stream control state machine (Probe/Commit/SET_INTERFACE).
- */
-typedef enum {
-	STREAM_STATE_CTRL_IDLE = 0,
-	STREAM_STATE_SET_PARA,        // Set Param: Probe - Commit - Set alt
-	STREAM_STATE_RESET_ALT,       // Set Interface/0
-	STREAM_STATE_PROBE_NEGOTIATE, // Set Video (Probe1)
-	STREAM_STATE_PROBE_UPDATE,    // Get Video (Probe2)
-	STREAM_STATE_PROBE_FINAL,     // Set Video (Probe3)
-	STREAM_STATE_COMMIT,          // Set Video (Commit)
-	STREAM_STATE_FIND_ALT,        // Find Interface/Altsetting for transfer
-	STREAM_STATE_SET_ALT,         // Set Interface/Altsetting for transfer
-	STREAM_STATE_ERROR
-} usbh_stream_state_t;
-
 /* --- Descriptor-parse module types (usbh_uvc_parse.c) --- */
 
 typedef struct {
-	u32 dwMinBitRate;
-	u32 dwMaxBitRate;
-	u32 dwMaxVideoFrameBufferSize;   /* for mjpeg & uncompressed payload type descriptor */
 	u32 dwDefaultFrameInterval;
 	u32 *dwFrameInterval;
-	u32 dwBytesPerLine;   /* for frame based payload frame type descriptor */
 	u16 wWidth;
 	u16 wHeight;
 	u8  bFrameIndex;
-	u8  bmCapabilities;
 	u8  bFrameIntervalType;
 } __PACKED usbh_uvc_vs_frame_t;
 
@@ -274,7 +242,6 @@ typedef struct {
 typedef struct {
 	usbh_uvc_vc_header_desc_t *vcheader;
 	u8 bInterfaceNumber;
-	u8 entity_num;
 } usbh_uvc_vc_t;
 
 typedef struct {
@@ -302,6 +269,7 @@ typedef struct {
 	usbh_uvc_alt_t *altsetting;
 	usbh_uvc_vs_t *cur_vs_intf;
 	usbh_pipe_t pipe;
+	u32 xfer_len;                           /**< Bytes of one service interval of the endpoint, mps * mult */
 	u8 bAlternateSetting;
 	u8 bInterfaceNumber;
 	u8 valid;
@@ -320,11 +288,6 @@ typedef struct {
 	u8 packet_num;
 #if USBH_UVC_DEBUG
 	__IO u8 owner;
-	__IO u8 valid_data;
-	u32 get_us;
-	u32 submit_us;
-	u32 process_us;
-	u32 regive_us;
 #endif
 } usbh_uvc_urb_t;
 #endif
@@ -347,31 +310,27 @@ typedef struct {
 #endif
 
 typedef struct {
-	usbh_uvc_vs_t *vs_intf;                 /* Pointer to Video Streaming Interface */
+	usbh_uvc_vs_t *vs_intf;                 /**< Pointer to Video Streaming Interface */
 
 	/* Stream state */
-	__IO u8 state;                          // State for state machine, @ref usbh_stream_state_t
-	__IO u8 stream_state;                   // Stream state, @ref usbh_uvc_streaming_state_t
-	u8 stream_idx;                          // Stream Index (0 or 1 for dual stream support)
-	u8 set_alt;                             // Flag used in ctrl process machine: 0 (Unset), 1 (Set).
-	u8 set_alt_retry;                       // Retry counter for SET_ALT (SET_INTERFACE) failures.
-	u8 alt_active;                          // Device parked on the streaming altsetting: 0 (alt 0, no isoc ep), 1 (working alt).
-	u8 start_pending;                       // SET_ALT in flight was issued by usbh_uvc_start(), not by set_param.
-	u8 trunc_warned;                        /* Truncation already reported this round: throttles the ISR-context warning */
+	__IO u8 stream_state;                   /**< Stream state, @ref usbh_uvc_streaming_state_t */
+	u8 stream_idx;                          /**< Stream Index (0 or 1 for dual stream support) */
+	u8 alt_active;                          /**< Device parked on the streaming altsetting: 0 (alt 0, no isoc ep), 1 (working alt). */
+	u8 trunc_warned;                        /**< Truncation already reported this round: throttles the ISR-context warning */
 
-	usb_os_task_t combine_task;             /* Handle for the SW decoding thread */
+	usb_os_task_t combine_task;             /**< Handle for the SW decoding thread */
 
 	/* Frame delivery to the App */
-	usb_os_sema_t frame_sema;               /* Semaphore to notify App: "Frame Ready" */
-	__IO u8 get_valid;                      // 1 while a thread is inside get_frame, refer to usbh_uvc_exit_get_frame()
-	__IO u8 put_valid;                      // 1 while a thread is inside put_frame, refer to usbh_uvc_exit_get_frame()
-	u8 *frame_buf;                          /* Raw memory block allocated for all frames */
-	u32 frame_buffer_size;                  /* Size of one frame buffer */
+	usb_os_sema_t frame_sema;               /**< Semaphore to notify App: "Frame Ready" */
+	__IO u8 get_valid;                      /**< 1 while a thread is inside get_frame, refer to usbh_uvc_exit_get_frame() */
+	__IO u8 put_valid;                      /**< 1 while a thread is inside put_frame, refer to usbh_uvc_exit_get_frame() */
+	u8 *frame_buf;                          /**< Raw memory block allocated for all frames */
+	u32 frame_buffer_size;                  /**< Size of one frame buffer */
 
 #if USBH_UVC_USE_HW
-	usbh_hw_uvc_dec_t *uvc_dec;                    /* Handle for UVC hardware combiner */
+	usbh_hw_uvc_dec_t *uvc_dec;             /**< Handle for UVC hardware combiner */
 #if (USBH_HW_UVC_DEBUG == 1)
-	__IO u8 get_fail_dumped;                // Get-fail register snapshot of this streaming round: 0 none, 1 requested, 2 taken.
+	__IO u8 get_fail_dumped;                /**< Get-fail register snapshot of this streaming round: 0 none, 1 requested, 2 taken. */
 #endif
 #else
 	/*
@@ -400,47 +359,49 @@ typedef struct {
 	* Frames form the stream, which is delivered to the App on a per-frame basis.
 	*/
 	/* SW combine thread */
-	__IO u8 complete_on;                    // Flag for Thread Loop: 1=Run, 0=Exit (controls combine task lifecycle)
-	__IO u8 complete_flag;                  // Flag for ISR Gate: 1=Allow pushing to queue, 0=Drop (protects queue access)
-	__IO u8 is_resource_safe;               // Flag for uvc resource: 0 (UnSafe), 1 (Safe).
-	__IO u8 next_xfer;                      // Flag for next xfer: 0 (Stop), 1 (Start).
-	__IO u8 combine_busy;                   // 1 while the combine thread is inside a URB batch, refer to usbh_uvc_stream_pause_combine()
+	__IO u8 complete_on;                    /**< Flag for Thread Loop: 1=Run, 0=Exit (controls combine task lifecycle) */
+	__IO u8 complete_flag;                  /**< Flag for ISR Gate: 1=Allow pushing to queue, 0=Drop (protects queue access) */
+	__IO u8 is_resource_safe;               /**< Flag for uvc resource: 0 (UnSafe), 1 (Safe). */
+	__IO u8 next_xfer;                      /**< Flag for next xfer: 0 (Stop), 1 (Start). */
+	__IO u8 xfer_busy;                      /**< Owner of xfer: 0 none bound, 1 a task is starting it, 2 its completion keeps it going */
+	__IO u8 combine_busy;                   /**< 1 while the combine thread is inside a URB batch, refer to usbh_uvc_stream_pause_combine() */
 
 	/* URB ring */
-	usb_os_sema_t urb_ready_sema;           /* Queue: ready for give */
-	usbh_uvc_urb_t *urb[USBH_UVC_URB_NUMS]; /* URB object pool */
-	u8 *urb_buffer;                         /* Raw memory block for URB */
-	u16 urb_buffer_size;                    // Size of one URB buffer
-	__IO u8 urb_head;                      // SPSC ring READ cursor (combine thread owns): next filled slot to consume
-	u8 cur_urb;                           // Index of the URB currently being filled by combine_urb
-	u8 cur_packet;                          // Index of the packet within the current URB
-	u8 last_fid;                            // Last Frame ID (toggled bit in UVC payloadheader)
-	u8 header_warned;                       /* Bad payload header already reported this round: throttles its log */
+	usb_os_sema_t urb_ready_sema;           /**< Queue: ready for give */
+	usbh_uvc_urb_t *urb[USBH_UVC_URB_NUMS]; /**< URB object pool */
+	u8 *urb_buffer;                         /**< Raw memory block for URB */
+	usbh_xfer_t xfer;                       /**< Core-driven ISOC IN xfer, one service interval into each URB slot */
+	u16 urb_buffer_size;                    /**< Size of one URB buffer */
+	__IO u8 urb_head;                       /**< SPSC ring READ cursor (combine thread owns): next filled slot to consume */
+	u8 cur_urb;                             /**< Index of the URB currently being filled by combine_urb */
+	u8 cur_packet;                          /**< Index of the packet within the current URB */
+	u8 last_fid;                            /**< Last Frame ID (toggled bit in UVC payloadheader) */
+	u8 header_warned;                       /**< Bad payload header already reported this round: throttles its log */
 
 	/* Free/ready frame lists */
-	usb_os_lock_t frame_mutex;              /* Mutex protecting frame lists */
-	usbh_uvc_frame_t *cur_frame_buf;        /* Pointer to the frame currently being assembled */
-	struct list_head frame_empty;           /* List of free frames ready to be filled */
-	struct list_head frame_chain;           /* List of completed frames ready for App */
+	usb_os_lock_t frame_mutex;              /**< Mutex protecting frame lists */
+	usbh_uvc_frame_t *cur_frame_buf;        /**< Pointer to the frame currently being assembled */
+	struct list_head frame_empty;           /**< List of free frames ready to be filled */
+	struct list_head frame_chain;           /**< List of completed frames ready for App */
 
-#endif// USBH_UVC_USE_HW == 0
+#endif /* USBH_UVC_USE_HW == 0 */
 
 	/* Interface setting and Probe/Commit */
-	usbh_uvc_setting_t cur_setting;                /* Current interface setting (Alt setting) */
-	usbh_uvc_stream_control_t stream_ctrl;  /* UVC Probe/Commit control data */
+	usbh_uvc_setting_t cur_setting;         /**< Current interface setting (Alt setting) */
+	usbh_uvc_stream_control_t stream_ctrl;  /**< UVC Probe/Commit control data */
 
 	/* Frame object pool */
-	usbh_uvc_frame_t frame_buffer[USBH_UVC_VIDEO_FRAME_NUMS];/* Frame object pool (Metadata) */
+	usbh_uvc_frame_t frame_buffer[USBH_UVC_VIDEO_FRAME_NUMS]; /**< Frame object pool (Metadata) */
 
 #if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-	u32 rx_frame_cnt;                       /* Counters of valid frames successfully pushed to App queue */
-	u32 err_frame_cnt;                      /* Counters of frames dropped due to UVC payloadheader error bit */
-	u32 trunc_frame_cnt;                    /* Counters of frames dropped because they exceeded frame_buffer_size */
-	u32 drop_frame_cnt;                     /* Counters of ready frames forcibly discarded (App is too slow) */
-	u32 dec_no_buf_cnt;                     /* Counters of drops due to no buffer available at combine start */
-	u32 foi_no_buf_cnt;                     /* Counters of drops due to no buffer available at FID toggle */
-	u32 eof_no_buf_cnt;                     /* Counters of drops due to no buffer available at EOF */
-	u32 next_no_buf_cnt;                    /* Counters of total failed attempts to acquire a free buffer */
+	u32 rx_frame_cnt;                       /**< Counters of valid frames successfully pushed to App queue */
+	u32 err_frame_cnt;                      /**< Counters of frames dropped due to UVC payloadheader error bit */
+	u32 trunc_frame_cnt;                    /**< Counters of frames dropped because they exceeded frame_buffer_size */
+	u32 drop_frame_cnt;                     /**< Counters of ready frames forcibly discarded (App is too slow) */
+	u32 dec_no_buf_cnt;                     /**< Counters of drops due to no buffer available at combine start */
+	u32 foi_no_buf_cnt;                     /**< Counters of drops due to no buffer available at FID toggle */
+	u32 eof_no_buf_cnt;                     /**< Counters of drops due to no buffer available at EOF */
+	u32 next_no_buf_cnt;                    /**< Counters of total failed attempts to acquire a free buffer */
 	u32 reuse_cnt;
 #endif
 } usbh_uvc_stream_t;
@@ -452,12 +413,9 @@ typedef struct {
 	usb_host_t *host;
 	const usbh_uvc_cb_t *cb;
 	u8 *request_buf;
-
-	__IO u8 state; // @ref usbh_uvc_state_t
-	__IO u8 stream_ctrl_idx; // record stream idx for ctrl process
+	usb_os_lock_t ctrl_lock;                /**< One control sequence at a time, owner of request_buf, refer to usbh_uvc_set_param() */
 
 	usbh_uvc_cfg_t uvc_desc;
-	struct list_head entity_list;
 	usbh_uvc_stream_t stream[USBH_UVC_VS_DESC_MAX_NUM];
 
 #if USBH_UVC_USE_HW
@@ -486,20 +444,17 @@ typedef struct {
 	usb_os_task_t sw_dump_task;
 	__IO u8 sw_dump_task_alive;
 	__IO u8 sw_dump_task_exit;
-	u32 sof_cnt;
-	u32 isoc_rx_start_cnt;
-	u32 isoc_rx_done_cnt;
-	u32 isoc_rx_process_cnt;
-	u32 isoc_com_start_rx;
-	u32 isoc_sof_start_rx;
-	u32 isoc_in_empty_cnt;
-	u32 isoc_xfer_interval_cnt;
+	u32 isoc_rx_start_cnt;                  /**< ISOC IN intervals resubmitted by the completion */
+	u32 isoc_rx_done_cnt;                   /**< ISOC IN intervals received */
+	u32 isoc_rx_err_cnt;                    /**< ISOC IN intervals failed */
+	u32 isoc_rx_resume_cnt;                 /**< Stalled ISOC IN streams restarted by the combine thread */
+	u32 isoc_in_empty_cnt;                  /**< ISOC IN intervals the device left empty */
 	u32 max_hold_frame_ms;
-	u32 max_combine_cost_us;                // Max combine_urb() cost per URB (us)
-	u32 max_memcpy_cost_us;                 // Max single payload memcpy cost inside combine_urb (us)
-	u32 max_publish_cost_us;                // Max next_frame_buffer (publish + rotate) cost (us)
-	u32 max_batch_drain_us;                 // Max time to drain the whole ready ring in one wake (us)
-	u32 max_batch_cnt;                      // Max URBs drained in one wake (for watermark tuning) (us)
+	u32 max_combine_cost_us;                /**< Max combine_urb() cost per URB (us) */
+	u32 max_memcpy_cost_us;                 /**< Max single payload memcpy cost inside combine_urb (us) */
+	u32 max_publish_cost_us;                /**< Max next_frame_buffer (publish + rotate) cost (us) */
+	u32 max_batch_drain_us;                 /**< Max time to drain the whole ready ring in one wake (us) */
+	u32 max_batch_cnt;                      /**< Max URBs drained in one wake (for watermark tuning) (us) */
 #endif
 } usbh_uvc_host_t;
 
@@ -542,11 +497,14 @@ int usbh_uvc_init(const usbh_uvc_cb_t *cb, const usbh_uvc_config_t *cfg);
 
 /**
  * @brief  Sets video streaming parameters for the interface.
- *         Performs negotiation (PROBE/COMMIT) with the device.
+ *         Performs negotiation (PROBE/COMMIT, SET_INTERFACE) with the device and waits for it.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by its probe/commit and
+ *         SET_INTERFACE requests, each USBH_CTRL_XFER_TIMEOUT_MS.
  * @param[in] para: Pointer to the desired stream parameters.
  * @param[in] stream_index: VideoStreaming stream index, range 0 .. USBH_UVC_VS_DESC_MAX_NUM-1
  *                     (must be 0 for a single-stream camera).
- * @return 0 on success, non-zero on failure.
+ * @return 0 on success, non-zero on failure: -RTK_ERR_BADARG for a bad parameter, -RTK_ERR_IO with
+ *         no device set up or a failed negotiation, -RTK_ERR_NOMEM if the streaming buffers cannot be allocated.
  */
 int usbh_uvc_set_param(usbh_uvc_s_ctx_t *para, u8 stream_index);
 
@@ -554,6 +512,8 @@ int usbh_uvc_set_param(usbh_uvc_s_ctx_t *para, u8 stream_index);
  * @brief  Start video streaming and kick off isochronous data transfer.
  *         Data-flow-axis entry; the stream resources are ready after usbh_uvc_init()
  *         and must be negotiated (usbh_uvc_set_param) first. Pair with usbh_uvc_stop().
+ * @note   Blocking: task context only, not from a class or host callback. A restart after usbh_uvc_stop() waits
+ *         for its SET_INTERFACE, bounded by USBH_CTRL_XFER_TIMEOUT_MS.
  * @param[in] stream_index: VideoStreaming stream index, range 0 .. USBH_UVC_VS_DESC_MAX_NUM-1
  *                     (must be 0 for a single-stream camera).
  * @return 0 on success, non-zero on failure.
@@ -565,6 +525,7 @@ int usbh_uvc_start(u8 stream_index);
  * @param[in] stream_index: VideoStreaming stream index, range 0 .. USBH_UVC_VS_DESC_MAX_NUM-1
  *                     (must be 0 for a single-stream camera).
  * @return Pointer to a valid `usbh_uvc_frame_t` if available, otherwise NULL.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_UVC_GET_FRAME_TIMEOUT.
  * @note   One consumer thread per stream: usbh_uvc_stop() and usbh_uvc_deinit() wait for the
  *         call in progress to return, so they must not be called from inside it.
  */
@@ -587,6 +548,8 @@ int usbh_uvc_put_frame(usbh_uvc_frame_t *frame, u8 stream_index);
  * @brief  Stop video streaming and return to the ready state (resources retained).
  *         Data-flow-axis exit; the stream stays ready and can be re-started with
  *         usbh_uvc_start() without re-init. Pair with usbh_uvc_start().
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the get_frame() call in
+ *         progress and the SET_INTERFACE, USBH_CTRL_XFER_TIMEOUT_MS.
  * @param[in] stream_index: VideoStreaming stream index, range 0 .. USBH_UVC_VS_DESC_MAX_NUM-1
  *                     (must be 0 for a single-stream camera).
  * @return 0 on success, non-zero on failure.
@@ -598,6 +561,8 @@ int usbh_uvc_stop(u8 stream_index);
  *         Releases everything allocated by usbh_uvc_init() (frame buffers, frame
  *         lists, semaphores, mutexes and worker threads / HW channels) for every
  *         stream and wakes up any thread blocked in usbh_uvc_get_frame().
+ * @note   Blocking: task context only, not from a class or host callback. No upper bound: waits for the host task
+ *         to leave the class, see @ref usbh_class_unregister().
  */
 void usbh_uvc_deinit(void);
 

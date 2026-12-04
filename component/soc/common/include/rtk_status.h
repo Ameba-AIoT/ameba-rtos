@@ -76,6 +76,9 @@ enum rtk_error_code {
 	RTK_ERR_WIFI_POWEROFF       = RTK_ERR_WIFI_BASE + 32,   /**< <!-- DIAG: --> Wi-Fi is powered off in IPS(Inactive Power Save) mode, unable to access Wi-Fi registers.*/
 	RTK_ERR_WIFI_TX_BUF_FULL    = RTK_ERR_WIFI_BASE + 33,   /**< <!-- DIAG: --> tx buffer full(hw buffer & skb buffer) */
 	RTK_ERR_WIFI_NOT_INIT       = RTK_ERR_WIFI_BASE + 34,   /**< <!-- DIAG: --> wifi not initial*/
+
+	RTK_ERR_USB_BASE            = 0x2000,
+	RTK_ERR_USB_STALL           = RTK_ERR_USB_BASE + 0x01,  /**< <!-- DIAG: --> USB endpoint halted, the device answered STALL */
 };
 
 /** @} End of WIFI_Exported_Enumeration_Types group*/

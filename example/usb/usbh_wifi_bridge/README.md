@@ -118,6 +118,8 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 For other chips, refer to the AN for setup guide.
 
 # Supported IC

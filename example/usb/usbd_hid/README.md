@@ -81,9 +81,9 @@ None
 			```
 		- If `HID_MOUSE_CMD` in `example_usbd_hid.c` is set to 1 (default), type following command from Ameba LOGUART console to control the PC cursor behavior:
 			```
-			# AT+USBDHID=mouse,<left>,<right>,<middle>,<x>,<y>,<wheel>
+			# AT+USBDHID=mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]
 			```
-			Each command prints `[HID-I] Send mouse data`.
+			Each command prints `[HID-I] Mouse sent`, see [AT commands](#at-commands).
 	- For HID keyboard:
 		- If `HID_CONSTANT_DATA` in `example_usbd_hid.c` is set to 1 (default), key data `aA` will report to PC once Ameba board is connected, just open a text editor on PC and make sure it gets the cursor focus, `aA` is typed into the text editor once per test round (10 rounds).
 			```
@@ -115,9 +115,9 @@ None
 			[HID-I] RX report ID 0x02, <n> bytes, payload[0] 0x01
 			```
 			`<n>` is 64 when the tool pads the Output report to the length the report descriptor declares, as hidapi on Windows does. Output reports whose first byte is not Report ID 2 are dropped silently.
-		- Device TX: type `AT+USBDHID=tx,<len>` in the LOGUART console, then click "Read In Reports" in the HIDPyToy, an Input report with Report ID 1 and `len` bytes of value `len` is read.
+		- Device TX: type `AT+USBDHID=tx[,<len>]` in the LOGUART console, then click "Read In Reports" in the HIDPyToy, an Input report with Report ID 1 and `len` bytes of value `len` is read.
 			```
-			[HID-I] Send vendor report, <len> bytes of payload
+			[HID-I] TX <len> bytes
 			```
 
 4. Host side check:
@@ -142,15 +142,16 @@ None
 	```
 	The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. Each re-attach starts a brand new constant data session, so the `Test round 1/10` ... `Test done` sequence runs again.
 
-# Shell commands
+# AT commands
 
-| Command | Description |
-| --- | --- |
-| `AT+USBDHID=help` or `AT+USBDHID=?` | Print the usage of the commands available in this build. |
-| `AT+USBDHID=mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]` | Send one HID mouse report to the host. Only `<left>` is mandatory, the remaining arguments default to 0. `<left>`/`<right>`/`<middle>`: `0` or `1` (pressed); `<x>`/`<y>`/`<wheel>`: -127..127, the range the mouse report descriptor declares. Any other value is rejected. Only registered on a mouse build with `HID_MOUSE_CMD` set to 1. |
-| `AT+USBDHID=tx[,<len>]` | Send one vendor Input report to the host: Report ID 0x01, then `len` bytes of value `len & 0xFF`, the rest of the 63-byte payload is 0. `len`: 1..63, default 10; any other value is rejected. Only registered on a vendor build. |
+The command name is case-sensitive, the sub commands and values are not. `AT+USBDHID` is registered in every build; a sub command the build has no report for answers `Not support`.
 
-The `AT+USBDHID` command is only registered on a mouse build (with `HID_MOUSE_CMD` set to 1) and on a vendor build, the keyboard and headset buttons builds have no command. A command other than `help` is refused with `[HID-E] Not running` while the example is not running, an unknown sub command prints `[HID-E] Invalid cmd: <cmd>, try AT+USBDHID=help`. The command ends with `OK`, or with `ERROR: <err>` on failure.
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBDHID=mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]` | buttons `0`/`1`, axes `-127`..`127`, omitted args `0` | Mouse build with `HID_MOUSE_CMD` set to 1 only. Send one HID mouse report to the host; only `<left>` is mandatory. The axes are relative moves, the range the mouse report descriptor declares. Prints `Mouse sent`. |
+| `AT+USBDHID=tx[,<len>]` | `1`..`63`, default `10` | Vendor build only. Send one vendor Input report: Report ID 0x01, then `len` bytes of value `len & 0xFF`, the rest of the 63-byte payload is 0. Prints `TX <len> bytes`. |
+| `AT+USBDHID=status` | - | Print `type: mouse\|keyboard\|headset\|vendor`, `host: attached\|detached` and `stack: ready\|down`, one item per line. |
+| `AT+USBDHID=help` | - | Print the usage of this build, also when the example is not running. `?` is the same. |
 
 Examples:
 ```
@@ -161,6 +162,17 @@ AT+USBDHID=mouse,0
 AT+USBDHID=tx,8
 ```
 The first two move the cursor 50 pixels right then 50 pixels up, the next two press and release the left button (a click), the last one sends a vendor Input report carrying 8 bytes of value 8.
+
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running | `[HID-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[HID-E] Invalid cmd: <cmd>, try AT+USBDHID=help` | `ERROR: -2` |
+| `mouse` or `tx` in a build that has no such report | `[HID-E] Not support` | `ERROR: -2` |
+| Bad value | `[HID-E] Usage: AT+USBDHID=<that sub command>` | `ERROR: -2` |
+| The report could not be sent, e.g. the host has not configured the device | `[HID-E] Mouse fail <err>` / `[HID-E] TX fail <err>` | `ERROR: -7` |
 
 # Note
 

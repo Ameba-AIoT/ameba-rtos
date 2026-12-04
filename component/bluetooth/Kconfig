@@ -186,223 +186,226 @@ if BT_EXAMPLE_DEMO_MENU
     endif
 endif
 
-if BT
-    config BT_MESH_PROVISIONER_MENU
-        bool
-        select BT_MESH_PROVISIONER
-        select BT_MESH_PROVISIONER_SUPPORT
+# NOTE: the select-only menu declarations below are deliberately NOT wrapped in
+# "if BT". They must stay active when BT is disabled on this core (BT_MENU=y with
+# BT=n, e.g. an SDN build), so that the CONFIG_BT_*_SUPPORT macros still reach the
+# components sharing bt_api_config.h (such as component/sdn/config/host_bt_feature.h).
+# Do not re-add "if BT" here.
+config BT_MESH_PROVISIONER_MENU
+    bool
+    select BT_MESH_PROVISIONER
+    select BT_MESH_PROVISIONER_SUPPORT
 
-    config BT_MESH_DEVICE_MENU
-        bool
-        select BT_MESH_DEVICE
-        select BT_MESH_DEVICE_SUPPORT
+config BT_MESH_DEVICE_MENU
+    bool
+    select BT_MESH_DEVICE
+    select BT_MESH_DEVICE_SUPPORT
 
-    config BT_MESH_PROVISIONER_SCATTERNET_MENU
-        bool
-        select BT_MESH_PROVISIONER_SCATTERNET
-        select BT_MESH_PROVISIONER_SUPPORT
+config BT_MESH_PROVISIONER_SCATTERNET_MENU
+    bool
+    select BT_MESH_PROVISIONER_SCATTERNET
+    select BT_MESH_PROVISIONER_SUPPORT
 
-    config BT_MESH_DEVICE_SCATTERNET_MENU
-        bool
-        select BT_MESH_DEVICE_SCATTERNET
-        select BT_MESH_DEVICE_SUPPORT
+config BT_MESH_DEVICE_SCATTERNET_MENU
+    bool
+    select BT_MESH_DEVICE_SCATTERNET
+    select BT_MESH_DEVICE_SUPPORT
 
-    config BT_MESH_PROVISIONER_TEST_MENU
-        bool
-        select BT_MESH_PROVISIONER_TEST
-        select BT_MESH_PROVISIONER_SUPPORT
+config BT_MESH_PROVISIONER_TEST_MENU
+    bool
+    select BT_MESH_PROVISIONER_TEST
+    select BT_MESH_PROVISIONER_SUPPORT
 
-    config BT_MESH_DEVICE_TEST_MENU
-        bool
-        select BT_MESH_DEVICE_TEST
-        select BT_MESH_DEVICE_SUPPORT
+config BT_MESH_DEVICE_TEST_MENU
+    bool
+    select BT_MESH_DEVICE_TEST
+    select BT_MESH_DEVICE_SUPPORT
 
-    config BT_ISO_TEST_MENU
-        bool
-        select BT_ISO_TEST
-        select BT_ISO_SUPPORT
+config BT_ISO_TEST_MENU
+    bool
+    select BT_ISO_TEST
+    select BT_ISO_SUPPORT
 
-    config BT_LE_AUDIO_GENERIC_DEMO_MENU
-        bool
-        select BT_LE_AUDIO_GENERIC_DEMO
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
+config BT_LE_AUDIO_GENERIC_DEMO_MENU
+    bool
+    select BT_LE_AUDIO_GENERIC_DEMO
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
 
-    config BT_PBP_MENU
-        bool
-        select BT_PBP
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
+config BT_PBP_MENU
+    bool
+    select BT_PBP
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
 
-    config BT_TMAP_MENU
-        bool
-        select BT_TMAP
-        select BT_TMAP_SUPPORT
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
+config BT_TMAP_MENU
+    bool
+    select BT_TMAP
+    select BT_TMAP_SUPPORT
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
 
-    config BT_GMAP_MENU
-        bool
-        select BT_GMAP
-        select BT_GMAP_SUPPORT
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
+config BT_GMAP_MENU
+    bool
+    select BT_GMAP
+    select BT_GMAP_SUPPORT
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
 
-    config BT_LE_AUDIO_GENERIC_DEMO_PERIPHERAL_MENU
-        bool
-        select BT_LE_AUDIO_GENERIC_DEMO_PERIPHERAL
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
+config BT_LE_AUDIO_GENERIC_DEMO_PERIPHERAL_MENU
+    bool
+    select BT_LE_AUDIO_GENERIC_DEMO_PERIPHERAL
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
 
-    config BT_A2DP_MENU
-        bool
-        select BT_A2DP
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_MENU
+    bool
+    select BT_A2DP
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_HFP_MENU
-        bool
-        select BT_HFP
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_AUDIO_CODEC_CVSD_SUPPORT
-        select BT_PROFILE_HFP_SUPPORT
-        select BT_PROFILE_PBAP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_HFP_MENU
+    bool
+    select BT_HFP
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_AUDIO_CODEC_CVSD_SUPPORT
+    select BT_PROFILE_HFP_SUPPORT
+    select BT_PROFILE_PBAP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_A2DP_HFP_MENU
-        bool
-        select BT_A2DP_HFP
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_AUDIO_CODEC_CVSD_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_HFP_SUPPORT
-        select BT_PROFILE_PBAP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_HFP_MENU
+    bool
+    select BT_A2DP_HFP
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_AUDIO_CODEC_CVSD_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_HFP_SUPPORT
+    select BT_PROFILE_PBAP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_SPP_MENU
-        bool
-        select BT_SPP
-        select BT_PROFILE_SPP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_SPP_MENU
+    bool
+    select BT_SPP
+    select BT_PROFILE_SPP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_RFC_MENU
-        bool
-        select BT_RFC
-        select BT_PROFILE_RFC_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_RFC_MENU
+    bool
+    select BT_RFC
+    select BT_PROFILE_RFC_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_AUDIO_MP_TEST_MENU
-        bool
-        select BT_AUDIO_MP_TEST
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_AUDIO_CODEC_CVSD_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_HFP_SUPPORT
-        select BT_PROFILE_PBAP_SUPPORT
-        select BT_PROFILE_SPP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_AUDIO_MP_TEST_MENU
+    bool
+    select BT_AUDIO_MP_TEST
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_AUDIO_CODEC_CVSD_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_HFP_SUPPORT
+    select BT_PROFILE_PBAP_SUPPORT
+    select BT_PROFILE_SPP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_A2DP_SCATTERNET_MENU
-        bool
-        select BT_A2DP_SCATTERNET
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_SCATTERNET_MENU
+    bool
+    select BT_A2DP_SCATTERNET
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_FUZZ_TEST_MENU
-        bool
-        select BT_FUZZ_TEST
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
-        select BT_ISO_SUPPORT
+config BT_FUZZ_TEST_MENU
+    bool
+    select BT_FUZZ_TEST
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
+    select BT_ISO_SUPPORT
 
-    config BT_A2DP_PBP_MENU
-        bool
-        select BT_A2DP_PBP
-        select BT_LE_AUDIO_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_PBP_MENU
+    bool
+    select BT_A2DP_PBP
+    select BT_LE_AUDIO_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_A2DP_HFP_PBP_MENU
-        bool
-        select BT_A2DP_HFP_PBP
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_AUDIO_CODEC_CVSD_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_HFP_SUPPORT
-        select BT_PROFILE_PBAP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_HFP_PBP_MENU
+    bool
+    select BT_A2DP_HFP_PBP
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_AUDIO_CODEC_CVSD_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_HFP_SUPPORT
+    select BT_PROFILE_PBAP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_A2DP_HFP_PBP_PERIPHERAL_MENU
-        bool
-        select BT_A2DP_HFP_PBP_PERIPHERAL
-        select BT_LE_AUDIO_SUPPORT
-        select BT_APP_AUDIO_DATA_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_AUDIO_CODEC_CVSD_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_HFP_SUPPORT
-        select BT_PROFILE_PBAP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_HFP_PBP_PERIPHERAL_MENU
+    bool
+    select BT_A2DP_HFP_PBP_PERIPHERAL
+    select BT_LE_AUDIO_SUPPORT
+    select BT_APP_AUDIO_DATA_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_AUDIO_CODEC_CVSD_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_HFP_SUPPORT
+    select BT_PROFILE_PBAP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_A2DP_TMAP_MENU
-        bool
-        select BT_A2DP_TMAP
-        select BT_TMAP_SUPPORT
-        select BT_LE_AUDIO_SUPPORT
-        select BT_AUDIO_CODEC_SUPPORT
-        select BT_AUDIO_CODEC_LC3_SUPPORT
-        select BT_AUDIO_CODEC_SBC_SUPPORT
-        select BT_PROFILE_A2DP_SUPPORT
-        select BT_PROFILE_AVRCP_SUPPORT
-        select BT_PROFILE_SDP_SUPPORT
+config BT_A2DP_TMAP_MENU
+    bool
+    select BT_A2DP_TMAP
+    select BT_TMAP_SUPPORT
+    select BT_LE_AUDIO_SUPPORT
+    select BT_AUDIO_CODEC_SUPPORT
+    select BT_AUDIO_CODEC_LC3_SUPPORT
+    select BT_AUDIO_CODEC_SBC_SUPPORT
+    select BT_PROFILE_A2DP_SUPPORT
+    select BT_PROFILE_AVRCP_SUPPORT
+    select BT_PROFILE_SDP_SUPPORT
 
-    config BT_HOGP_ULL_MENU
-        bool
-        select BT_HOGP_ULL
-        select BT_ISO_SUPPORT
-endif
+config BT_HOGP_ULL_MENU
+    bool
+    select BT_HOGP_ULL
+    select BT_ISO_SUPPORT
 
 # Only select item needs following
 config BT_MESH_PROVISIONER
