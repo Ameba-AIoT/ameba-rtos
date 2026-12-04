@@ -100,7 +100,7 @@ static int32_t light_ctl_temperature_trans_step_change(const mesh_model_info_p p
 {
     UNUSED(type);
     int32_t ret = 0;
-    light_ctl_server_set_temperature_t trans_set_data;
+    light_ctl_server_set_temperature_t trans_set_data = {};
     light_ctl_temperature_info_p ptemp_info = pmodel_info->pargs;
     trans_set_data.temperature = ptemp_info->target_temperature;
     trans_set_data.delta_uv = ptemp_info->target_delta_uv;
@@ -142,7 +142,7 @@ static light_ctl_server_get_temperature_t light_ctl_temperature_process(
     temperature_after_set = temperature_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_ctl_server_set_temperature_t trans_set_data;
+    light_ctl_server_set_temperature_t trans_set_data = {};
     trans_set_data.temperature = target_temperature;
     trans_set_data.delta_uv = target_delta_uv;
     trans_set_data.total_time = trans_time;
@@ -247,7 +247,7 @@ static bool light_ctl_temperature_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_ctl_temperature_get_t))
         {
             light_ctl_temperature_info_p ptemp_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (ptemp_info->delay_time > 0)
             {
                 remaining_time = ptemp_info->trans_time;
@@ -311,7 +311,7 @@ static bool light_ctl_temperature_server_receive(mesh_msg_p pmesh_msg)
                 ptemp_info->trans_time = trans_time;
                 ptemp_info->delay_time = delay_time;
 
-                light_ctl_server_get_temperature_t present_temperature;
+                light_ctl_server_get_temperature_t present_temperature = {};
                 light_ctl_temperature_process_result_t result =
                 {
                     .state_changed = FALSE,

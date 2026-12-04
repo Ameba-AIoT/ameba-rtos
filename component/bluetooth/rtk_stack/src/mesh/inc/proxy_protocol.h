@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     proxy_protocol.h
-  * @brief    Head file for proxy protocol.
-  * @details
-  * @author   bill
-  * @date     2016-11-26
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROXY_PROTOCOL_H_
 #define _PROXY_PROTOCOL_H_
 
@@ -217,6 +209,7 @@ bool proxy_ctx_enable_data_out_cccd(uint8_t ctx_id, bool enable);
 bool proxy_ctx_is_data_out_cccd_enabled(uint8_t ctx_id);
 uint8_t proxy_ctx_id_get(gap_sched_link_t link, proxy_ctx_type_t ctx_type);
 void proxy_ctx_disconnect_all(proxy_ctx_type_t ctx_type);
+void proxy_ctx_disconnect_data_out_enabled(void);
 uint8_t proxy_ctx_active_count(proxy_ctx_type_t ctx_type);
 uint8_t proxy_ctx_idle_count(void);
 bool proxy_ctx_free(uint8_t ctx_id);
@@ -254,6 +247,13 @@ bool proxy_cfg_add_remove_addr(uint8_t ctx_id, bool add_remove, uint16_t addr[],
   * @return send result
   */
 bool proxy_cfg_directed_proxy_cap_stat(uint8_t ctx_id, uint16_t net_key_index);
+
+/**
+  * @brief send directed proxy state for every subnet running directed forwarding with directed proxy supported
+  * @param[in] ctx_id: the context idx
+  * @return none
+  */
+void proxy_cfg_directed_proxy_cap_stat_all(uint8_t ctx_id);
 
 /**
   * @brief contorl directed proxy

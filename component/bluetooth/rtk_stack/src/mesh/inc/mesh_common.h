@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_common.h
-  * @brief    Head file for mesh common part.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2015-9-14
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_COMMON_H
 #define _MESH_COMMON_H
 
@@ -84,6 +76,7 @@ typedef enum
     MESH_TICK_TIMEOUT = 21,
     MESH_MODEL_DELAY_EXECUTION_TIMEOUT = 22,
     MESH_TRANS_LPN_POLL_ACK_TIMEOUT = 23,
+    MESH_NODE_RESET_TIMEOUT = 24,
 #if MESH_PRB
     MESH_PRIVATE_BEACON_TIMEOUT = 100,
     MESH_PRIVATE_BEACON_RANDOM_UPDATE_TIMEOUT,

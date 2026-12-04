@@ -100,7 +100,7 @@ static mesh_msg_send_cause_t health_curt_stat(mesh_model_info_p pmodel_info, uin
                                               uint16_t company_id, const uint32_t *fault_array, uint32_t delay_time)
 {
     uint8_t fault_array_len = health_server_fault_count_internal(fault_array);
-    uint16_t msg_len = MEMBER_OFFSET(health_curt_stat_t, fault_array) + fault_array_len;
+    uint16_t msg_len = sizeof(health_curt_stat_t) + fault_array_len;
     health_curt_stat_p phealth_curt_stat = (health_curt_stat_p) plt_malloc(msg_len, RAM_TYPE_DATA_OFF);
     if (phealth_curt_stat == NULL)
     {
@@ -129,7 +129,7 @@ static mesh_msg_send_cause_t health_fault_stat(mesh_msg_p pmesh_msg, uint8_t tes
 {
     mesh_msg_send_cause_t ret;
     uint8_t fault_array_len = health_server_fault_count_internal(fault_array);
-    uint16_t msg_len = MEMBER_OFFSET(health_curt_stat_t, fault_array) + fault_array_len;
+    uint16_t msg_len = sizeof(health_curt_stat_t) + fault_array_len;
     health_curt_stat_p pmsg = (health_curt_stat_p) plt_malloc(msg_len, RAM_TYPE_DATA_OFF);
     if (pmsg == NULL)
     {
@@ -189,7 +189,7 @@ static int32_t health_server_publish(mesh_model_info_p pmodel_info, bool retrans
 static mesh_msg_send_cause_t health_period_stat(mesh_msg_p pmesh_msg, uint8_t fast_period_divisor,
                                                 uint32_t delay_time)
 {
-    health_period_stat_t msg;
+    health_period_stat_t msg = {};
     msg.fast_period_divisor = fast_period_divisor;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_HEALTH_PERIOD_STAT);
     return health_server_send(pmesh_msg, (uint8_t *)&msg, sizeof(health_period_stat_t), delay_time);
@@ -198,7 +198,7 @@ static mesh_msg_send_cause_t health_period_stat(mesh_msg_p pmesh_msg, uint8_t fa
 static mesh_msg_send_cause_t health_attn_stat(mesh_msg_p pmesh_msg, uint8_t attn,
                                               uint32_t delay_time)
 {
-    health_attn_stat_t msg;
+    health_attn_stat_t msg = {};
     msg.attn = attn;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_HEALTH_ATTN_STAT);
     return health_server_send(pmesh_msg, (uint8_t *)&msg, sizeof(health_attn_stat_t), delay_time);
@@ -495,8 +495,8 @@ static bool health_server_receive(mesh_msg_p pmesh_msg)
             }
 				// BT_LOGA("fault array:");
 				// BT_DUMPA("", &fault_status.fault_array[1], fault_status.fault_array[0]);
+            }
         }
-		}
         break;
     default:
         ret = FALSE;

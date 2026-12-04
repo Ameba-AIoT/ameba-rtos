@@ -95,7 +95,7 @@ static mesh_msg_send_cause_t sensor_cadence_status(const mesh_model_info_p pmode
     mesh_msg_send_cause_t ret;
     if (NULL == cadence)
     {
-        sensor_cadence_status_t msg;
+        sensor_cadence_status_t msg = {};
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SENSOR_CADENCE_STATUS);
         msg.property_id = property_id;
         ret = sensor_setup_server_send(pmodel_info, dst, app_key_index, &msg,
@@ -186,7 +186,7 @@ static mesh_msg_send_cause_t sensor_settings_status(const mesh_model_info_p pmod
     mesh_msg_send_cause_t ret;
     if ((NULL == settings) || (0 == num_settings))
     {
-        sensor_settings_status_t msg;
+        sensor_settings_status_t msg = {};
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SENSOR_SETTINGS_STATUS);
         msg.property_id = property_id;
         ret = sensor_setup_server_send(pmodel_info, dst, app_key_index, &msg,
@@ -206,10 +206,11 @@ static mesh_msg_send_cause_t sensor_settings_status(const mesh_model_info_p pmod
         pmsg->property_id = property_id;
 		// uint16_t *pid = pmsg->setting_ids;
         uint8_t *pid = (uint8_t *)pmsg->setting_ids;
-		for (uint16_t i = 0; i < num_settings; ++i) {
-			// *pid ++ = settings[i].setting_property_id; //avoid compile warning
-			memcpy(pid,&settings[i].setting_property_id,2); //avoid crush on kr4
-			// pid++; //avoid compile warning
+        for (uint16_t i = 0; i < num_settings; ++i)
+        {
+            // *pid ++ = settings[i].setting_property_id; //avoid compile warning
+            memcpy(pid,&settings[i].setting_property_id,2); //avoid crush on kr4
+            // pid++; //avoid compile warning
 			pid += 2;
         }
         ret = sensor_setup_server_send(pmodel_info, dst, app_key_index, pmsg, msg_len, delay_time);
@@ -227,7 +228,7 @@ static mesh_msg_send_cause_t sensor_setting_status(const mesh_model_info_p pmode
     mesh_msg_send_cause_t ret;
     if (NULL == setting)
     {
-        sensor_setting_status_t msg;
+        sensor_setting_status_t msg = {};
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SENSOR_SETTING_STATUS);
         msg.property_id = property_id;
         msg.setting_property_id = setting_property_id;
@@ -315,12 +316,21 @@ static bool sensor_check_msg(const mesh_model_info_p pmodel_info, const sensor_c
     const uint8_t *pdata = pmsg->cadence;
     uint8_t trigger_len;
     //RTK porting:avoid when candence length is variable
-	if (SENSOR_TRIGGER_TYPE_CHARACTERISTIC == pmsg->status_trigger_type) {
+    if (SENSOR_TRIGGER_TYPE_CHARACTERISTIC == pmsg->status_trigger_type)
+    {
 		trigger_len = (msg_len - sizeof(uint8_t)) / 4;
-	} else {
+    }
+    else
+    {
         trigger_len = TRIGGER_DELTA_UNITLESS_LEN;
     }
     pdata += (trigger_len * 2);
+
+    /* msg_len excludes the header; the min interval byte must lie inside it */
+    if ((uint16_t)(trigger_len * 2) >= msg_len)
+    {
+        return FALSE;
+    }
 
     if (!IS_STATUS_MIN_INTERVAL_VALID(*pdata))
     {
@@ -358,9 +368,15 @@ static bool sensor_setup_server_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_SENSOR_CADENCE_SET_UNACK:
         {
             sensor_cadence_set_t *pmsg = (sensor_cadence_set_t *)pbuffer;
+
             //RTK porting:avoid when candence length is variable
-			uint16_t msg_len = pmesh_msg->msg_len - sizeof(sensor_cadence_set_t);
-			if (sensor_check_msg(pmodel_info, pmsg, msg_len)) {
+			if (pmesh_msg->msg_len < sizeof(sensor_cadence_set_t))
+            {
+                break;
+            }
+            uint16_t msg_len = pmesh_msg->msg_len - sizeof(sensor_cadence_set_t);
+			if (sensor_check_msg(pmodel_info, pmsg, msg_len))
+            {
                 sensor_cadence_t *cadence = sensor_get_cadence(pmodel_info, pmsg->property_id);
                 if (NULL != cadence)
                 {
@@ -370,12 +386,15 @@ static bool sensor_setup_server_receive(mesh_msg_p pmesh_msg)
                     cadence->status_trigger_type = pmsg->status_trigger_type;
                     //RTK porting:avoid when candence length is variable
 					uint8_t raw_value_len;
-					if (SENSOR_TRIGGER_TYPE_CHARACTERISTIC == pmsg->status_trigger_type) {
-						raw_value_len = (msg_len - sizeof(uint8_t)) / 4;
+                    if (SENSOR_TRIGGER_TYPE_CHARACTERISTIC == pmsg->status_trigger_type)
+                    {
+                        raw_value_len = (msg_len - sizeof(uint8_t)) / 4;
 						cadence->raw_value_len = raw_value_len;
                         trigger_len = cadence->raw_value_len;
-					} else {
-						raw_value_len = (msg_len - sizeof(uint8_t) - 2 * TRIGGER_DELTA_UNITLESS_LEN) / 2;
+                    }
+                    else
+                    {
+                        raw_value_len = (msg_len - sizeof(uint8_t) - 2 * TRIGGER_DELTA_UNITLESS_LEN) / 2;
 						cadence->raw_value_len = raw_value_len;
                         trigger_len = TRIGGER_DELTA_UNITLESS_LEN;
                     }
@@ -481,6 +500,7 @@ static bool sensor_setup_server_receive(mesh_msg_p pmesh_msg)
         break;
     case MESH_MSG_SENSOR_SETTING_SET:
     case MESH_MSG_SENSOR_SETTING_SET_UNACK:
+        if (pmesh_msg->msg_len >= sizeof(sensor_setting_set_t))
         {
             sensor_setting_set_t *pmsg = (sensor_setting_set_t *)pbuffer;
             if (IS_SENSOR_PROPERTY_ID_VALID(pmsg->property_id) &&
