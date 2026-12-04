@@ -1570,7 +1570,7 @@ void nandow_pre_actions(struct nan_customer_nandow *nandow_test)
 		nandow_test->para_len = sizeof(struct rtw_nan_driver_capabilities);
 		break;
 	case RTW_NAN_CMD_NAN_ENABLE:
-		nandow_test->para_len = sizeof(struct rtw_nan_enable);
+		nandow_test->para_len = sizeof(nandow_test->para.nan_enabled.enable);	/* loads only 'enable', every FW accepts 1 byte */
 		break;
 	case RTW_NAN_CMD_CLUSTER_ID:
 		nandow_test->para_len = sizeof(struct rtw_nan_cluster_id);

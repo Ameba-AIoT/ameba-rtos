@@ -33,7 +33,7 @@ static mesh_msg_send_cause_t light_lc_client_send(const mesh_model_info_p pmodel
 mesh_msg_send_cause_t light_lc_mode_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                         uint16_t app_key_index)
 {
-    light_lc_mode_get_t msg;
+    light_lc_mode_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_MODE_GET);
     return light_lc_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -41,7 +41,7 @@ mesh_msg_send_cause_t light_lc_mode_get(const mesh_model_info_p pmodel_info, uin
 mesh_msg_send_cause_t light_lc_mode_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                         uint16_t app_key_index, uint8_t mode, bool ack)
 {
-    light_lc_mode_set_t msg;
+    light_lc_mode_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_MODE_SET);
@@ -57,7 +57,7 @@ mesh_msg_send_cause_t light_lc_mode_set(const mesh_model_info_p pmodel_info, uin
 mesh_msg_send_cause_t light_lc_om_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                       uint16_t app_key_index)
 {
-    light_lc_om_get_t msg;
+    light_lc_om_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_OM_GET);
     return light_lc_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -65,7 +65,7 @@ mesh_msg_send_cause_t light_lc_om_get(const mesh_model_info_p pmodel_info, uint1
 mesh_msg_send_cause_t light_lc_om_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                       uint16_t app_key_index, uint8_t mode, bool ack)
 {
-    light_lc_om_set_t msg;
+    light_lc_om_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_OM_SET);
@@ -81,7 +81,7 @@ mesh_msg_send_cause_t light_lc_om_set(const mesh_model_info_p pmodel_info, uint1
 mesh_msg_send_cause_t light_lc_light_on_off_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index)
 {
-    light_lc_light_on_off_get_t msg;
+    light_lc_light_on_off_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_LIGHT_ON_OFF_GET);
     return light_lc_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -90,7 +90,7 @@ mesh_msg_send_cause_t light_lc_light_on_off_set(const mesh_model_info_p pmodel_i
                                                 uint16_t app_key_index, uint8_t light_on_off, uint8_t tid, bool optional,
                                                 generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_lc_light_on_off_set_t msg;
+    light_lc_light_on_off_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -119,7 +119,7 @@ mesh_msg_send_cause_t light_lc_light_on_off_set(const mesh_model_info_p pmodel_i
 mesh_msg_send_cause_t light_lc_property_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                             uint16_t app_key_index, uint16_t property_id)
 {
-    light_lc_property_get_t msg;
+    light_lc_property_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LC_PROPERTY_GET);
     msg.property_id = property_id;
     return light_lc_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -163,7 +163,7 @@ static bool light_lc_client_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_lc_mode_status_t))
         {
             light_lc_mode_status_t *pmsg = (light_lc_mode_status_t *)pbuffer;
-            light_lc_client_mode_status_t status_data;
+            light_lc_client_mode_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.mode = pmsg->mode;
 
@@ -178,7 +178,7 @@ static bool light_lc_client_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_lc_om_status_t))
         {
             light_lc_om_status_t *pmsg = (light_lc_om_status_t *)pbuffer;
-            light_lc_client_om_status_t status_data;
+            light_lc_client_om_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.mode = pmsg->mode;
 
@@ -192,7 +192,7 @@ static bool light_lc_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_LC_LIGHT_ON_OFF_STATUS:
         {
             light_lc_light_on_off_status_t *pmsg = (light_lc_light_on_off_status_t *)pbuffer;
-            light_lc_client_light_on_off_status_t status_data;
+            light_lc_client_light_on_off_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.present_on_off = pmsg->present_light_on_off;
             status_data.optional = FALSE;
@@ -211,10 +211,13 @@ static bool light_lc_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_LIGHT_LC_PROPERTY_STATUS:
+        /* property value is at most 4 bytes */
+        if (pmesh_msg->msg_len >= sizeof(light_lc_property_status_t) &&
+            pmesh_msg->msg_len <= sizeof(light_lc_property_status_t) + 4)
         {
             light_lc_property_status_t *pmsg = (light_lc_property_status_t *)pbuffer;
             uint8_t value_len = pmesh_msg->msg_len - sizeof(light_lc_property_status_t);
-            light_lc_client_property_status_t status_data;
+            light_lc_client_property_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.property_id = pmsg->property_id;
             status_data.property_value = 0;

@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     blob_transfer_client.c
-* @brief    Source file for blob transfer client model.
-* @details  Data types and external functions declaration.
-* @author   bill
-* @date     2018-5-21
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Add Includes here */
 #include "mesh_api.h"
 #include "blob_transfer.h"
 #include "app_mesh_flags.h"
@@ -35,7 +27,7 @@ static mesh_msg_send_cause_t blob_transfer_client_send(uint16_t dst, uint16_t ap
 
 mesh_msg_send_cause_t blob_transfer_get(uint16_t dst, uint16_t app_key_index)
 {
-    blob_transfer_get_t msg;
+    blob_transfer_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_TRANSFER_GET);
     return blob_transfer_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(blob_transfer_get_t));
 }
@@ -44,7 +36,7 @@ mesh_msg_send_cause_t blob_transfer_start(uint16_t dst, uint16_t app_key_index,
                                           blob_transfer_mode_t mode, uint8_t blob_id[8], uint32_t blob_size, uint8_t block_size_log,
                                           uint16_t client_mtu_size)
 {
-    blob_transfer_start_t msg;
+    blob_transfer_start_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_TRANSFER_START);
     msg.rfu = 0;
     msg.transfer_mode = mode;
@@ -58,7 +50,7 @@ mesh_msg_send_cause_t blob_transfer_start(uint16_t dst, uint16_t app_key_index,
 
 mesh_msg_send_cause_t blob_transfer_cancel(uint16_t dst, uint16_t app_key_index, uint8_t blob_id[8])
 {
-    blob_transfer_cancel_t msg;
+    blob_transfer_cancel_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_TRANSFER_CANCEL);
     memcpy(msg.blob_id, blob_id, sizeof(msg.blob_id));
     return blob_transfer_client_send(dst, app_key_index, (uint8_t *)&msg,
@@ -67,7 +59,7 @@ mesh_msg_send_cause_t blob_transfer_cancel(uint16_t dst, uint16_t app_key_index,
 
 mesh_msg_send_cause_t blob_block_get(uint16_t dst, uint16_t app_key_index)
 {
-    blob_block_get_t msg;
+    blob_block_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_BLOCK_GET);
     return blob_transfer_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(blob_block_get_t));
 }
@@ -75,7 +67,7 @@ mesh_msg_send_cause_t blob_block_get(uint16_t dst, uint16_t app_key_index)
 mesh_msg_send_cause_t blob_block_start(uint16_t dst, uint16_t app_key_index, uint16_t block_num,
                                        uint16_t chunk_size)
 {
-    blob_block_start_t msg;
+    blob_block_start_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_BLOCK_START);
     msg.block_num = block_num;
     msg.chunk_size = chunk_size;
@@ -105,25 +97,36 @@ mesh_msg_send_cause_t blob_chunk_transfer(uint16_t dst, uint16_t app_key_index, 
 
 mesh_msg_send_cause_t blob_info_get(uint16_t dst, uint16_t app_key_index)
 {
-    blob_info_get_t msg;
+    blob_info_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BLOB_INFO_GET);
     return blob_transfer_client_send(dst, app_key_index, (uint8_t *)&msg, sizeof(blob_info_get_t));
 }
 
-static uint16_t utf8_to_num(uint8_t *putf8, uint8_t *len)
+/* decode one number encoded as 1-3 octets, *len is set to 0 on invalid encoding */
+static uint16_t utf8_to_num(uint8_t *putf8, uint16_t remain_len, uint8_t *len)
 {
     uint16_t data = 0;
-    if (*putf8 >= 0xc0)
-    {
-        data = putf8[0] - 0xc0;
-        data <<= 6;
-        data += (putf8[1] - 0x80);
-        *len = 2;
-    }
-    else
+    *len = 0;
+    if (putf8[0] < 0x80)
     {
         data = putf8[0];
         *len = 1;
+    }
+    else if ((putf8[0] & 0xe0) == 0xc0)
+    {
+        if (remain_len >= 2 && (putf8[1] & 0xc0) == 0x80)
+        {
+            data = ((putf8[0] & 0x1f) << 6) | (putf8[1] & 0x3f);
+            *len = 2;
+        }
+    }
+    else if ((putf8[0] & 0xf0) == 0xe0)
+    {
+        if (remain_len >= 3 && (putf8[1] & 0xc0) == 0x80 && (putf8[2] & 0xc0) == 0x80)
+        {
+            data = ((putf8[0] & 0x0f) << 12) | ((putf8[1] & 0x3f) << 6) | (putf8[2] & 0x3f);
+            *len = 3;
+        }
     }
 
     return data;
@@ -136,10 +139,12 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
     switch (pmesh_msg->access_opcode)
     {
     case MESH_MSG_BLOB_TRANSFER_STATUS:
+        if (pmesh_msg->msg_len == MEMBER_OFFSET(blob_transfer_status_t, blob_id) ||
+            pmesh_msg->msg_len == MEMBER_OFFSET(blob_transfer_status_t, blob_size) ||
+            pmesh_msg->msg_len >= sizeof(blob_transfer_status_t))
         {
             blob_transfer_status_t *pmsg = (blob_transfer_status_t *)pbuffer;
-            blob_transfer_client_transfer_status_t status_data;
-            memset(&status_data, 0, sizeof(blob_transfer_client_transfer_status_t));
+            blob_transfer_client_transfer_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.app_key_index = pmesh_msg->app_key_index;
             status_data.status = pmsg->status;
@@ -211,6 +216,7 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_BLOB_BLOCK_STATUS:
+        if (pmesh_msg->msg_len >= sizeof(blob_block_status_t))
         {
             blob_block_status_t *pmsg = (blob_block_status_t *)pbuffer;
             printi("receive blob block status: src 0x%04x, status %d, format %d, block_num %d, chunk_size %d",
@@ -234,7 +240,13 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
 
                     while ((pdata - pmsg->missing_chunks) < data_len)
                     {
-                        *pbuffer ++ = utf8_to_num(pdata, &convert_len);
+                        *pbuffer ++ = utf8_to_num(pdata, data_len - (pdata - pmsg->missing_chunks), &convert_len);
+                        if (convert_len == 0)
+                        {
+                            printe("receive blob block status: invalid encoded missing chunks");
+                            plt_free(pmissing_chunks, RAM_TYPE_DATA_ON);
+                            return true;
+                        }
                         pdata += convert_len;
                         missing_chunks_len ++;
                     }
@@ -264,7 +276,7 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
 
             if (blob_transfer_client.model_data_cb)
             {
-                blob_transfer_client_block_status_t block_data;
+                blob_transfer_client_block_status_t block_data = {};
                 block_data.src = pmesh_msg->src;
                 block_data.app_key_index = pmesh_msg->app_key_index;
                 block_data.status = pmsg->status;
@@ -288,6 +300,7 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_BLOB_PARTIAL_BLOCK_REPORT:
+        if (pmesh_msg->msg_len >= sizeof(blob_partial_block_report_t))
         {
             blob_partial_block_report_t *pmsg = (blob_partial_block_report_t *)pbuffer;
             uint8_t *pdata = pmsg->encoded_missing_chunks;
@@ -307,7 +320,14 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
 
                 while ((pdata - pmsg->encoded_missing_chunks) < data_len)
                 {
-                    *pbuffer ++ = utf8_to_num(pdata, &convert_len);
+                    *pbuffer ++ = utf8_to_num(pdata, data_len - (pdata - pmsg->encoded_missing_chunks),
+                                              &convert_len);
+                    if (convert_len == 0)
+                    {
+                        printe("receive partial block report: invalid encoded missing chunks");
+                        plt_free(pmissing_chunks, RAM_TYPE_DATA_ON);
+                        return true;
+                    }
                     pdata += convert_len;
                     missing_chunks_len ++;
                 }
@@ -315,7 +335,7 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
 
             if (blob_transfer_client.model_data_cb)
             {
-                blob_transfer_client_partial_block_report_t report_data;
+                blob_transfer_client_partial_block_report_t report_data = {};
                 report_data.src = pmesh_msg->src;
                 report_data.app_key_index = pmesh_msg->app_key_index;
                 report_data.pmissing_chunks = pmissing_chunks;
@@ -351,7 +371,7 @@ bool blob_transfer_client_receive(mesh_msg_p pmesh_msg)
 
             if (blob_transfer_client.model_data_cb)
             {
-                blob_transfer_client_info_status_t status_data;
+                blob_transfer_client_info_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.app_key_index = pmesh_msg->app_key_index;
                 status_data.min_block_size_log = pmsg->min_block_size_log;

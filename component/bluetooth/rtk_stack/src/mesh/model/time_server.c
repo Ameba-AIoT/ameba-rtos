@@ -57,7 +57,7 @@ static mesh_msg_send_cause_t time_server_send(mesh_model_info_p pmodel_info,
 mesh_msg_send_cause_t time_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                   uint16_t app_key_index, tai_time_t time, uint32_t delay_time)
 {
-    time_status_t msg;
+    time_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TIME_STATUS);
 
     uint8_t zero_tai_seconds[5] = {0, 0, 0, 0, 0};
@@ -91,7 +91,7 @@ mesh_msg_send_cause_t time_status(mesh_model_info_p pmodel_info, uint16_t dst,
 mesh_msg_send_cause_t time_zone_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                        uint16_t app_key_index, time_zone_t time_zone, uint32_t delay_time)
 {
-    time_zone_status_t msg;
+    time_zone_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TIME_ZONE_STATUS);
     uint8_t *temp = (uint8_t *) & (msg.time_zone_offset_current);
     *((time_zone_t *)temp) = time_zone;
@@ -103,7 +103,7 @@ mesh_msg_send_cause_t time_zone_status(mesh_model_info_p pmodel_info, uint16_t d
 mesh_msg_send_cause_t tai_utc_delta_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                            uint16_t app_key_index, tai_utc_delta_t time_tai_utc_delta, uint32_t delay_time)
 {
-    tai_utc_delta_status_t msg;
+    tai_utc_delta_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TAI_UTC_DELTA_STATUS);
 
     msg.tai_utc_delta_current = time_tai_utc_delta.tai_utc_delta_current;
@@ -176,7 +176,7 @@ static bool time_server_receive(mesh_msg_p pmesh_msg)
                 pmodel_info->model_data_cb(pmodel_info, TIME_SERVER_GET_ROLE, &get_role);
             }
 
-            time_server_status_set_t status_set;
+            time_server_status_set_t status_set = {};
             memcpy(status_set.tai_seconds, pmsg->tai_seconds, 5);
             status_set.subsecond = pmsg->subsecond;
             status_set.uncertainty = pmsg->uncertainty;

@@ -38,7 +38,7 @@ static mesh_msg_send_cause_t subnet_bridge_client_send(uint16_t dst, uint16_t ne
 
 mesh_msg_send_cause_t subnet_bridge_get(uint16_t dst, uint16_t net_key_index)
 {
-    subnet_bridge_get_t msg;
+    subnet_bridge_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SUBNET_BRIDGE_GET);
 
     return subnet_bridge_client_send(dst, net_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -47,7 +47,7 @@ mesh_msg_send_cause_t subnet_bridge_get(uint16_t dst, uint16_t net_key_index)
 mesh_msg_send_cause_t subnet_bridge_set(uint16_t dst, uint16_t net_key_index,
                                         subnet_bridge_state_t state)
 {
-    subnet_bridge_set_t msg;
+    subnet_bridge_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SUBNET_BRIDGE_SET);
     msg.state = state;
 
@@ -57,7 +57,7 @@ mesh_msg_send_cause_t subnet_bridge_set(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t bridging_table_add(uint16_t dst, uint16_t net_key_index, uint8_t directions,
                                          uint16_t net_key_index1, uint16_t net_key_index2, uint16_t addr1, uint16_t addr2)
 {
-    bridging_table_add_t msg;
+    bridging_table_add_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BRIDGING_TABLE_ADD);
     msg.directions = directions;
     msg.net_key_index1 = net_key_index1;
@@ -71,7 +71,7 @@ mesh_msg_send_cause_t bridging_table_add(uint16_t dst, uint16_t net_key_index, u
 mesh_msg_send_cause_t bridging_table_remove(uint16_t dst, uint16_t net_key_index,
                                             uint16_t net_key_index1, uint16_t net_key_index2, uint16_t addr1, uint16_t addr2)
 {
-    bridging_table_remove_t msg;
+    bridging_table_remove_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BRIDGING_TABLE_REMOVE);
     msg.net_key_index[0] = net_key_index1;
     msg.net_key_index[1] = (net_key_index1 >> 8) & 0x0f;
@@ -86,7 +86,7 @@ mesh_msg_send_cause_t bridging_table_remove(uint16_t dst, uint16_t net_key_index
 mesh_msg_send_cause_t bridged_subnets_get(uint16_t dst, uint16_t net_key_index,
                                           subnets_filter_t filter, uint16_t filter_net_key_index, uint8_t start_index)
 {
-    bridged_subnets_get_t msg;
+    bridged_subnets_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BRIDGED_SUBNETS_GET);
     msg.filter = filter;
     msg.prohibited = 0;
@@ -98,7 +98,7 @@ mesh_msg_send_cause_t bridged_subnets_get(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t bridging_table_get(uint16_t dst, uint16_t net_key_index,
                                          uint16_t net_key_index1, uint16_t net_key_index2, uint16_t start_index)
 {
-    bridging_table_get_t msg;
+    bridging_table_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BRIDGING_TABLE_GET);
     msg.net_key_index[0] = net_key_index1;
     msg.net_key_index[1] = (net_key_index1 >> 8) & 0x0f;
@@ -110,7 +110,7 @@ mesh_msg_send_cause_t bridging_table_get(uint16_t dst, uint16_t net_key_index,
 
 mesh_msg_send_cause_t bridging_table_size_get(uint16_t dst, uint16_t net_key_index)
 {
-    bridging_table_size_get_t msg;
+    bridging_table_size_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_BRIDGING_TABLE_SIZE_GET);
     return subnet_bridge_client_send(dst, net_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -148,6 +148,7 @@ static bool subnet_bridge_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_BRIDGED_SUBNETS_LIST:
+        if (pmesh_msg->msg_len >= sizeof(bridged_subnets_list_t))
         {
             // RTK porting: the whole modification for this case is to call event to app
             // bridged_subnets_list_t *pmsg = (bridged_subnets_list_t *)pbuffer;
@@ -156,7 +157,7 @@ static bool subnet_bridge_client_receive(mesh_msg_p pmesh_msg)
             uint16_t subnets_len = pmesh_msg->msg_len - sizeof(bridged_subnets_list_t);
             // uint16_t net_key_index1, net_key_index2;
             // uint8_t *psubnets = pmsg->bridged_subnets_list;
-            for (uint16_t i = 0; i < subnets_len;)
+            for (uint16_t i = 0; i + 3 <= subnets_len;)
             {
                 // net_key_index1 = LE_EXTRN2WORD(psubnets + i) & 0x0fff;
                 // net_key_index2 = (LE_EXTRN2WORD(psubnets + i + 1) >> 4);
@@ -165,10 +166,11 @@ static bool subnet_bridge_client_receive(mesh_msg_p pmesh_msg)
             }
             rtk_bt_mesh_subnet_bridge_client_model_indicate_event(RTK_BT_MESH_SUBNET_BRIDGE_BRIDGED_SUBNETS_CLIENT_MODEL_LIST,
 				(uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_BRIDGED_SUBNETS_LIST),
-				sizeof(bridged_subnets_list_t) - ACCESS_OPCODE_SIZE(MESH_MSG_BRIDGING_TABLE_STATUS) + subnets_len);
+				sizeof(bridged_subnets_list_t) - ACCESS_OPCODE_SIZE(MESH_MSG_BRIDGED_SUBNETS_LIST) + subnets_len);
         }
         break;
     case MESH_MSG_BRIDGING_TABLE_LIST:
+        if (pmesh_msg->msg_len >= sizeof(bridging_table_list_t))
         {
             // RTK porting: the whole modification for this case is to call event to app
             bridging_table_list_t *pmsg = (bridging_table_list_t *)pbuffer;
@@ -176,7 +178,7 @@ static bool subnet_bridge_client_receive(mesh_msg_p pmesh_msg)
             //                 pmsg->status, pmsg->net_key_index1, pmsg->net_key_index2, pmsg->start_index);
             uint16_t addrs_len = pmesh_msg->msg_len - sizeof(bridging_table_list_t);
             bridged_address_entry_t *pentry = (bridged_address_entry_t *)pmsg->bridged_addrs_list;
-            for (uint16_t i = 0; i < addrs_len;)
+            for (uint16_t i = 0; i + sizeof(bridged_address_entry_t) <= addrs_len;)
             {
                 // data_uart_debug("addr1 0x%04x, addr2 0x%04x, directions %d\r\n", pentry->addr1, pentry->addr2,
                 //                 pentry->directions);

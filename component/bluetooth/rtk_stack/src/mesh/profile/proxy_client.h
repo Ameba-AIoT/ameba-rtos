@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     proxy_client.h
-  * @brief    Head file for using proxy service client.
-  * @details  Data structs and external functions declaration.
-  * @author   bill
-  * @date     2016-4-1
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROXY_CLIENT_H_
 #define _PROXY_CLIENT_H_
 
