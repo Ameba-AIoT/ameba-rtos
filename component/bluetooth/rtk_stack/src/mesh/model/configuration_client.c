@@ -48,7 +48,7 @@ static mesh_msg_send_cause_t cfg_client_send(uint16_t dst, uint8_t *pmsg, uint16
 
 mesh_msg_send_cause_t cfg_compo_data_get(uint16_t dst, uint8_t page)
 {
-    cfg_compo_data_get_t msg;
+    cfg_compo_data_get_t msg = {};
     msg.page = page;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_COMPO_DATA_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -56,14 +56,14 @@ mesh_msg_send_cause_t cfg_compo_data_get(uint16_t dst, uint8_t page)
 
 mesh_msg_send_cause_t cfg_beacon_get(uint16_t dst)
 {
-    cfg_beacon_get_t msg;
+    cfg_beacon_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_BEACON_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_beacon_set(uint16_t dst, uint8_t state)
 {
-    cfg_beacon_set_t msg;
+    cfg_beacon_set_t msg = {};
     msg.state = state;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_BEACON_SET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -71,14 +71,14 @@ mesh_msg_send_cause_t cfg_beacon_set(uint16_t dst, uint8_t state)
 
 mesh_msg_send_cause_t cfg_default_ttl_get(uint16_t dst)
 {
-    cfg_default_ttl_get_t msg;
+    cfg_default_ttl_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_DEFAULT_TTL_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_default_ttl_set(uint16_t dst, uint8_t ttl)
 {
-    cfg_default_ttl_set_t msg;
+    cfg_default_ttl_set_t msg = {};
     msg.ttl = ttl;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_DEFAULT_TTL_SET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -86,14 +86,14 @@ mesh_msg_send_cause_t cfg_default_ttl_set(uint16_t dst, uint8_t ttl)
 
 mesh_msg_send_cause_t cfg_proxy_get(uint16_t dst)
 {
-    cfg_proxy_get_t msg;
+    cfg_proxy_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_PROXY_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_proxy_set(uint16_t dst, uint8_t state)
 {
-    cfg_proxy_set_t msg;
+    cfg_proxy_set_t msg = {};
     msg.state = state;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_PROXY_SET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -101,14 +101,14 @@ mesh_msg_send_cause_t cfg_proxy_set(uint16_t dst, uint8_t state)
 
 mesh_msg_send_cause_t cfg_relay_get(uint16_t dst)
 {
-    cfg_relay_get_t msg;
+    cfg_relay_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_RELAY_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_relay_set(uint16_t dst, uint8_t state, uint8_t count, uint8_t steps)
 {
-    cfg_relay_set_t msg;
+    cfg_relay_set_t msg = {};
     msg.state = state;
     msg.count = count;
     msg.steps = steps;
@@ -118,14 +118,14 @@ mesh_msg_send_cause_t cfg_relay_set(uint16_t dst, uint8_t state, uint8_t count, 
 
 mesh_msg_send_cause_t cfg_net_transmit_get(uint16_t dst)
 {
-    cfg_net_transmit_get_t msg;
+    cfg_net_transmit_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_TRANS_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_net_transmit_set(uint16_t dst, uint8_t count, uint8_t steps)
 {
-    cfg_net_transmit_set_t msg;
+    cfg_net_transmit_set_t msg = {};
     msg.count = count;
     msg.steps = steps;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_TRANS_SET);
@@ -134,7 +134,7 @@ mesh_msg_send_cause_t cfg_net_transmit_set(uint16_t dst, uint8_t count, uint8_t 
 
 mesh_msg_send_cause_t cfg_model_pub_get(uint16_t dst, uint16_t element_addr, uint32_t model_id)
 {
-    cfg_model_pub_get_t msg;
+    cfg_model_pub_get_t msg = {};
     msg.element_addr = element_addr;
     msg.model_id = MESH_MODEL_CONVERT(model_id);
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_MODEL_PUB_GET);
@@ -146,7 +146,7 @@ mesh_msg_send_cause_t cfg_model_pub_set(uint16_t dst, uint16_t element_addr, boo
                                         uint8_t *pub_addr, pub_key_info_t pub_key_info, uint8_t pub_ttl, pub_period_t pub_period,
                                         pub_retrans_info_t pub_retrans_info, uint32_t model_id)
 {
-    cfg_model_pub_va_set_t pub_set;
+    cfg_model_pub_va_set_t pub_set = {};
     uint8_t *pbuffer = (uint8_t *)&pub_set;
     uint8_t index;
     if (va_flag)
@@ -185,7 +185,7 @@ mesh_msg_send_cause_t cfg_model_pub_set(uint16_t dst, uint16_t element_addr, boo
 mesh_msg_send_cause_t cfg_model_sub_add(uint16_t dst, uint16_t element_addr, bool va_flag,
                                         uint8_t *addr, uint32_t model_id)
 {
-    cfg_model_sub_va_add_t sub_add;
+    cfg_model_sub_va_add_t sub_add = {};
     uint8_t *pbuffer = (uint8_t *)&sub_add;
     if (va_flag)
     {
@@ -214,7 +214,7 @@ mesh_msg_send_cause_t cfg_model_sub_add(uint16_t dst, uint16_t element_addr, boo
 mesh_msg_send_cause_t cfg_model_sub_delete(uint16_t dst, uint16_t element_addr, bool va_flag,
                                            uint8_t *addr, uint32_t model_id)
 {
-    cfg_model_sub_delete_t sub_delete;
+    cfg_model_sub_delete_t sub_delete = {};
     uint8_t *pbuffer = (uint8_t *)&sub_delete;
     if (va_flag)
     {
@@ -243,7 +243,7 @@ mesh_msg_send_cause_t cfg_model_sub_delete(uint16_t dst, uint16_t element_addr, 
 mesh_msg_send_cause_t cfg_model_sub_delete_all(uint16_t dst, uint16_t element_addr,
                                                uint32_t model_id)
 {
-    cfg_model_sub_delete_all_t msg;
+    cfg_model_sub_delete_all_t msg = {};
     msg.element_addr = element_addr;
     msg.model_id = MESH_MODEL_CONVERT(model_id);
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_MODEL_SUB_DELETE_ALL);
@@ -254,7 +254,7 @@ mesh_msg_send_cause_t cfg_model_sub_delete_all(uint16_t dst, uint16_t element_ad
 mesh_msg_send_cause_t cfg_model_sub_overwrite(uint16_t dst, uint16_t element_addr, bool va_flag,
                                               uint8_t *addr, uint32_t model_id)
 {
-    cfg_model_sub_overwrite_t sub_overwrite;
+    cfg_model_sub_overwrite_t sub_overwrite = {};
     uint8_t *pbuffer = (uint8_t *)&sub_overwrite;
     if (va_flag)
     {
@@ -282,7 +282,7 @@ mesh_msg_send_cause_t cfg_model_sub_overwrite(uint16_t dst, uint16_t element_add
 
 mesh_msg_send_cause_t cfg_model_sub_get(uint16_t dst, uint16_t element_addr, uint32_t model_id)
 {
-    cfg_model_sub_get_t msg;
+    cfg_model_sub_get_t msg = {};
     if (MESH_IS_VENDOR_MODEL(model_id))
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_VENDOR_MODEL_SUB_GET);
@@ -299,7 +299,7 @@ mesh_msg_send_cause_t cfg_model_sub_get(uint16_t dst, uint16_t element_addr, uin
 
 mesh_msg_send_cause_t cfg_net_key_add(uint16_t dst, uint16_t net_key_index, uint8_t net_key[16])
 {
-    cfg_net_key_add_t msg;
+    cfg_net_key_add_t msg = {};
     msg.net_key_index = net_key_index;
     memcpy(msg.net_key, net_key, 16);
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_KEY_ADD);
@@ -308,7 +308,7 @@ mesh_msg_send_cause_t cfg_net_key_add(uint16_t dst, uint16_t net_key_index, uint
 
 mesh_msg_send_cause_t cfg_net_key_update(uint16_t dst, uint16_t net_key_index, uint8_t net_key[16])
 {
-    cfg_net_key_update_t msg;
+    cfg_net_key_update_t msg = {};
     msg.net_key_index = net_key_index;
     memcpy(msg.net_key, net_key, 16);
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_KEY_UPDATE);
@@ -317,7 +317,7 @@ mesh_msg_send_cause_t cfg_net_key_update(uint16_t dst, uint16_t net_key_index, u
 
 mesh_msg_send_cause_t cfg_net_key_delete(uint16_t dst, uint16_t net_key_index)
 {
-    cfg_net_key_delete_t msg;
+    cfg_net_key_delete_t msg = {};
     msg.net_key_index = net_key_index;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_KEY_DELETE);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -325,7 +325,7 @@ mesh_msg_send_cause_t cfg_net_key_delete(uint16_t dst, uint16_t net_key_index)
 
 mesh_msg_send_cause_t cfg_net_key_get(uint16_t dst)
 {
-    cfg_net_key_get_t msg;
+    cfg_net_key_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NET_KEY_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
@@ -333,7 +333,7 @@ mesh_msg_send_cause_t cfg_net_key_get(uint16_t dst)
 mesh_msg_send_cause_t cfg_app_key_add(uint16_t dst, uint16_t net_key_index, uint16_t app_key_index,
                                       uint8_t app_key[16])
 {
-    cfg_app_key_add_t msg;
+    cfg_app_key_add_t msg = {};
     msg.key_index[0] = net_key_index & 0xff;
     msg.key_index[1] = ((net_key_index >> 8) & 0x0f) + ((app_key_index & 0x0f) << 4);
     msg.key_index[2] = (app_key_index >> 4) & 0xff;
@@ -345,7 +345,7 @@ mesh_msg_send_cause_t cfg_app_key_add(uint16_t dst, uint16_t net_key_index, uint
 mesh_msg_send_cause_t cfg_app_key_update(uint16_t dst, uint16_t net_key_index,
                                          uint16_t app_key_index, uint8_t app_key[16])
 {
-    cfg_app_key_update_t msg;
+    cfg_app_key_update_t msg = {};
     msg.key_index[0] = net_key_index & 0xff;
     msg.key_index[1] = ((net_key_index >> 8) & 0x0f) + ((app_key_index & 0x0f) << 4);
     msg.key_index[2] = (app_key_index >> 4) & 0xff;
@@ -357,7 +357,7 @@ mesh_msg_send_cause_t cfg_app_key_update(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t cfg_app_key_delete(uint16_t dst, uint16_t net_key_index,
                                          uint16_t app_key_index)
 {
-    cfg_app_key_delete_t msg;
+    cfg_app_key_delete_t msg = {};
     msg.key_index[0] = net_key_index & 0xff;
     msg.key_index[1] = ((net_key_index >> 8) & 0x0f) + ((app_key_index & 0x0f) << 4);
     msg.key_index[2] = (app_key_index >> 4) & 0xff;
@@ -367,7 +367,7 @@ mesh_msg_send_cause_t cfg_app_key_delete(uint16_t dst, uint16_t net_key_index,
 
 mesh_msg_send_cause_t cfg_app_key_get(uint16_t dst, uint16_t net_key_index)
 {
-    cfg_app_key_get_t msg;
+    cfg_app_key_get_t msg = {};
     msg.net_key_index = net_key_index;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_APP_KEY_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -375,7 +375,7 @@ mesh_msg_send_cause_t cfg_app_key_get(uint16_t dst, uint16_t net_key_index)
 
 mesh_msg_send_cause_t cfg_node_identity_get(uint16_t dst, uint16_t net_key_index)
 {
-    cfg_node_identity_get_t msg;
+    cfg_node_identity_get_t msg = {};
     msg.net_key_index = net_key_index;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NODE_IDENTITY_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -383,7 +383,7 @@ mesh_msg_send_cause_t cfg_node_identity_get(uint16_t dst, uint16_t net_key_index
 
 mesh_msg_send_cause_t cfg_node_identity_set(uint16_t dst, uint16_t net_key_index, uint8_t identity)
 {
-    cfg_node_identity_set_t msg;
+    cfg_node_identity_set_t msg = {};
     msg.net_key_index = net_key_index;
     msg.identity = identity;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NODE_IDENTITY_SET);
@@ -394,7 +394,7 @@ mesh_msg_send_cause_t cfg_model_app_bind(uint16_t dst, uint16_t element_addr,
                                          uint16_t app_key_index,
                                          uint32_t model_id)
 {
-    cfg_model_app_bind_t msg;
+    cfg_model_app_bind_t msg = {};
     msg.element_addr = element_addr;
     msg.app_key_index = app_key_index;
     msg.model_id = MESH_MODEL_CONVERT(model_id);
@@ -407,7 +407,7 @@ mesh_msg_send_cause_t cfg_model_app_unbind(uint16_t dst, uint16_t element_addr,
                                            uint16_t app_key_index,
                                            uint32_t model_id)
 {
-    cfg_model_app_unbind_t msg;
+    cfg_model_app_unbind_t msg = {};
     msg.element_addr = element_addr;
     msg.app_key_index = app_key_index;
     msg.model_id = MESH_MODEL_CONVERT(model_id);
@@ -418,7 +418,7 @@ mesh_msg_send_cause_t cfg_model_app_unbind(uint16_t dst, uint16_t element_addr,
 
 mesh_msg_send_cause_t cfg_model_app_get(uint16_t dst,  uint16_t element_addr, uint32_t model_id)
 {
-    cfg_model_app_get_t msg;
+    cfg_model_app_get_t msg = {};
     if (MESH_IS_VENDOR_MODEL(model_id))
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_VENDOR_MODEL_APP_GET);
@@ -435,21 +435,21 @@ mesh_msg_send_cause_t cfg_model_app_get(uint16_t dst,  uint16_t element_addr, ui
 
 mesh_msg_send_cause_t cfg_node_reset(uint16_t dst)
 {
-    cfg_node_reset_t msg;
+    cfg_node_reset_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_NODE_RESET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_frnd_get(uint16_t dst)
 {
-    cfg_frnd_get_t msg;
+    cfg_frnd_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_FRND_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
 
 mesh_msg_send_cause_t cfg_frnd_set(uint16_t dst, uint8_t state)
 {
-    cfg_frnd_set_t msg;
+    cfg_frnd_set_t msg = {};
     msg.state = state;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_FRND_SET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -457,7 +457,7 @@ mesh_msg_send_cause_t cfg_frnd_set(uint16_t dst, uint8_t state)
 
 mesh_msg_send_cause_t cfg_lpn_poll_timeout_get(uint16_t dst, uint16_t lpn_addr)
 {
-    cfg_lpn_poll_timeout_get_t msg;
+    cfg_lpn_poll_timeout_get_t msg = {};
     msg.lpn_addr = lpn_addr;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_LPN_POLL_TO_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -465,7 +465,7 @@ mesh_msg_send_cause_t cfg_lpn_poll_timeout_get(uint16_t dst, uint16_t lpn_addr)
 
 mesh_msg_send_cause_t cfg_key_refresh_phase_get(uint16_t dst, uint16_t net_key_index)
 {
-    cfg_key_refresh_phase_get_t msg;
+    cfg_key_refresh_phase_get_t msg = {};
     msg.net_key_index = net_key_index;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_KEY_REFRESH_PHASE_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
@@ -473,7 +473,7 @@ mesh_msg_send_cause_t cfg_key_refresh_phase_get(uint16_t dst, uint16_t net_key_i
 
 mesh_msg_send_cause_t cfg_key_refresh_phase_set(uint16_t dst, uint16_t net_key_index, uint8_t state)
 {
-    cfg_key_refresh_phase_set_t msg;
+    cfg_key_refresh_phase_set_t msg = {};
     msg.net_key_index = net_key_index;
     msg.state = state;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_KEY_REFRESH_PHASE_SET);
@@ -482,7 +482,7 @@ mesh_msg_send_cause_t cfg_key_refresh_phase_set(uint16_t dst, uint16_t net_key_i
 
 mesh_msg_send_cause_t cfg_hb_pub_get(uint16_t dst)
 {
-    cfg_hb_pub_get_t msg;
+    cfg_hb_pub_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_HB_PUB_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
@@ -491,7 +491,7 @@ mesh_msg_send_cause_t cfg_hb_pub_set(uint16_t dst, uint16_t dst_pub, uint8_t cou
                                      uint8_t period_log,
                                      uint8_t ttl, hb_pub_features_t features, uint16_t net_key_index)
 {
-    cfg_hb_pub_set_t msg;
+    cfg_hb_pub_set_t msg = {};
     msg.dst = dst_pub;
     msg.count_log = count_log;
     msg.period_log = period_log;
@@ -504,7 +504,7 @@ mesh_msg_send_cause_t cfg_hb_pub_set(uint16_t dst, uint16_t dst_pub, uint8_t cou
 
 mesh_msg_send_cause_t cfg_hb_sub_get(uint16_t dst)
 {
-    cfg_hb_sub_get_t msg;
+    cfg_hb_sub_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_CFG_HB_SUB_GET);
     return cfg_client_send(dst, (uint8_t *)&msg, sizeof(msg));
 }
@@ -512,7 +512,7 @@ mesh_msg_send_cause_t cfg_hb_sub_get(uint16_t dst)
 mesh_msg_send_cause_t cfg_hb_sub_set(uint16_t dst, uint16_t src, uint16_t dst_set,
                                      uint8_t period_log)
 {
-    cfg_hb_sub_set_t msg;
+    cfg_hb_sub_set_t msg = {};
     msg.src = src;
     msg.dst = dst_set;
     msg.period_log = period_log;
@@ -528,6 +528,7 @@ bool cfg_client_receive(mesh_msg_p pmesh_msg)
     switch (pmesh_msg->access_opcode)
     {
     case MESH_MSG_CFG_BEACON_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_beacon_stat_t))
         {
             parse = TRUE;
             // RTK porting:call event to app
@@ -540,6 +541,7 @@ bool cfg_client_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_CFG_COMPO_DATA_STAT:
+        if (pmesh_msg->msg_len >= sizeof(cfg_compo_data_stat_t))
         {
             // RTK porting:the whole modification for this case is to call event to app
             cfg_compo_data_stat_t *pmsg = (cfg_compo_data_stat_t *)pbuffer;
@@ -549,7 +551,9 @@ bool cfg_client_receive(mesh_msg_p pmesh_msg)
                 uint8_t element_index = 0;
                 uint8_t *pdata = pmsg->data;
                 uint8_t *pend = pbuffer + pmesh_msg->msg_len;
-                if (pmesh_msg->msg_len < (MEMBER_OFFSET(cfg_compo_data_stat_t, data) + 10))
+                cfg_compo_data_stat_call_t pdata_test = {0};
+                uint32_t length = sizeof(cfg_compo_data_stat_call_t); //length is ignored by glue when flag == 0
+                if (pmesh_msg->msg_len < (sizeof(cfg_compo_data_stat_t) + 10))
                 {
                     goto compo_data_end;
                 }
@@ -591,18 +595,17 @@ bool cfg_client_receive(mesh_msg_p pmesh_msg)
                         // data_uart_debug("\tv:");
                         for (model_num = 0; model_num < vendor_model_num; model_num++, pdata += 4)
                         {
-                            // data_uart_debug(" 0x%08x", (unsigned int)LE_EXTRN2DWORD(pdata));
+                            // data_uart_debug(" 0x%08x", LE_EXTRN2DWORD(pdata));
                         }
                         // data_uart_debug("\r\n");
                     }
                     element_index++;
                 }
-                cfg_compo_data_stat_call_t pdata_test;
                 pdata_test.page = pmsg->page;
                 pdata_test.msg_len = pmesh_msg->msg_len;
                 pdata_test.src = pmesh_msg->src;
                 pdata_test.flag = 0;
-                uint32_t length = pmesh_msg->msg_len + 9; //for ipc test
+                length = pmesh_msg->msg_len + 9; //for ipc test
                 pdata_test.length = length - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_COMPO_DATA_STAT);
                 pdata_test.flag = 1;
                 pdata_test.data = (uint8_t *) & (pmsg->data);
@@ -612,7 +615,7 @@ bool cfg_client_receive(mesh_msg_p pmesh_msg)
                 break;
 compo_data_end:
                 parse = FALSE;
-                // BT_LOGE("cdp0 of 0x%04x invalid!\r\n", pmesh_msg->src);
+                // data_uart_debug("cdp0 of 0x%04x invalid!\r\n", pmesh_msg->src);
                 pdata_test.flag = 0;
                 rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_COMPO_DATA_STAT,
                         (uint8_t *)(&pdata_test) + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_COMPO_DATA_STAT),
@@ -621,50 +624,56 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_DEFAULT_TTL_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_default_ttl_stat_t))
         {
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_DEFAULT_TTL_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_DEFAULT_TTL_STAT),
                     sizeof(cfg_default_ttl_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_DEFAULT_TTL_STAT));
             parse = TRUE;
-		//  cfg_default_ttl_stat_t *pmsg = (cfg_default_ttl_stat_t *)pbuffer;
-		//  BT_LOGA("default ttl: %d\r\n", pmsg->ttl);
+            // cfg_default_ttl_stat_t *pmsg = (cfg_default_ttl_stat_t *)pbuffer;
+            // data_uart_debug("default ttl: %d\r\n", pmsg->ttl);
         }
         break;
     case MESH_MSG_CFG_PROXY_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_proxy_stat_t))
         {
             parse = TRUE;
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_PROXY_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_PROXY_STAT),
                     sizeof(cfg_proxy_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_PROXY_STAT));
-		//	cfg_proxy_stat_t *pmsg = (cfg_proxy_stat_t *)pbuffer;
-		//	BT_LOGA("proxy state: %d\r\n", pmsg->state);
+            // cfg_proxy_stat_t *pmsg = (cfg_proxy_stat_t *)pbuffer;
+            // data_uart_debug("proxy state: %d\r\n", pmsg->state);
         }
         break;
     case MESH_MSG_CFG_RELAY_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_relay_stat_t))
         {
             parse = TRUE;
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_RELAY_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_RELAY_STAT),
                     sizeof(cfg_relay_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_RELAY_STAT));
-		// cfg_relay_stat_t *pmsg = (cfg_relay_stat_t *)pbuffer;
-		// BT_LOGA("relay state: %d, count = %d step = %d\r\n", pmsg->state, pmsg->count, pmsg->steps);
+            // cfg_relay_stat_t *pmsg = (cfg_relay_stat_t *)pbuffer;
+            // data_uart_debug("relay state: %d, count = %d step = %d\r\n", pmsg->state, pmsg->count, pmsg->steps);
         }
         break;
     case MESH_MSG_CFG_NET_TRANS_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_net_transmit_stat_t))
         {
             parse = TRUE;
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_TRANSMIT_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NET_TRANS_STAT),
                     sizeof(cfg_net_transmit_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NET_TRANS_STAT));
-		// cfg_net_transmit_stat_t *pmsg = (cfg_net_transmit_stat_t *)pbuffer;
-		// BT_LOGA("net transmit state: count = %d step = %d\r\n", pmsg->count, pmsg->steps);
+            // cfg_net_transmit_stat_t *pmsg = (cfg_net_transmit_stat_t *)pbuffer;
+            // data_uart_debug("net transmit state: count = %d step = %d\r\n", pmsg->count, pmsg->steps);
         }
         break;
     case MESH_MSG_CFG_MODEL_PUB_STAT:
+        /* model id is 2 or 4 bytes */
+        if (pmesh_msg->msg_len >= sizeof(cfg_model_pub_stat_t) - 2)
         {
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_MODEL_PUB_STAT,
@@ -673,7 +682,6 @@ compo_data_end:
             cfg_model_pub_stat_t *pmsg = (cfg_model_pub_stat_t *)pbuffer;
             if (pmsg->stat == MESH_MSG_STAT_SUCCESS)
             {
-                parse = TRUE;
                 // data_uart_debug("Pub stat: pub addr = 0x%04x ttl = %d!\r\n", pmsg->pub_addr, pmsg->pub_ttl);
             }
             else
@@ -683,6 +691,8 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_MODEL_SUB_STAT:
+        /* model id is 2 or 4 bytes */
+        if (pmesh_msg->msg_len >= sizeof(cfg_model_sub_stat_t) - 2)
         {
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_MODEL_SUB_STAT,
@@ -706,24 +716,35 @@ compo_data_end:
             // RTK porting:the whole modification for this case is to call event to app
             cfg_model_sub_list_t *pmsg = (cfg_model_sub_list_t *)pbuffer;
             uint32_t event_code;
+            uint16_t len = MEMBER_OFFSET(cfg_model_sub_list_t,
+                                         model_id) + (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_SUB_LIST ? 2 : 4);
+            if (pmesh_msg->msg_len < len)
+            {
+                break;
+            }
             if (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_SUB_LIST) {
                 event_code = RTK_BT_MESH_CONFIG_MODEL_SIG_MODEL_SUB_LIST;
             } else {
                 event_code = RTK_BT_MESH_CONFIG_MODEL_VENDOR_MODEL_SUB_LIST;
             }
-            if (pmsg->stat == MESH_MSG_STAT_SUCCESS) {
+            if (pmsg->stat == MESH_MSG_STAT_SUCCESS)
+            {
                 parse = TRUE;
                 uint32_t model_id = pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_SUB_LIST ?
                                     MESH_MODEL_TRANSFORM(pmsg->model_id) : pmsg->model_id;
                 // data_uart_debug("Model sub list: sr 0x%04x element idx %d model id 0x%08x\r\n\t", pmesh_msg->src,
                 //                 pmsg->element_addr - pmesh_msg->src, model_id);
-                uint16_t len = MEMBER_OFFSET(cfg_model_sub_list_t,
-                                             model_id) + (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_SUB_LIST ? 2 : 4);
                 pbuffer += len;
 
                 uint16_t addr_count = (pmesh_msg->msg_len - len + 1) / 2;
 
-                uint16_t model_sub_list[addr_count + 8];
+                uint32_t length = sizeof(uint16_t) * (addr_count + 8);
+                uint16_t *model_sub_list = (uint16_t *)plt_zalloc(length, RAM_TYPE_DATA_ON);
+                if (NULL == model_sub_list)
+                {
+                    BT_LOGE("[%s] Alloc list buffer fail\r\n", __func__);
+                    break;
+                }
                 model_sub_list[0] = pmsg->stat;
                 model_sub_list[1] = pmesh_msg->src;
                 uint32_t *len_call = (uint32_t *) & model_sub_list[2];
@@ -732,14 +753,14 @@ compo_data_end:
                 *model_id_pointer = model_id;
                 model_sub_list[6] = pmsg->element_addr - pmesh_msg->src;
                 model_sub_list[7] = addr_count;
-                uint8_t count = 0;
-                for (uint8_t loop = 0; loop < pmesh_msg->msg_len - len; loop += 2, count++)
+                uint16_t count = 0;
+                for (uint16_t loop = 0; loop + 2 <= pmesh_msg->msg_len - len; loop += 2, count++)
                 {
                     model_sub_list[count + 8] = LE_EXTRN2WORD(pbuffer + loop);
                     // data_uart_debug(" 0x%04x", LE_EXTRN2WORD(pbuffer + loop));
                 }
-                uint32_t length = sizeof(uint16_t) * (addr_count + 8); 
-                rtk_bt_mesh_config_client_model_indicate_event(event_code, &model_sub_list, length);
+                rtk_bt_mesh_config_client_model_indicate_event(event_code, model_sub_list, length);
+                plt_free(model_sub_list, RAM_TYPE_DATA_ON);
                 // data_uart_debug("\r\n");
             }
             else
@@ -760,7 +781,8 @@ compo_data_end:
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_KEY_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NET_KEY_STAT),
                     sizeof(cfg_net_key_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NET_KEY_STAT));
-            if (pmesh_msg->msg_len == sizeof(cfg_net_key_stat_t)) {
+            if (pmesh_msg->msg_len == sizeof(cfg_net_key_stat_t))
+            {
                 cfg_net_key_stat_t *pmsg = (cfg_net_key_stat_t *)pbuffer;
                 if (pmsg->stat == MESH_MSG_STAT_SUCCESS)
                 {
@@ -775,19 +797,25 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_NET_KEY_LIST:
+        if (pmesh_msg->msg_len >= sizeof(cfg_net_key_list_t))
         {
             // RTK porting:the whole modification for this case is to call event to app
-            pbuffer += MEMBER_OFFSET(cfg_net_key_list_t, net_key_indexes);
-            uint16_t len = pmesh_msg->msg_len - MEMBER_OFFSET(cfg_net_key_list_t, net_key_indexes);
+            pbuffer += sizeof(cfg_net_key_list_t);
+            uint16_t len = pmesh_msg->msg_len - sizeof(cfg_net_key_list_t);
             uint8_t remainder = len % 3;
             if (remainder == 0 || remainder == 2)
             {
                 parse = TRUE;
                 uint16_t key_count = len / 3 * 2 + (remainder != 0);
-                uint16_t net_key_list[key_count + 4]; 
+                uint32_t length = sizeof(uint16_t) * (key_count + 4);
+                uint16_t *net_key_list = (uint16_t *)plt_zalloc(length, RAM_TYPE_DATA_ON);
+                if (NULL == net_key_list)
+                {
+                    BT_LOGE("[%s] Alloc list buffer fail\r\n", __func__);
+                    break;
+                }
                 net_key_list[0] = 1;
                 net_key_list[1] = key_count; 
-                uint32_t length = sizeof(uint16_t) * (key_count + 4); 
                 /*if uint32_t * len_call = (uint32_t *) &net_key_list[1],
                   when you do *len_call = length ,will cause 'Store address misaligned'
                 */
@@ -812,7 +840,8 @@ compo_data_end:
                     count_flag++;
                     // data_uart_debug(" 0x%03x", key_index);
                 }
-                rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_KEY_LIST, &net_key_list, length);
+                rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_KEY_LIST, net_key_list, length);
+                plt_free(net_key_list, RAM_TYPE_DATA_ON);
                 // data_uart_debug("\r\n");
             }
             else
@@ -849,17 +878,24 @@ compo_data_end:
 
         break;
     case MESH_MSG_CFG_APP_KEY_LIST:
+        if (pmesh_msg->msg_len >= sizeof(cfg_app_key_list_t))
         {
             // RTK porting:the whole modification for this case is to call event to app
             cfg_app_key_list_t *pmsg = (cfg_app_key_list_t *)pbuffer;
-            pbuffer += MEMBER_OFFSET(cfg_app_key_list_t, app_key_indexes);
-            uint16_t len = pmesh_msg->msg_len - MEMBER_OFFSET(cfg_app_key_list_t, app_key_indexes);
+            pbuffer += sizeof(cfg_app_key_list_t);
+            uint16_t len = pmesh_msg->msg_len - sizeof(cfg_app_key_list_t);
             uint8_t remainder = len % 3;
             if (pmsg->stat == MESH_MSG_STAT_SUCCESS && (remainder == 0 || remainder == 2))
             {
                 parse = TRUE;
                 uint16_t key_count = len / 3 * 2 + (remainder != 0);
-                uint16_t app_key_list[key_count + 5];
+                uint32_t length = sizeof(uint16_t) * (key_count + 5);
+                uint16_t *app_key_list = (uint16_t *)plt_zalloc(length, RAM_TYPE_DATA_ON);
+                if (NULL == app_key_list)
+                {
+                    BT_LOGE("[%s] Alloc list buffer fail\r\n", __func__);
+                    break;
+                }
                 app_key_list[0] = 1;
                 app_key_list[1] = pmsg->net_key_index;
                 uint32_t *len_call = (uint32_t *) & app_key_list[2];
@@ -868,7 +904,7 @@ compo_data_end:
                 // data_uart_debug("AppKey List: NetKeyIndex = 0x%03x num = %d!\r\n\t", pmsg->net_key_index,
                 //                 key_count);
                 uint16_t count_flag = 5; 
-                for (uint16_t loop = 0; loop < key_count; loop++)
+             for (uint16_t loop = 0; loop < key_count; loop++)
                 {
                     uint16_t offset = (loop >> 1) * 3;
                     uint16_t key_index;
@@ -886,8 +922,8 @@ compo_data_end:
                     count_flag++;
                 }
                 // data_uart_debug("\r\n");
-                uint32_t length = sizeof(uint16_t) * (key_count + 5); 
-                rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_APP_KEY_LIST, &app_key_list, length);
+                rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_APP_KEY_LIST, app_key_list, length);
+                plt_free(app_key_list, RAM_TYPE_DATA_ON);
             }
             else
             {
@@ -903,10 +939,11 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_NODE_IDENTITY_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_node_identity_stat_t))
         {
             // RTK porting:call event to app
             cfg_node_identity_stat_t *pmsg = (cfg_node_identity_stat_t *)pbuffer;
-            rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NODE_IDENTITY_STAT,
+                        rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NODE_IDENTITY_STAT,
                     (uint8_t *) pbuffer + ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NODE_IDENTITY_STAT),
                     sizeof(cfg_node_identity_stat_t) - ACCESS_OPCODE_SIZE(MESH_MSG_CFG_NODE_IDENTITY_STAT));
             if (pmsg->stat == MESH_MSG_STAT_SUCCESS)
@@ -922,6 +959,8 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_MODEL_APP_STAT:
+        /* model id is 2 or 4 bytes */
+        if (pmesh_msg->msg_len >= sizeof(cfg_model_app_stat_t) - 2)
         {
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_MODEL_APP_STAT,
@@ -945,6 +984,10 @@ compo_data_end:
             // RTK porting:the whole modification for this case is to call event to app
             cfg_model_app_list_t *pmsg = (cfg_model_app_list_t *)pbuffer;
             uint32_t event_code;
+            if (pmesh_msg->msg_len < MEMBER_OFFSET(cfg_model_app_list_t,
+                                                   model_id) + (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_APP_LIST ? 2 : 4)) {
+                break;
+            }
             if (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_APP_LIST) {
                 event_code = RTK_BT_MESH_CONFIG_MODEL_SIG_MODEL_APP_LIST;
             } else {
@@ -954,6 +997,10 @@ compo_data_end:
                                 MESH_MODEL_TRANSFORM(pmsg->model_id) : pmsg->model_id;
             uint8_t header_len = MEMBER_OFFSET(cfg_model_app_list_t,
                                                model_id) + (pmesh_msg->access_opcode == MESH_MSG_CFG_SIG_MODEL_APP_LIST ? 2 : 4);
+            if (pmesh_msg->msg_len < header_len)
+            {
+                break;
+            }
             pbuffer += header_len;
             uint16_t len = pmesh_msg->msg_len - header_len;
             uint8_t remainder = len % 3;
@@ -961,7 +1008,13 @@ compo_data_end:
             {
                 parse = TRUE;
                 uint16_t key_count = len / 3 * 2 + (remainder != 0);
-                uint16_t model_app_list[key_count + 7]; 
+                uint32_t length = sizeof(uint16_t) * (key_count + 7);
+                uint16_t *model_app_list = (uint16_t *)plt_zalloc(length, RAM_TYPE_DATA_ON);
+                if (NULL == model_app_list)
+                {
+                    BT_LOGE("[%s] Alloc list buffer fail\r\n", __func__);
+                    break;
+                }
                 model_app_list[0] = 1;
 
                 model_app_list[1] = pmsg->element_addr - pmesh_msg->src;
@@ -991,8 +1044,8 @@ compo_data_end:
                     count_flag++;
                 }
                 // data_uart_debug("\r\n");
-                uint32_t length = sizeof(uint16_t) * (key_count + 7); 
-			    rtk_bt_mesh_config_client_model_indicate_event(event_code, &model_app_list, length);
+                rtk_bt_mesh_config_client_model_indicate_event(event_code, model_app_list, length);
+                plt_free(model_app_list, RAM_TYPE_DATA_ON);
             }
             else
             {
@@ -1020,6 +1073,7 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_FRND_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_frnd_stat_t))
         {
             parse = TRUE;
             // RTK porting:call event to app
@@ -1031,6 +1085,7 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_LPN_POLL_TO_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_lpn_poll_timeout_stat_t))
         {
             // RTK porting:call event to app
             rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_LPN_POLL_TO_STAT,
@@ -1043,9 +1098,9 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_KEY_REFRESH_PHASE_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_key_refresh_phase_stat_t))
         {
             // RTK porting:call event to app
-            // BT_LOGA("receive key refresh phase stat stat\r\n");
             cfg_key_refresh_phase_stat_t *pmsg = (cfg_key_refresh_phase_stat_t *)pbuffer;
             cfg_key_refresh_phase_stat_t_call pdata;
             pdata.stat = pmsg->stat;
@@ -1069,6 +1124,7 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_HB_PUB_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_hb_pub_stat_t))
         {
             // RTK porting:call event to app
             cfg_hb_pub_stat_t *pmsg = (cfg_hb_pub_stat_t *)pbuffer;
@@ -1089,6 +1145,7 @@ compo_data_end:
         }
         break;
     case MESH_MSG_CFG_HB_SUB_STAT:
+        if (pmesh_msg->msg_len == sizeof(cfg_hb_sub_stat_t))
         {
             // RTK porting:call event to app
             cfg_hb_sub_stat_t *pmsg = (cfg_hb_sub_stat_t *)pbuffer;

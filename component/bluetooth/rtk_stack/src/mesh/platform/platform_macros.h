@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     platform_macros.h
-  * @brief    Head file for platform macros.
-  * @details  Compile, mathematic etc related
-  * @author   bill
-  * @date     2017-3-3
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _PLATFORM_MACROS_H_
 #define _PLATFORM_MACROS_H_
@@ -37,13 +30,13 @@ extern "C"  {
 #endif
 
 #ifndef __INLINE
-#if   defined(__CC_ARM)
+#if   defined ( __CC_ARM )
 #define __INLINE            __inline
-#elif defined(__ARMCC_VERSION) && (__ARMCC_VERSION >= 6010050)
+#elif defined (__ARMCC_VERSION) && (__ARMCC_VERSION >= 6010050)
 #define __INLINE            __inline
-#elif defined(__GNUC__)
+#elif defined ( __GNUC__ )
 #define __INLINE            __inline
-#elif defined(__ICCARM__)
+#elif defined( __ICCARM__ )
 #define __INLINE            inline
 #endif
 #endif
@@ -190,10 +183,10 @@ extern "C"  {
 #error "Unsupported ARM compiler version"
 #define __get_lr()              0
 #endif
-#elif defined(__GNUC__)
+#elif defined (__GNUC__)
 //#include "cmsis_gcc.h"
 #define __get_lr()              0//((uint32_t)__builtin_return_address(0))
-#elif defined(__ICCARM__)
+#elif defined (__ICCARM__)
 #include "cmsis_iccarm.h"
 #define __get_lr()              (__get_LR())
 #else

@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     platform_types.h
-  * @brief    Head file for platform types.
-  * @details  Basic types related.
-  * @author   bill
-  * @date     2017-3-3
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _PLATFORM_TYPES_H_
 #define _PLATFORM_TYPES_H_

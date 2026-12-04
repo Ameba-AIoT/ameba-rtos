@@ -74,7 +74,7 @@ mesh_msg_send_cause_t light_hsl_hue_stat(mesh_model_info_p pmodel_info, uint16_t
                                          uint16_t app_key_index, uint16_t present_hue, bool optional, uint16_t target_hue,
                                          generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    light_hsl_hue_stat_t msg;
+    light_hsl_hue_stat_t msg = {};
     uint32_t len;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_HUE_STAT);
     msg.present_hue = present_hue;
@@ -145,7 +145,7 @@ static int32_t light_hsl_hue_trans_step_change(const mesh_model_info_p pmodel_in
 {
     UNUSED(type);
     int32_t ret = MODEL_SUCCESS;
-    light_hsl_server_set_hue_t trans_set_data;
+    light_hsl_server_set_hue_t trans_set_data = {};
     light_hsl_hue_info_t *phue_info = pmodel_info->pargs;
     if (NULL == phue_info)
     {
@@ -185,7 +185,7 @@ static uint16_t light_hsl_hue_process(const mesh_model_info_p pmodel_info,
     hue_after_set = hue_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_hsl_server_set_hue_t trans_set_data;
+    light_hsl_server_set_hue_t trans_set_data = {};
     trans_set_data.hue = target_hue;
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
@@ -285,7 +285,7 @@ static bool light_hsl_hue_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_hsl_hue_get_t))
         {
             light_hsl_hue_info_t *phue_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (phue_info->delay_time > 0)
             {
                 remaining_time = phue_info->trans_time;

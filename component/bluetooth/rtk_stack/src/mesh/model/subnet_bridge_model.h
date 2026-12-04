@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     subnet_bridge_model.h
-* @brief    Head file for private beacon models.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2021-01-08
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _SUBNET_BRIDGE_MODEL_H_
 #define _SUBNET_BRIDGE_MODEL_H_

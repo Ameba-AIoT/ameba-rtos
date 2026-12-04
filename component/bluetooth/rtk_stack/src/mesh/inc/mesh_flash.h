@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_flash.h
-  * @brief    Head file for mesh flash storage.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2017-2-21
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_FLASH_H
 #define _MESH_FLASH_H
 
@@ -163,7 +155,7 @@ void mesh_flash_reg_access_cb(mesh_flash_access_cb_t cb);
   * @brief load the node state from the NVM
   *
   * It can be used to get the node state in advance of mesh_init.
-  * !!!Attention: the API shall be called after all the models have bee registered!!!
+  * !!!Attention: the API shall be called after all the models have been registered!!!
   *
   * @return the node state
   */

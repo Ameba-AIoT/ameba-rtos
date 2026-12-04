@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     gap_wrapper.h
-  * @brief    Head file for GAP roles used in mesh.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2015-10-28
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _GAP_WRAPPER_H
 #define _GAP_WRAPPER_H

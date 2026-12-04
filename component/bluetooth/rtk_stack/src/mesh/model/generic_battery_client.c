@@ -49,7 +49,7 @@ static mesh_msg_send_cause_t generic_battery_client_send(const mesh_model_info_p
 mesh_msg_send_cause_t generic_battery_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                           uint16_t app_key_index)
 {
-    generic_battery_get_t msg;
+    generic_battery_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_BATTERY_GET);
     return generic_battery_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }

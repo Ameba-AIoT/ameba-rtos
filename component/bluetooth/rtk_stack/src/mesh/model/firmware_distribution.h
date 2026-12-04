@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     firmware_distribution.h
-* @brief    Head file for firmware distribution models.
-* @details  Data types and external functions declaration.
-* @author   bill
-* @date     2018-5-21
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _FIRMWARE_DISTRIBUTION_H
 #define _FIRMWARE_DISTRIBUTION_H
 
