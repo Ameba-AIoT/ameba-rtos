@@ -22,13 +22,13 @@ target_sources(${c_CURRENT_IMAGE} PRIVATE
     ${c_CMPT_USRCFG_DIR}/ameba_bootcfg.c
     ${c_CMPT_BOOTLOADER_DIR}/bootloader_clk.c
 
-    ${c_CMPT_USB_DIR}/hal/amebagreen2_usb.c
-    ${c_CMPT_USB_DIR}/common/usb_os.c
-    ${c_CMPT_USB_DIR}/common/usb_hal.c
-    ${c_CMPT_USB_DIR}/common/usb_phy.c
+    ${c_CMPT_USB_DIR}/common/hal/amebagreen2_usb.c
+    ${c_CMPT_USB_DIR}/common/core/usb_os.c
+    ${c_CMPT_USB_DIR}/common/core/usb_hal.c
+    ${c_CMPT_USB_DIR}/common/core/usb_phy.c
 )
 
-target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common)
+target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common/core)
 
 ###############################  GENERATE IMAGE  ###################################
 

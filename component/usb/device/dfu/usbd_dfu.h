@@ -214,7 +214,7 @@ typedef struct {
 	/**
 	 * @brief  Called from reconf_task when the device needs to re-enumerate in DFU
 	 *         mode (CONFIG_USBD_DFU_WILL_DETACH=y only).  dfu->mode is already
-	 *         USBD_DFU_PROTOCOL_DFU when this fires.  The application must respond
+	 *         USB_DFU_PROTOCOL_DFU when this fires.  The application must respond
 	 *         from a separate task: call usbd_dfu_deinit(), usbd_deinit(),
 	 *         usbd_init(), then usbd_dfu_init() to force re-enumeration.
 	 *         usbd_dfu_deinit() waits for reconf_task to exit, so calling it from
@@ -249,7 +249,7 @@ typedef struct {
 	/* DFU state */
 	usb_dfu_state_t    state;
 	usbd_dfu_status_t  status;
-	u8                 mode;            /* Run-Time/DFU mode reconf: current descriptor set, USBD_DFU_PROTOCOL_RUNTIME or _DFU */
+	u8                 mode;            /* Run-Time/DFU mode reconf: current descriptor set, USB_DFU_PROTOCOL_RUNTIME or USB_DFU_PROTOCOL_DFU */
 	u8                 from_composite;  /**< Flag indicating if part of a composite device. */
 	u8                 itf_str_idx;     /**< iInterface string index from usbd_add_str(), 0 for none. */
 

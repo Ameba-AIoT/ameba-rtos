@@ -10,8 +10,11 @@ target_sources(
 target_include_directories(
     ${CURRENT_LIB_NAME} PRIVATE
 
-    ${BASEDIR}/component/usb/common
+    ${BASEDIR}/component/usb/common/core
+    ${BASEDIR}/component/usb/common/class
+    ${BASEDIR}/component/usb/common/app
     ${BASEDIR}/component/usb/host/core
+    ${BASEDIR}/component/usb/host/common/cdc
     ${BASEDIR}/component/usb/host/rndis
 )
 

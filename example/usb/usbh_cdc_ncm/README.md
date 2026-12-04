@@ -151,6 +151,8 @@ Replace `<PC_IP>` with the PC address and `<BOARD_IP>` with the address printed 
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 For other chips, refer to the AN for setup guide.
 
 # Supported IC

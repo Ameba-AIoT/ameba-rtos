@@ -143,15 +143,28 @@ The APN of the EG915 is hard-coded as `orange.m2m.spec` in `composite_quectel_eg
 
 	When the host core resets or power-cycles the dongle by itself (e.g. after a transfer error, or `AT+USBHACMECM=hotplug`), the stack is kept and only the dial is redone: `DETACH` is followed by the dial log and `[COMP-I] Reset done`, without `DEINIT`/`Free heap`/`INIT`.
 
-# Shell commands
+# AT commands
 
-The 4G dongle (CDC ACM + ECM) host is driven with `AT+USBHACMECM`. Type the AT commands on the LOGUART console. Parameters are comma separated; the command name is case-sensitive, the parameters are not. `AT+USBHACMECM=help` prints the usage, every command ends with `OK` or `ERROR: <code>`. Except `help`, the commands are refused with `Not running` while the example is not running.
+The 4G dongle (CDC ACM + ECM) host is driven with `AT+USBHACMECM`, typed on the LOGUART console. The command name is case-sensitive, the sub commands and values are not.
 
-| Command | Description |
-| --- | --- |
-| `AT+USBHACMECM=help` or `AT+USBHACMECM=?` | Print the usage. |
-| `AT+USBHACMECM=send,<at>` | Send one AT command, CR LF appended, to the 4G dongle over its CDC ACM port, e.g. `AT+USBHACMECM=send,AT+CSQ`. `<at>` is taken exactly as typed, commas included, e.g. `AT+USBHACMECM=send,AT+CGDCONT=1,"IP","cmnet"`. At most 1022 characters, and the whole line has to fit the 127-byte console buffer. Only for Quectel, Fibocom LE271 and SIMCOM SIM767X dongles; the send is retried up to 10 times at 1 s interval, so the console can block for about 10 s. The command logs `At cmd(<at>)`, `Pre AtCmd` and `AT cmd(<at>) done`; the reply of the dongle is printed at debug level only. |
-| `AT+USBHACMECM=hotplug` | Have the host core power-cycle the dongle through VBUS (`usbh_dev_power_cycle()`): the dongle drops off the bus and is enumerated again, the USB stack is kept. Needs a set-up dongle. Prints `[COMP-W] Not support` and `OK` unless `CONFIG_USBH_COMP_GPIO_POWER_CTRL` is set to 1. It is a `#define` in `example_usbh_composite_cdc_acm_ecm.c` (default 0), not a Kconfig option; when set, the power-control GPIO `CONFIG_USBH_COMP_USB_DEV_PWR_CTRL_GPIO` (`_PA_3`) is registered as the VBUS switch of the host core, which then also power-cycles a dongle that no longer answers a port reset. |
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBHACMECM=send,<at>` | at most 1022 chars | Send one AT command, CR LF appended, to the 4G dongle over its CDC ACM port, e.g. `AT+USBHACMECM=send,AT+CSQ`. `<at>` is taken exactly as typed, commas included, e.g. `AT+USBHACMECM=send,AT+CGDCONT=1,"IP","cmnet"`; the whole line has to fit the 127-byte console buffer. Only for Quectel, Fibocom LE271 and SIMCOM SIM767X dongles; the send is retried up to 10 times at 1 s interval, so the console can block for about 10 s. Prints `Sent <at>`; the reply of the dongle is printed at debug level only. |
+| `AT+USBHACMECM=hotplug` | - | Have the host core power-cycle the dongle through VBUS (`usbh_dev_power_cycle()`): the dongle drops off the bus and is enumerated again, the USB stack is kept. Prints `Hotplug started`. Needs `USBH_COMP_GPIO_POWER_CTRL` set to 1, a `#define` in `example_usbh_composite_cdc_acm_ecm.c` (default 0), not a Kconfig option; when set, the power-control GPIO `USBH_COMP_USB_DEV_PWR_CTRL_GPIO` (`_PA_3`) is registered as the VBUS switch of the host core, which then also power-cycles a dongle that no longer answers a port reset. |
+| `AT+USBHACMECM=status` | - | Print `device: attached\|detached`, `vid: <vid>`, `pid: <pid>`, `ecm: ready\|not ready` and `link: up\|down`, one item per line. |
+| `AT+USBHACMECM=help` | - | Print the usage, also when the example is not running. `?` is the same. |
+
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running | `[COMP-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[COMP-E] Invalid cmd: <cmd>, try AT+USBHACMECM=help` | `ERROR: -2` |
+| No dongle set up, or a dongle `send` does not support | `[COMP-E] No device` | `ERROR: -7` |
+| Bad value, or `<at>` too long | `[COMP-E] Usage: AT+USBHACMECM=<that sub command>` / `[COMP-E] Cmd too long <len>` | `ERROR: -2` |
+| `hotplug` without GPIO power control | `[COMP-E] Not support` | `ERROR: -2` |
+| The command could not be sent, or the power cycle was refused | `[COMP-E] Send fail <err>` / `[COMP-E] Hotplug fail <err>` | `ERROR: -7` |
 
 # Note
 

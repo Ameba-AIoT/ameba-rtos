@@ -53,6 +53,9 @@
 #define USBD_UAC_DEMUX_CH_DEBUG                   1
 #define USBD_UAC_PLAY_MAX_TRACK_CHANNEL           2U
 
+// Without an audio framework the playback thread only counts the data, printed once per interval
+#define USBD_UAC_PLAY_LOG_INTERVAL_MS             10000U
+
 // Print a summary of the playback feedback once per interval: the min and max value sent and the
 // average water level. Debug only, CONFIG_USBD_UAC_PLAY_FEEDBACK with an audio track
 #define USBD_UAC_PLAY_FEEDBACK_DEBUG              0
@@ -138,10 +141,9 @@ typedef struct {
 
 /* Private function prototypes -----------------------------------------------*/
 
-#if USBD_UAC_ENABLE_RECORD
-static int uac_cmd_record(u16 argc, char *argv[]);
-static void uac_cmd_record_at(u16 argc, char **argv);
-#endif
+static void uac_cmd_usage(void);
+static int uac_cmd(u16 argc, char *argv[]);
+static void uac_atcmd(u16 argc, char **argv);
 
 static int uac_cb_init(void);
 static int uac_cb_deinit(void);
@@ -180,6 +182,13 @@ static usb_app_ctx_t uac_app;
 static rtos_sema_t uac_ready_sema;
 static __IO u8 uac_task_exiting = 0;
 static __IO u8 uac_player_stop = 0;
+/* 1 from the SET_CONFIGURATION of the host to the next detach, refer to uac_cb_set_config() */
+static __IO u8 uac_host_configured = 0U;
+/* Last mute the host set and whether it set a volume, USBD_UAC_STATE_UNSET until it sets one. The
+   volume itself is read in dB, refer to uac_print_volume() */
+#define USBD_UAC_STATE_UNSET                      0xFFU
+static __IO u8 uac_host_mute = USBD_UAC_STATE_UNSET;
+static __IO u8 uac_host_volume = USBD_UAC_STATE_UNSET;
 
 /* Serialize the USB stack bring up/tear down against the worker threads: the player
  * thread holds uac_play_lock for a playback session, the record thread holds
@@ -300,17 +309,18 @@ static usbd_uac_cb_t uac_cb = {
 
 #if USBD_UAC_ENABLE_RECORD
 static rtos_sema_t uac_record_start_sema;
+/* Record switch of AT+USBDUAC=record: set by the shell thread, cleared by the record thread when a
+   session ends on a detach or a stop, under RTOS_CRITICAL_USB */
+static __IO u8 uac_record_on = 0U;
 #endif
 
 /* Exported variables --------------------------------------------------------*/
 
-#if USBD_UAC_ENABLE_RECORD
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
 const log_item_t usbd_uac_cmd_table[] = {
-	{"+USBDUAC", uac_cmd_record_at},
+	{"+USBDUAC", uac_atcmd},
 };
-#endif /* USBD_UAC_ENABLE_RECORD */
 
 /* Private functions ---------------------------------------------------------*/
 
@@ -413,7 +423,7 @@ static int uac_cb_deinit(void)
   */
 static int uac_cb_set_config(void)
 {
-	//usb ready
+	uac_host_configured = 1U;
 	return RTK_SUCCESS;
 }
 
@@ -429,6 +439,9 @@ static void uac_cb_status_changed(u8 old_status, u8 status)
 {
 	UNUSED(old_status);
 
+	if (status == USBD_ATTACH_STATUS_DETACHED) {
+		uac_host_configured = 0U;
+	}
 #if USBD_UAC_HOTPLUG
 	uac_attach_status = status;
 	rtos_sema_give(uac_attach_status_changed_sema);
@@ -548,8 +561,7 @@ static void example_usbd_uac_hotplug_thread(void *param)
   */
 static void uac_cb_mute_changed(u8 mute)
 {
-	UNUSED(mute);
-	// RTK_LOGS(TAG, RTK_LOG_INFO, "USBD set mute %d\n", mute);
+	uac_host_mute = mute;
 }
 
 /**
@@ -561,8 +573,7 @@ static void uac_cb_mute_changed(u8 mute)
   */
 static void uac_cb_volume_changed(u8 volume)
 {
-	UNUSED(volume);
-	// RTK_LOGS(TAG, RTK_LOG_INFO, "USBD set volume %d\n", volume);
+	uac_host_volume = volume;
 }
 
 #ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
@@ -749,9 +760,15 @@ static void example_audio_track_play(void)
 	uac_play_format_t play_format;
 #else
 	u32 total_len = 0;
-	u32 read_cnt = 0;
+	u32 log_ms = 0U;
 #endif
 	u32 read_dat_len = 0;
+#if defined(CONFIG_SUPPORT_AUDIO_FOR_USB) && defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
+	/* Gain set on the AudioTrack, refer to usbd_uac_get_play_gain() */
+	u32 play_gain = USBD_UAC_GAIN_UNITY;
+	u32 gain;
+	int32_t vol_ret;
+#endif
 
 #ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
 	/* One consistent snapshot: format_changed() rewrites the fields from the ISR */
@@ -856,6 +873,20 @@ static void example_audio_track_play(void)
 	while ((uac_task_exiting != 1) && (uac_player_stop != 1) && (uac_app.quit == 0U)) {
 		read_dat_len = usbd_uac_read(recv_buf, USB_AUDIO_BUF_SIZE * 2, 500, NULL);
 		if (read_dat_len > 0) {
+			/* The host mutes and sets the volume on the Feature Unit and keeps streaming: the mixer
+			   applies it as the track volume, the passthrough version (no track volume) scales the data */
+#if defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
+			gain = usbd_uac_get_play_gain();
+			if (gain != play_gain) {
+				vol_ret = AudioTrack_SetVolume(audio_track, (float)gain / (float)USBD_UAC_GAIN_UNITY, (float)gain / (float)USBD_UAC_GAIN_UNITY);
+				/* Retried on the next read when refused */
+				if (vol_ret == AUDIO_OK) {
+					play_gain = gain;
+				}
+			}
+#else
+			usbd_uac_apply_play_ctrl(recv_buf, read_dat_len);
+#endif
 #if USBD_UAC_DEMUX_CH_DEBUG
 			if (play_track_channel == track_channel) {
 				uac_track_write(audio_track, recv_buf, read_dat_len);
@@ -894,13 +925,14 @@ static void example_audio_track_play(void)
 	audio_track = NULL;
 #else
 	total_len = 0;
-	read_cnt = 0;
+	log_ms = rtos_time_get_current_system_time_ms();
 	while ((uac_task_exiting != 1) && (uac_player_stop != 1) && (uac_app.quit == 0U)) {
 		read_dat_len = usbd_uac_read(recv_buf, USB_AUDIO_BUF_SIZE * 2, 500, NULL);
-		read_cnt ++;
 		if (read_dat_len > 0) {
 			total_len += read_dat_len;
-			if (read_cnt % 200 == 0) {
+			/* At most one line per interval: a read returns about 1 ms of audio */
+			if ((rtos_time_get_current_system_time_ms() - log_ms) >= USBD_UAC_PLAY_LOG_INTERVAL_MS) {
+				log_ms = rtos_time_get_current_system_time_ms();
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Audio track get %d %d\n", read_dat_len, total_len);
 			}
 		} else {
@@ -948,8 +980,7 @@ static void example_usbd_uac_audio_track_thread(void *param)
 }
 
 #if USBD_UAC_ENABLE_RECORD
-/* Replays a synthetic 1 kHz tone as the microphone (USB IN) source, once triggered
- * by the "USBDUAC record" console command. */
+/* Replays the built-in clip as the microphone (USB IN) source while AT+USBDUAC=record is on */
 static void example_usbd_uac_record_thread(void *param)
 {
 	u32 offset;
@@ -970,7 +1001,8 @@ static void example_usbd_uac_record_thread(void *param)
 		   uac_task_exiting before it asks for the lock, so the loop below always
 		   leaves and the wait is bounded. */
 		rtos_mutex_take(uac_record_lock, RTOS_MAX_TIMEOUT);
-		if (uac_stack_ready == 0U) {
+		/* Switched off again before this session started */
+		if ((uac_stack_ready == 0U) || (uac_record_on == 0U)) {
 			rtos_mutex_give(uac_record_lock);
 			continue;
 		}
@@ -978,6 +1010,7 @@ static void example_usbd_uac_record_thread(void *param)
 		/* Fails before the host has configured the device: the record ring would stay unsized */
 		if (usbd_uac_start_record() != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "UAC start record fail\n");
+			uac_record_on = 0U;
 			rtos_mutex_give(uac_record_lock);
 			continue;
 		}
@@ -985,7 +1018,7 @@ static void example_usbd_uac_record_thread(void *param)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "UAC record start\n");
 		offset = 0U;
 		tx_fail_cnt = 0U;
-		while ((uac_task_exiting == 0) && (uac_app.quit == 0U)) {
+		while ((uac_record_on != 0U) && (uac_task_exiting == 0) && (uac_app.quit == 0U)) {
 			/* One ms of audio per call, the clip loops. A live stream tolerates a lost chunk, so
 			   keep the 1 ms pace and only report the first failure of a run, to stay off the
 			   console at 1 kHz. */
@@ -1004,6 +1037,13 @@ static void example_usbd_uac_record_thread(void *param)
 			rtos_time_delay_ms(USBD_UAC_RECORD_CHUNK_DELAY_MS);
 		}
 		usbd_uac_stop_record();
+		/* A detach or a stop ends the session for good: the switch reads off until the next record,1 */
+		rtos_critical_enter(RTOS_CRITICAL_USB);
+		if ((uac_task_exiting != 0) || (uac_app.quit != 0U)) {
+			uac_record_on = 0U;
+		}
+		rtos_critical_exit(RTOS_CRITICAL_USB);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "UAC record stop\n");
 		rtos_mutex_give(uac_record_lock);
 	}
 
@@ -1012,36 +1052,177 @@ static void example_usbd_uac_record_thread(void *param)
 	rtos_task_delete(NULL);
 }
 
+#endif /* USBD_UAC_ENABLE_RECORD */
+
+/**
+  * @brief  Parse a switch parameter
+  * @param  arg: Parameter, 0|1|on|off, case-insensitive
+  * @param  val: Result, 0 or 1
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG for anything else
+  */
+static int uac_parse_bool(const char *arg, u8 *val)
+{
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
+	}
+	if ((_stricmp(arg, "1") == 0) || (_stricmp(arg, "on") == 0)) {
+		*val = 1U;
+	} else if ((_stricmp(arg, "0") == 0) || (_stricmp(arg, "off") == 0)) {
+		*val = 0U;
+	} else {
+		return -RTK_ERR_BADARG;
+	}
+
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Print the AT+USBDUAC usage
+  * @retval None
+  */
+static void uac_cmd_usage(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDUAC=<cmd>[,<args>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  record[,<0|1|on|off>]  Loop the built-in clip on the mic (USB IN) stream, or stop it; default 1\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status                 Print the host, mute, volume and record state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help                   Print this help\n");
+}
+
+/**
+  * @brief  Print the playback volume the host set, in whole dB
+  * @note   The host sends dB, its slider percent maps to dB by a curve of its own, so dB is what both
+  *         sides agree on, refer to usbd_uac_get_play_volume()
+  * @param  prefix: Text before the value
+  * @retval None
+  */
+static void uac_print_volume(const char *prefix)
+{
+	s16 volume = usbd_uac_get_play_volume();
+	s32 db;
+
+	if ((u16)volume == USBD_UAC_VOLUME_SILENCE) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "%s-inf dB\n", prefix);
+		return;
+	}
+
+	/* 1/256 dB, rounded to the nearest dB */
+	db = ((s32)volume + ((volume < 0) ? -128 : 128)) / 256;
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s%d dB\n", prefix, (int)db);
+}
+
+/**
+  * @brief  Print the AT+USBDUAC=status lines
+  * @retval None
+  */
+static void uac_cmd_status(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "host: %s\n", (uac_host_configured != 0U) ? "configured" : "not configured");
+	if (uac_host_mute == USBD_UAC_STATE_UNSET) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "mute: -\n");
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "mute: %s\n", (uac_host_mute != 0U) ? "on" : "off");
+	}
+	if (uac_host_volume == USBD_UAC_STATE_UNSET) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "vol: -\n");
+	} else {
+		uac_print_volume("vol: ");
+	}
+#if USBD_UAC_ENABLE_RECORD
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record: %s\n", (uac_record_on != 0U) ? "on" : "off");
+#else
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record: not support\n");
+#endif
+}
+
+/**
+  * @brief  AT+USBDUAC=record[,<0|1|on|off>]
+  * @note   Shell thread. Switching on wakes the record thread, which streams until record,0, a detach or a
+  *         stop; switching it on again while on, or off while off, changes nothing.
+  * @param  argc: Parameter count, the subcommand included
+  * @param  argv: Parameters
+  * @retval Status
+  */
 static int uac_cmd_record(u16 argc, char *argv[])
+{
+#if USBD_UAC_ENABLE_RECORD
+	u8 on = 1U;
+	u8 was;
+
+	if (uac_host_configured == 0U) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Host not connected\n");
+		return -RTK_ERR_IO;
+	}
+	if ((argc > 2U) || ((argc == 2U) && (uac_parse_bool(argv[1], &on) != RTK_SUCCESS))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDUAC=record[,<0|1|on|off>]\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	rtos_critical_enter(RTOS_CRITICAL_USB);
+	was = uac_record_on;
+	uac_record_on = on;
+	rtos_critical_exit(RTOS_CRITICAL_USB);
+	/* NULL only if the example never created it; once created it is never deleted, refer to
+	   uac_free_resource(), so the handle cannot be freed under this shell thread */
+	if ((on != 0U) && (was == 0U)) {
+		if ((uac_record_start_sema == NULL) || (rtos_sema_give(uac_record_start_sema) != RTK_SUCCESS)) {
+			uac_record_on = 0U;
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Record fail %d\n", -RTK_ERR_IO);
+			return -RTK_ERR_IO;
+		}
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Record %s\n", (on != 0U) ? "on" : "off");
+
+	return RTK_SUCCESS;
+#else
+	UNUSED(argc);
+	UNUSED(argv);
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+	return -RTK_ERR_BADARG;
+#endif
+}
+
+/**
+  * @brief  AT+USBDUAC dispatcher
+  * @param  argc: Parameter count, the subcommand included
+  * @param  argv: Parameters, argv[0] the subcommand
+  * @retval Status
+  */
+static int uac_cmd(u16 argc, char *argv[])
 {
 	const char *cmd = (argc != 0U) ? argv[0] : NULL;
 
-	if ((cmd == NULL) || (_stricmp(cmd, "record") != 0) || (argc != 1U)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDUAC=<cmd>\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  record   Loop the built-in \"Realtek\" clip on the mic (USB IN) stream once the host\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "           configured it; each call queues one more session\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  help     Print this help\n");
-		return ((cmd != NULL) && ((_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0))) ? RTK_SUCCESS : -RTK_ERR_BADARG;
+	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
+		uac_cmd_usage();
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 
-	/* NULL only if the example never created it; once created it is never deleted, refer to
-	   uac_free_resource(), so the handle cannot be freed under this shell thread. */
-	if ((uac_record_start_sema == NULL) || (uac_stack_ready == 0U) || (uac_app.quit != 0U)) {
-		/* Not running: a session queued now would only fire on the next start */
+	/* A hotplug reinit is fine: the app still runs */
+	if (uac_app.state != USB_APP_STATE_RUNNING) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not running\n");
 		return -RTK_ERR_IO;
 	}
 
-	if (rtos_sema_give(uac_record_start_sema) != RTK_SUCCESS) {
-		return -RTK_ERR_IO;
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDUAC=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		uac_cmd_status();
+		return RTK_SUCCESS;
 	}
-	return RTK_SUCCESS;
+
+	if (_stricmp(cmd, "record") == 0) {
+		return uac_cmd_record(argc, argv);
+	}
+
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDUAC=help\n", cmd);
+	return -RTK_ERR_BADARG;
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void uac_cmd_record_at(u16 argc, char **argv)
+static void uac_atcmd(u16 argc, char **argv)
 {
-	int ret = uac_cmd_record((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
+	int ret = uac_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);
@@ -1049,8 +1230,6 @@ static void uac_cmd_record_at(u16 argc, char **argv)
 		at_printf(ATCMD_ERROR_END_STR, (int)ret);
 	}
 }
-
-#endif /* USBD_UAC_ENABLE_RECORD */
 
 /**
   * @brief  Bring the stack and the worker threads up
@@ -1118,6 +1297,12 @@ static int uac_start(void)
 
 	/* A previous run ended in uac_wake_workers(), which leaves it raised */
 	uac_task_exiting = 0;
+	uac_host_configured = 0U;
+	uac_host_mute = USBD_UAC_STATE_UNSET;
+	uac_host_volume = USBD_UAC_STATE_UNSET;
+#if USBD_UAC_ENABLE_RECORD
+	uac_record_on = 0U;
+#endif
 
 	ret = usbd_init(&uac_cfg);
 	if (ret != RTK_SUCCESS) {

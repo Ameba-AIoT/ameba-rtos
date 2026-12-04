@@ -52,6 +52,15 @@ extern "C" {
  * caps it at 1023 packets of 64 bytes, and the buffer holds a whole number of the largest blocks. */
 #define USBH_MSC_MAX_BUF_SIZE                     (60U * 1024U) /**< Maximum size of the READ(10)/WRITE(10) bounce buffer. */
 
+/* The worker runs the LUN init, the background recovery and usbh_msc_cb_t::setup: raise it for a
+ * setup callback doing more than signalling, e.g. a FatFs mount */
+#ifndef USBH_MSC_WORKER_STACK_SIZE
+#define USBH_MSC_WORKER_STACK_SIZE                1024U       /**< MSC worker thread stack size in bytes. */
+#endif
+#ifndef USBH_MSC_WORKER_PRIORITY
+#define USBH_MSC_WORKER_PRIORITY                  3U          /**< MSC worker thread priority. */
+#endif
+
 /** @} End of Host_MSC_Constants group */
 /** @} End of USB_Host_Constants group */
 
@@ -65,41 +74,29 @@ extern "C" {
  */
 
 /**
- * @brief BOT command state enumeration.
+ * @brief Progress of the BOT command on the bulk pipes.
+ * @details The bulk completions chain CBW, data and CSW in the host task; the command owner
+ *          waits for a final phase and resolves an error itself.
  */
 typedef enum {
-	BOT_CMD_IDLE = 0,           /**< BOT command layer is idle. */
-	BOT_CMD_SEND,               /**< BOT is sending a command. */
-	BOT_CMD_BUSY,               /**< BOT is busy processing a command. */
-} usbh_bot_cmd_state_t;
-
-/**
- * @brief BOT state machine enumeration for data transfer phases.
- */
-typedef enum {
-	BOT_SEND_CBW = 1,           /**< Sending Command Block Wrapper (CBW). */
-	BOT_DATA_IN,                /**< Data-In phase (Device to Host). */
-	BOT_DATA_OUT,               /**< Data-Out phase (Host to Device). */
-	BOT_RECEIVE_CSW,            /**< Receiving Command Status Wrapper (CSW). */
-	BOT_ERROR_IN,               /**< Error occurred during Data-In phase. */
-	BOT_ERROR_OUT,              /**< Error occurred during Data-Out phase. */
-	BOT_UNRECOVERED_ERROR       /**< Unrecoverable BOT protocol error. */
-} usbh_bot_state_t;
+	BOT_PHASE_IDLE = 0,         /**< No command on the bulk pipes. */
+	BOT_PHASE_CBW,              /**< Command Block Wrapper in flight. */
+	BOT_PHASE_DATA,             /**< Data-In or Data-Out phase in flight. */
+	BOT_PHASE_CSW,              /**< Command Status Wrapper in flight. */
+	BOT_PHASE_DONE,             /**< CSW received, to be decoded by the owner. */
+	BOT_PHASE_ERROR,            /**< The phase in usbh_bot_handle_t::err_phase failed. */
+	BOT_PHASE_RESET,            /**< To be resolved by Reset Recovery (BOT 5.3.4). */
+	BOT_PHASE_ABORTED,          /**< Abandoned by the owner: completions are ignored. */
+} usbh_bot_phase_t;
 
 /**
  * @brief MSC state machine enumeration.
  */
 typedef enum {
-	MSC_INIT = 0,               /**< Initialization state. */
-	MSC_IDLE,                   /**< Idle state, waiting for user commands. */
-	MSC_TEST_UNIT_READY,        /**< Processing TEST UNIT READY command. */
-	MSC_READ_CAPACITY10,        /**< Processing READ CAPACITY(10) command. */
-	MSC_READ_INQUIRY,           /**< Processing INQUIRY command. */
-	MSC_REQUEST_SENSE,          /**< Processing REQUEST SENSE command. */
-	MSC_READ,                   /**< Processing READ command. */
-	MSC_WRITE,                  /**< Processing WRITE command. */
-	MSC_UNRECOVERED_ERROR,      /**< Unrecoverable error state. */
-	MSC_ABORT,                  /**< A timed-out READ/WRITE is being abandoned through BOT Reset Recovery. */
+	MSC_INIT = 0,               /**< Attached, the LUNs are not up yet. */
+	MSC_IDLE,                   /**< Ready, waiting for user commands. */
+	MSC_BUSY,                   /**< A READ/WRITE owns the bulk pipes. */
+	MSC_RECOVER,                /**< A timed-out READ/WRITE is being recovered through BOT Reset Recovery. */
 } usbh_msc_state_t;
 
 /**
@@ -112,38 +109,31 @@ typedef enum {
 } usbh_msc_error_t;
 
 /**
- * @brief MSC control request state machine enumeration.
- */
-typedef enum {
-	MSC_REQ_IDLE = 0,           /**< No control request active. */
-	MSC_REQ_RESET,              /**< Processing a Bulk-Only Mass Storage Reset request. */
-} usbh_msc_req_state_t;
-
-/**
  * @brief BOT protocol handler structure.
  * @details Manages the state and buffers for a single BOT transaction.
  */
 typedef struct {
 	usb_msc_bot_cbw_t *cbw;         /**< Pointer to the Command Block Wrapper. */
 	usb_msc_bot_csw_t *csw;         /**< Pointer to the Command Status Wrapper. */
-	usb_os_sema_t cmd_done_sema;    /**< Given once by the host task when the in-flight READ/WRITE ends, waking its caller. */
+	usb_os_sema_t phase_sema;       /**< Given by a final bulk completion, detach or deinit, waking the command owner. The
+	                                     owner is the READ/WRITE caller or the worker, as usbh_msc_host_t::state tells. */
+	usb_os_lock_t cmd_lock;         /**< Held by the command owner for a whole command, so a stale one has left before the next starts. */
+	usb_os_lock_t pipe_lock;        /**< Serializes the pipe operations of the command owner against attach and detach. */
+	usb_os_lock_t cb_lock;          /**< Held by a bulk completion for its whole run, and by usbh_msc_bot_abort(): once the
+	                                     owner holds it no completion acts on the command. Innermost lock, never held
+	                                     across a wait. */
+	usb_host_t *cmd_host;           /**< Host handle of the command owner, kept when a detach clears usbh_msc_host_t::host. */
+	u32 cmd_gen;                    /**< usbh_msc_host_t::gen the command of the owner belongs to. */
 	u32 rx_data_len;                /**< Bytes actually sent by the device in the Data-In phase (BOT §6.7 case 5). */
-	u32 cmd_address;                /**< LBA of the in-flight READ/WRITE, re-used to re-issue the same CBW (BOT §6.3.3). */
-	u32 cmd_block_count;            /**< Block count of the in-flight READ/WRITE, re-used on the retry path. */
-	u32 cmd_done_count;             /**< Blocks of the in-flight READ/WRITE already moved; the next chunk starts here. */
-	u8 *cmd_rx_buf;                 /**< User buffer of the in-flight READ, receiving the data. */
-	const u8 *cmd_tx_buf;           /**< User buffer of the in-flight WRITE, holding the data to send. */
 	u8 *pbuf;                       /**< Data buffer of the current command: data, or bounce_buf for READ(10)/WRITE(10). */
 	u8 *data;                       /**< A general-purpose data buffer. */
 	u8 *bounce_buf;                 /**< READ(10)/WRITE(10) bounce buffer, one chunk of a READ/WRITE. */
 	u32 bounce_len;                 /**< Size of bounce_buf, the resolved usbh_msc_config_t::buf_size. */
 	u32 tag_counter;                /**< Per-CBW tag; incremented before each CBW send (BOT §6.3.1). */
-	int cmd_result;                 /**< Final RTK status of the last READ/WRITE (RTK_SUCCESS, -RTK_ERR_TIMEOUT, ...), valid once
-	                                     cmd_done_sema is given. Unlike cmd_state, it is an outcome, not a progress state. */
-	u8 state;                       /**< Current state of the BOT state machine, @ref usbh_bot_state_t. */
-	u8 reset_recovery;              /**< Set during BOT Reset Recovery, so the endpoint-halt clearing ends in BOT_SEND_CBW. */
+	int err_status;                 /**< Transfer status of the failed phase. */
+	__IO u8 phase;                  /**< Progress of the command, @ref usbh_bot_phase_t, under the USB critical section. */
+	u8 err_phase;                   /**< Phase that failed, BOT_PHASE_CBW / DATA / CSW. */
 	u8 csw_retried;                 /**< 1 once the CSW of the current command was re-read after a Bulk-In clear (BOT 6.7.2). */
-	u8 cmd_state;                   /**< Progress of the BOT command layer (send / busy), @ref usbh_bot_cmd_state_t. Not a result. */
 } usbh_bot_handle_t;
 
 /**
@@ -165,20 +155,19 @@ typedef struct {
 	u8 product_id[16];              /**< PRODUCT IDENTIFICATION, response bytes 16..31. */
 	u8 revision_id[4];              /**< PRODUCT REVISION LEVEL, response bytes 32..35. */
 	u8 peripheral_qualifier;        /**< PERIPHERAL QUALIFIER, bits 7..5 of response byte 0. */
-	u8 dev_type;                 /**< PERIPHERAL DEVICE TYPE, bits 4..0 of response byte 0 (0x00 = direct access block device). */
+	u8 dev_type;                    /**< PERIPHERAL DEVICE TYPE, bits 4..0 of response byte 0 (0x00 = direct access block device). */
 	u8 removable_media;             /**< 1 if the RMB bit (bit 7 of response byte 1) marks the medium removable, else 0. */
 } usbh_msc_scsi_inquiry_t;
 
 /**
  * @brief Logical unit (LUN) structure.
  * @details Holds what the driver learned about one logical unit during enumeration, and the
- *          per-unit state of the command currently addressed to it.
+ *          outcome of the last command addressed to it.
  */
 typedef struct {
-	usbh_msc_scsi_capacity_t capacity;      /**< Geometry reported by READ CAPACITY(10). */
+	usbh_msc_scsi_capacity_t capacity;  /**< Geometry reported by READ CAPACITY(10). */
 	usb_msc_scsi_sense_data_t sense;    /**< Sense data of the last failed command, from REQUEST SENSE. */
-	usbh_msc_scsi_inquiry_t inquiry;        /**< Identity reported by INQUIRY. */
-	u8 state;                           /**< Current state of the per-unit state machine, @ref usbh_msc_state_t. */
+	usbh_msc_scsi_inquiry_t inquiry;    /**< Identity reported by INQUIRY. */
 	u8 error;                           /**< Stores the last occurred error, @ref usbh_msc_error_t. */
 	u8 retired;                         /**< 1 once a timed-out init or a failed Reset Recovery left the unit unusable; READ/WRITE are
 	                                         refused until re-attach. Unlike error, a single failed command never sets it. */
@@ -200,6 +189,9 @@ typedef struct {
 	void (*detached)(void);
 	/**
 	 * @brief Called when device setup done, used to indicate that device is ready for bulk transfer.
+	 * @note  Runs in the MSC worker thread once every LUN init has ended, holding no class lock: it may
+	 *        issue READ/WRITE, FatFs operations included, given a worker stack sized for them, see
+	 *        USBH_MSC_WORKER_STACK_SIZE. It shall not call usbh_msc_deinit().
 	 */
 	void (*setup)(void);
 } usbh_msc_cb_t;
@@ -226,23 +218,33 @@ typedef struct {
 	const usbh_msc_cb_t *cb;               /**< Pointer to the user-registered callback structure. */
 	usb_host_t *host;                      /**< Pointer to the parent USB host structure. */
 
-	/* Class state */
-	u8 state;                              /**< Current state of the main MSC state machine, @ref usbh_msc_state_t. */
-	u8 req_state;                          /**< Current state of the MSC control request state machine, @ref usbh_msc_req_state_t. */
-	u8 current_lun;                        /**< The currently active logical unit number. */
+	/* Class state, under the USB critical section */
+	__IO u8 state;                         /**< Current state of the main MSC state machine, @ref usbh_msc_state_t. */
+	__IO u8 open;                          /**< 1 between init and deinit: READ/WRITE are accepted. */
+	__IO u8 job;                           /**< Work posted to the worker, USBH_MSC_JOB_xxx bits. */
+	__IO u32 gen;                          /**< Bumped on every attach, detach and deinit: a command or job of another value is
+	                                            stale, its owner leaves without touching the pipes. */
+	__IO u32 users;                        /**< Threads inside a command, waited out by deinit. */
+	u32 job_gen;                           /**< gen the posted work belongs to. */
+	u8 current_lun;                        /**< LUN of the command in progress. */
 	u8 max_lun;                            /**< Number of LUNs in use: GET MAX LUN + 1, clamped to USBH_MSC_MAX_LUN. */
 	u8 itf_num;                            /**< MSC interface number; used as wIndex in class requests (BOT §3.1). */
 	u8 init_recovery;                      /**< Recovery steps a stuck LUN init has used this attach: 1 after BOT Reset Recovery. */
+
+	/* Worker thread: LUN init and the recovery of an abandoned command */
+	usb_os_task_t worker_task;             /**< Worker thread handle. */
+	usb_os_sema_t worker_sema;             /**< Wakes the worker for a posted job or its exit. */
+	__IO u8 worker_alive;                  /**< 1 while the worker runs. */
+	__IO u8 worker_exit;                   /**< Asks the worker to leave. */
 
 	/* BOT transport and pipes */
 	usbh_bot_handle_t hbot;                /**< Handle for the BOT protocol layer. */
 	usbh_pipe_t bulk_in;                   /**< Pipe handle for the Bulk IN endpoint. */
 	usbh_pipe_t bulk_out;                  /**< Pipe handle for the Bulk OUT endpoint. */
+	usbh_xfer_t bulk_in_xfer;              /**< Transfer the core drives on bulk_in up to its completion. */
+	usbh_xfer_t bulk_out_xfer;             /**< Transfer the core drives on bulk_out up to its completion. */
 
-	/* LUN init timing */
 	u8 *max_lun_buf;                       /**< Buffer to hold the result of GET MAX LUN request. */
-	u32 sof_tick;                          /**< Host tick of the last SOF wakeup of the BOT FSM, see usbh_msc_sof(). */
-	u32 lun_ms;                            /**< OS time in ms when the current LUN init step began, base of its budget. */
 
 	usbh_msc_lun_t unit[USBH_MSC_MAX_LUN]; /**< Array to hold information for each LUN. */
 } usbh_msc_host_t;
@@ -273,22 +275,11 @@ int usbh_msc_init(const usbh_msc_cb_t *cb, const usbh_msc_config_t *cfg);
 
 /**
  * @brief De-initializes the MSC class driver.
+ * @note  Blocking: task context only, not from a class or host callback, nor from usbh_msc_cb_t::setup.
+ *        No upper bound: waits for the host task to leave the class, see @ref usbh_class_unregister(),
+ *        then for the command in progress and the worker thread to end.
  */
 void usbh_msc_deinit(void);
-
-/**
- * @brief Checks if the MSC device is ready for I/O operations.
- * @return true if ready, false otherwise.
- */
-bool usbh_msc_is_ready(void);
-
-/**
- * @brief Gets the number of logical units (LUNs) in use.
- * @return The LUN count, i.e. the GET MAX LUN result + 1 clamped to @ref USBH_MSC_MAX_LUN, so valid
- *         LUN indexes are 0 to count - 1. 0 if no device is attached, 0xFFFFFFFF while the class is
- *         still bringing the LUNs up or a command is in flight.
- */
-u32 usbh_msc_get_lun_count(void);
 
 /**
  * @brief Checks if a specific logical unit (LUN) is ready.
@@ -307,11 +298,12 @@ int usbh_msc_get_lun_info(u8 lun, usbh_msc_lun_t *info);
 
 /**
  * @brief Reads data from the MSC device.
- * @note  Blocks the calling thread until the command ends; the BOT transfer itself runs in the
- *        host task. Hence it must not be called from any MSC or host callback (they run in that
- *        task), not even indirectly through FatFs, e.g. a file operation in the callback set by
- *        fatfs_set_hotplug_usr_cb(). Callers on several threads, as well as usbh_msc_deinit(),
- *        must be serialized by the application.
+ * @note  Blocking: task context only, not from a class or host callback. Bounded by 10 s per block of
+ *        the command. The command runs in the calling thread, the bulk completions in the host task, so
+ *        it shall not be reached from a host or class callback, not even through FatFs; usbh_msc_cb_t::setup
+ *        is not such a callback. A call while another command runs returns -RTK_ERR_BUSY: callers on
+ *        several threads must be serialized by the application. A command abandoned on timeout is
+ *        recovered in the background, new commands get -RTK_ERR_BUSY meanwhile.
  * @param[in] lun: The logical unit number to read from.
  * @param[in] address: The starting logical block address.
  * @param[out] pbuf: Pointer to the buffer where data will be stored.
