@@ -150,6 +150,7 @@ uint8_t bt_hci_cmd_ogf_le_ocf_cs_write_cached_remote_cap(void *phci_cmd_param, u
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_write_cached_remote_cap_v2(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_set_default_setting(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_create_config(void *phci_cmd_param, uint8_t *rsp);
+uint8_t bt_hci_cmd_ogf_le_ocf_cs_remove_config(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_sec_enable(void *phci_cmd_param, uint8_t *rsp);
 
 //OGF:BT_OGF_VENDOR

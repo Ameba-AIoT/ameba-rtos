@@ -11,7 +11,7 @@
 
 #include "dlist.h"
 #include "usbd_video.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -330,7 +330,7 @@ typedef struct {
 
 	/* ISOC IN payload ring (producer: get_frame task, consumer: ISR).
 		Each node holds one microframe payload (USBD_UVC_PAYLOAD_HEADER_LEN + data = USBD_UVC_IN_BUF_SIZE). */
-	usb_ringbuf_manager_t in_rb;     /**< Payload ring; TX DMA reads node->buf in place (zero-copy). */
+	usb_ring_buf_t in_rb;            /**< Payload ring; TX DMA reads node->buf in place (zero-copy). */
 	usb_os_sema_t in_rb_space_sema;  /**< Given by ISR when a node is consumed; producer waits on it when ring is full. */
 
 	/* Frame queues */

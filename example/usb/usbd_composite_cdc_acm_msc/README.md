@@ -154,6 +154,8 @@ Attach SD card to the SDIOH slot on the board (only for the SD card media).
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 Windows 10/11 needs no driver. Specially for Win7/XP host, please manually install the CDC ACM driver RtkUsbCdcAcmSetup.INF, and before the installation, please make sure the VID/PID value used in CDC ACM class is included in the INF file:
 ```
 [DeviceList]

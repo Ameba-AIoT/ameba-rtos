@@ -163,6 +163,8 @@ Attach SD card to the SDIOH slot on the board (only for the SD card media).
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 SD card hotplug is supported but disabled by default. Set `MSC_SD_HOTPLUG` to 1 in `example_usbd_msc.c` to enable it (only for the `SD card, SDIO mode` media on AmebaSmart), then inserting and removing the card prints:
 ```
 [MSC-I] SD callback status: <value>

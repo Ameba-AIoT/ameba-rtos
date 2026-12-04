@@ -10,24 +10,17 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define USB_BULK_OUT_MAX_TIMEOUT_TICK          8000 //sof
-#define USB_BULK_IN_MAX_TIMEOUT_TICK           100  //sof
-#define USB_INTR_MAX_TIMEOUT_TICK              1000
-#define USB_INTR_RETRY_MAX_CNT                 10
+/* BUSY budget of a BULK transfer in host ticks, after which the core retries a NAKed one, see
+ * usbh_pipe_t::max_timeout_tick. The INTR IN keeps 0, so the core polls it every bInterval. */
+#define USB_BULK_OUT_MAX_TIMEOUT_TICK          8000
+#define USB_BULK_IN_MAX_TIMEOUT_TICK           100
+/* Polls a notification may stay unanswered before the user gets notify(NULL, 0) */
+#define USB_INTR_RETRY_MAX_CNT                 10U
 
 /* SET_CONTROL_LINE_STATE wValue: D0 = DTR, D1 = RTS, D15..D2 reserved (Ref PSTN 1.2 6.3.12) */
 #define USBH_CDC_ACM_CTRL_LINE_STATE_MASK           0x0003U
 
 /* Private types -------------------------------------------------------------*/
-
-/* setup() control sub-states: SET_INTERFACE (4G dongle only), then the line coding and the control lines */
-typedef enum {
-	USBH_CDC_ACM_CTRL_IDLE = 0U,
-	USBH_CDC_ACM_CTRL_ALT_SETTING,
-	USBH_CDC_ACM_CTRL_SET_LINE_CODING,
-	USBH_CDC_ACM_CTRL_GET_LINE_CODING,
-	USBH_CDC_ACM_CTRL_SET_CONTROL_LINE_STATE,
-} usbh_cdc_acm_ctrl_state_t;
 
 /* Private macros ------------------------------------------------------------*/
 
@@ -35,18 +28,14 @@ typedef enum {
 
 static int usbh_cdc_acm_attach(usb_host_t *host);
 static void usbh_cdc_acm_detach(usb_host_t *host);
-static void usbh_cdc_acm_process(usb_host_t *host, usbh_drv_msg_t *msg);
-static void usbh_cdc_acm_sof(usb_host_t *host);
 #ifdef CONFIG_USBH_CDC_ACM_NOTIFY
-static void usbh_cdc_acm_process_intr_rx(usb_host_t *host);
+static void usbh_cdc_acm_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer);
 #endif
 static int usbh_cdc_acm_setup(usb_host_t *host);
-static int usbh_cdc_acm_process_get_line_coding(usb_host_t *host, usb_cdc_acm_line_coding_t *linecoding);
-static int usbh_cdc_acm_process_set_line_coding(usb_host_t *host, usb_cdc_acm_line_coding_t *linecoding);
-static int usbh_cdc_acm_process_set_control_line_state(usb_host_t *host);
-static int usbh_cdc_acm_process_send_break(usb_host_t *host);
-static void usbh_cdc_acm_process_tx(usb_host_t *host);
-static void usbh_cdc_acm_process_rx(usb_host_t *host);
+static int usbh_cdc_acm_ctrl(usb_host_t *host, u8 request, u16 value, u8 *buf, u16 len, u32 *rx_len);
+static int usbh_cdc_acm_ctrl_get_line_coding(usb_host_t *host);
+static void usbh_cdc_acm_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_cdc_acm_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -93,8 +82,6 @@ static const usbh_class_driver_t usbh_cdc_acm_driver = {
 	.attach = usbh_cdc_acm_attach,
 	.detach = usbh_cdc_acm_detach,
 	.setup = usbh_cdc_acm_setup,
-	.process = usbh_cdc_acm_process,
-	.sof = usbh_cdc_acm_sof,
 };
 
 static usbh_cdc_acm_host_t usbh_cdc_acm_host;
@@ -277,48 +264,10 @@ static int usbh_cdc_acm_check_bulk_pipes(void)
 }
 
 /**
-  * @brief  Atomically claim an idle data pipe and arm it for one transfer
-  * @note   The check and the claim must be one step: two callers, possibly on different cores, could both see the
-  *         pipe idle and overwrite each other's buffer. The busy flag, not xfer_state, is what keeps the pipe owned
-  *         until the completion is reported, because the core already sets xfer_state back to IDLE before the class
-  *         has read the result.
-  * @param  pipe: Data pipe
-  * @param  busy: Busy flag of that pipe
-  * @param  buf: Transfer buffer
-  * @param  len: Transfer length
-  * @param  buf_len: Capacity of buf, refer to usbh_pipe_t xfer_buf_len
-  * @retval RTK_SUCCESS when armed, RTK_FAIL when the pipe is not open or still in use
-  */
-static int usbh_cdc_acm_claim_pipe(usbh_pipe_t *pipe, u8 *busy, u8 *buf, u32 len, u32 buf_len)
-{
-	int ret = RTK_FAIL;
-
-	usb_os_enter_critical();
-	/* An unopened pipe has pipe_num 0, which is EP0, and ep_mps 0 */
-	if ((pipe->pipe_num != 0U) && (*busy == 0U) && (pipe->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		*busy = 1U;
-		pipe->xfer_buf = buf;
-		pipe->xfer_len = len;
-		pipe->xfer_buf_len = buf_len;
-		/* A BULK transfer of N*MPS bytes ends with a ZLP (Ref USB 2.0 5.8.3) */
-		if ((pipe->ep_type == USB_CH_EP_TYPE_BULK) && (len > 0U) && ((len % pipe->ep_mps) == 0U)) {
-			pipe->trx_zlp = 1U;
-		} else {
-			pipe->trx_zlp = 0U;
-		}
-		pipe->xfer_state = USBH_PIPE_XFER_START;
-		ret = RTK_SUCCESS;
-	}
-	usb_os_exit_critical();
-
-	return ret;
-}
-
-/**
-  * @brief  Release a data pipe or EP0 claimed by an API caller
+  * @brief  Release a data pipe claimed by an API caller
   * @note   Taken under the critical section so the stores that finished the transfer are visible to the other core
   *         before it can claim again.
-  * @param  flag: Busy flag or EP0 state to clear
+  * @param  flag: Busy flag to clear
   * @retval None
   */
 static void usbh_cdc_acm_release(u8 *flag)
@@ -326,6 +275,45 @@ static void usbh_cdc_acm_release(u8 *flag)
 	usb_os_enter_critical();
 	*flag = 0U;
 	usb_os_exit_critical();
+}
+
+/**
+  * @brief  Atomically claim an idle data pipe and submit one transfer on it
+  * @note   The check and the claim must be one step: two callers, possibly on different cores, could both see the
+  *         pipe idle and overwrite each other's buffer. The busy flag keeps the pipe owned until the completion has
+  *         been reported to the user; the xfer is only written once it is claimed.
+  * @param  host: Host handle
+  * @param  xfer: Transfer of that pipe
+  * @param  busy: Busy flag of that pipe
+  * @param  buf: Transfer buffer
+  * @param  len: Transfer length
+  * @param  buf_len: Capacity of buf, refer to usbh_xfer_t buf_len
+  * @retval RTK_SUCCESS when submitted, RTK_FAIL when the pipe is not open or still in use, the usbh_xfer_submit()
+  *         error otherwise
+  */
+static int usbh_cdc_acm_submit(usb_host_t *host, usbh_xfer_t *xfer, u8 *busy, u8 *buf, u32 len, u32 buf_len)
+{
+	int ret;
+
+	usb_os_enter_critical();
+	/* An unopened pipe has pipe_num 0, which is EP0, and ep_mps 0 */
+	if ((xfer->pipe->pipe_num == 0U) || (*busy != 0U)) {
+		usb_os_exit_critical();
+		return RTK_FAIL;
+	}
+	*busy = 1U;
+	usb_os_exit_critical();
+
+	/* The core ends an N*MPS BULK OUT with a ZLP, see USBH_XFER_ZLP */
+	xfer->buf = buf;
+	xfer->len = len;
+	xfer->buf_len = buf_len;
+	ret = usbh_xfer_submit(host, xfer);
+	if (ret != RTK_SUCCESS) {
+		usbh_cdc_acm_release(busy);
+	}
+
+	return ret;
 }
 
 /**
@@ -341,33 +329,36 @@ static void usbh_cdc_acm_set_line_coding_valid(void)
 }
 
 /**
-  * @brief  Atomically claim EP0 for one class request
-  * @param  state: Request state to enter, @ref usbh_cdc_acm_state_t
-  * @param  value: wValue of SET_CONTROL_LINE_STATE / SEND_BREAK, ignored otherwise
-  * @param  lc: Line coding of SET_LINE_CODING, NULL otherwise
-  * @retval RTK_SUCCESS when claimed, -RTK_ERR_BUSY while a previous request is still in flight
+  * @brief  Release the class requests of the application, see usbh_cdc_acm_claim_ctrl()
+  * @retval None
   */
-static int usbh_cdc_acm_claim_ctrl(u8 state, u16 value, const usb_cdc_acm_line_coding_t *lc)
+static void usbh_cdc_acm_release_ctrl(void)
+{
+	usb_os_enter_critical();
+	usbh_cdc_acm_host.ctrl_busy = 0U;
+	usb_os_exit_critical();
+}
+
+/**
+  * @brief  Claim the class requests of the application, one at a time
+  * @note   The claim keeps the line codings, the data stage of SET/GET_LINE_CODING, owned until
+  *         usbh_cdc_acm_release_ctrl(). It is refused once detach or deinit dropped the host handle.
+  * @param  host: Host handle the caller read
+  * @retval RTK_SUCCESS when claimed, -RTK_ERR_BUSY while another request runs, -RTK_ERR_BADARG without device
+  */
+static int usbh_cdc_acm_claim_ctrl(usb_host_t *host)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	int ret = -RTK_ERR_BUSY;
 
 	usb_os_enter_critical();
-	if (cdc->state == USBH_CDC_ACM_STATE_IDLE) {
-		if (state == USBH_CDC_ACM_STATE_SET_CONTROL_LINE_STATE) {
-			cdc->ctrl_line_state = value;
-		} else if (state == USBH_CDC_ACM_STATE_SEND_BREAK) {
-			cdc->break_duration = value;
-		} else if (lc != NULL) {
-			cdc->user_line_coding->b.dwDteRate = lc->b.dwDteRate;
-			cdc->user_line_coding->b.bCharFormat = lc->b.bCharFormat;
-			cdc->user_line_coding->b.bParityType = lc->b.bParityType;
-			cdc->user_line_coding->b.bDataBits = lc->b.bDataBits;
-		} else {
-			/* No other request is started by the API */
-		}
-		cdc->state = state;
+	if ((cdc->host != host) || (!usbh_dev_is_ready(host))) {
+		ret = -RTK_ERR_BADARG;
+	} else if (cdc->ctrl_busy == 0U) {
+		cdc->ctrl_busy = 1U;
 		ret = RTK_SUCCESS;
+	} else {
+		/* Another request runs */
 	}
 	usb_os_exit_critical();
 
@@ -425,7 +416,7 @@ static const usbh_cdc_acm_param_t *usbh_cdc_acm_find_param(const usbh_cdc_acm_pa
 
 /**
   * @brief  Find an interface descriptor by interface number and alternate setting,
-  *         walking the same-class chain returned by usbh_itf_find.
+  *         walking the same-class chain returned by usbh_desc_find_itf.
   */
 static usbh_itf_desc_t *usbh_cdc_acm_find_itf(usbh_itf_t *itf_data, u8 itf_num, u8 alt_setting)
 {
@@ -486,13 +477,12 @@ static int usbh_cdc_acm_open_quectel_eps(usb_host_t *host, usbh_cdc_acm_host_t *
 #ifdef CONFIG_USBH_CDC_ACM_NOTIFY
 			/* Only open INTR IN when notification support is enabled; otherwise
 			 * the pipe would be opened but never polled or closed (leaked),
-			 * because notify_process() / SOF / detach() paths are compiled out. */
+			 * because the notify completion / detach() paths are compiled out. */
 			if (USB_EP_IS_IN(ep_desc->bEndpointAddress) && (cdc->intr_in.pipe_num == 0U)) {
 				if (usbh_pipe_open(host, &cdc->intr_in, ep_desc, &usbh_cdc_acm_driver) != RTK_SUCCESS) {
 					RTK_LOGS(TAG, RTK_LOG_ERROR, "Open intr in pipe fail\n");
 					return -RTK_ERR_BADARG;
 				}
-				cdc->intr_in.max_timeout_tick = USB_INTR_MAX_TIMEOUT_TICK;
 			}
 #else
 			UNUSED(cdc);
@@ -528,7 +518,7 @@ static int usbh_cdc_acm_attach_acm_4g(usb_host_t *host, usbh_cdc_acm_host_t *cdc
 	dev_id_info.bInterfaceProtocol = USB_CDC_CTRL_PROTOCOL_COMMON_AT_COMMAND;
 	dev_id_info.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
 
-	itf_data = usbh_itf_find(host, &dev_id_info);
+	itf_data = usbh_desc_find_itf(host, &dev_id_info);
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get comm itf fail\n");
 		return RTK_FAIL;
@@ -545,14 +535,13 @@ static int usbh_cdc_acm_attach_acm_4g(usb_host_t *host, usbh_cdc_acm_host_t *cdc
 #ifdef CONFIG_USBH_CDC_ACM_NOTIFY
 	/* Open INTR IN only when notification support is enabled; otherwise
 	 * the pipe would be opened but never polled or closed (leaked),
-	 * because notify_process() / SOF / detach() paths are compiled out. */
+	 * because the notify completion / detach() paths are compiled out. */
 	ep_desc = &itf_desc->ep_desc_array[0];
 	if (USB_EP_IS_IN(ep_desc->bEndpointAddress) && ((ep_desc->bmAttributes & USB_EP_XFER_TYPE_MASK) == USB_CH_EP_TYPE_INTR)) {
 		if (usbh_pipe_open(host, intr_in, ep_desc, &usbh_cdc_acm_driver) != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Open intr in pipe fail\n");
 			return -RTK_ERR_BADARG;
 		}
-		intr_in->max_timeout_tick = USB_INTR_MAX_TIMEOUT_TICK;
 	}
 #endif
 
@@ -561,7 +550,7 @@ static int usbh_cdc_acm_attach_acm_4g(usb_host_t *host, usbh_cdc_acm_host_t *cdc
 	dev_id_info.bInterfaceProtocol = USB_CDC_CTRL_PROTOCOL_NO_CLASS_SPECIFIC;
 	dev_id_info.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
 
-	itf_data = usbh_itf_find(host, &dev_id_info);
+	itf_data = usbh_desc_find_itf(host, &dev_id_info);
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get data itf fail\n");
 		return RTK_FAIL;
@@ -597,7 +586,7 @@ static int usbh_cdc_acm_attach_quectel(usb_host_t *host, usbh_cdc_acm_host_t *cd
 	dev_id_info.bInterfaceProtocol = 0x00;
 	dev_id_info.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
 
-	itf_data = usbh_itf_find(host, &dev_id_info);
+	itf_data = usbh_desc_find_itf(host, &dev_id_info);
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get vendor itf fail\n");
 		return RTK_FAIL;
@@ -616,105 +605,6 @@ static int usbh_cdc_acm_attach_quectel(usb_host_t *host, usbh_cdc_acm_host_t *cd
 }
 
 #endif /* CONFIG_USBH_CDC_ACM_4G_DONGLE */
-
-/**
-  * @brief  Run the setup() control sequence: SET_INTERFACE (data alt, 4G dongle only), SET_LINE_CODING,
-  *         GET_LINE_CODING and SET_CONTROL_LINE_STATE. Driven from setup() until RTK_SUCCESS.
-  * @note   A refused SET_INTERFACE of a non-zero alternate setting is terminal: the BULK endpoints live in that
-  *         setting and stay inactive without it. Alternate setting 0 is the one already selected by
-  *         SET_CONFIGURATION, and an interface with no other setting may STALL the request (Ref USB 2.0
-  *         9.4.10), so it is no error. The line coding and control line requests are only required of a device
-  *         that manages a real serial line (Ref PSTN 1.2 6.3.10 - 6.3.12): a refused one is reported and the
-  *         sequence goes on, a refused GET_LINE_CODING leaving the default line coding.
-  *         SET_LINE_CODING is sent by the 4G path always, by the standard path only for a configured dte_rate,
-  *         so a device otherwise keeps the line coding it runs with. SET_CONTROL_LINE_STATE is sent only for a
-  *         configured non-zero bitmap: both lines deasserted is the state a device starts in, and deasserting DTR
-  *         may end a data call on a 4G module.
-  * @param  host: Host handle
-  * @retval RTK_SUCCESS when done, -RTK_ERR_BUSY while running, -RTK_ERR_BADARG when the data interface can not be selected
-  */
-static int usbh_cdc_acm_ctrl_setting(usb_host_t *host)
-{
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-	/* -RTK_ERR_BUSY = sequence still running. Every state below either advances
-	 * sub_status or leaves the control transfer in flight, so "not finished"
-	 * must be reported as BUSY: the core treats any other non-OK status as a
-	 * terminal failure and drops the class. */
-	int ret_state = -RTK_ERR_BUSY;
-	int state = RTK_SUCCESS;
-
-	switch (cdc->sub_status) {
-#if CONFIG_USBH_CDC_ACM_4G_DONGLE
-	case USBH_CDC_ACM_CTRL_ALT_SETTING:
-		state = usbh_itf_set_alt(host, cdc->data_itf_num, cdc->data_itf_alt);
-		if ((state == RTK_SUCCESS) || ((state != -RTK_ERR_BUSY) && (cdc->data_itf_alt == 0U))) {
-			cdc->sub_status = USBH_CDC_ACM_CTRL_SET_LINE_CODING;
-		} else if (state != -RTK_ERR_BUSY) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set itf %d alt %d err %d\n", cdc->data_itf_num, cdc->data_itf_alt, state);
-			cdc->sub_status = USBH_CDC_ACM_CTRL_IDLE;
-			ret_state = -RTK_ERR_BADARG;
-		} else {
-			/* Control transfer still in flight */
-		}
-		break;
-#endif
-
-	case USBH_CDC_ACM_CTRL_SET_LINE_CODING:
-		state = usbh_cdc_acm_process_set_line_coding(host, cdc->user_line_coding);
-		if (state == RTK_SUCCESS) {
-			cdc->sub_status = USBH_CDC_ACM_CTRL_GET_LINE_CODING;
-		} else if (state != -RTK_ERR_BUSY) {
-			/* GET_LINE_CODING may still report what the device runs with */
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Set line coding err %d\n", state);
-			cdc->sub_status = USBH_CDC_ACM_CTRL_GET_LINE_CODING;
-		} else {
-			/* Control transfer still in flight */
-		}
-		break;
-
-	case USBH_CDC_ACM_CTRL_GET_LINE_CODING:
-		state = usbh_cdc_acm_process_get_line_coding(host, cdc->line_coding);
-		if (state != -RTK_ERR_BUSY) {
-			if (state != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Get line coding err %d, use default\n", state);
-				usbh_cdc_acm_set_default_line_coding();
-			} else if ((cdc->cb != NULL) && (cdc->cb->line_coding_changed != NULL)) {
-				cdc->cb->line_coding_changed(cdc->line_coding);
-			} else {
-				/* No user to tell */
-			}
-			if (cdc->ctrl_line_state != 0U) {
-				cdc->sub_status = USBH_CDC_ACM_CTRL_SET_CONTROL_LINE_STATE;
-			} else {
-				cdc->sub_status = USBH_CDC_ACM_CTRL_IDLE;
-				ret_state = RTK_SUCCESS;
-			}
-		}
-		break;
-
-	case USBH_CDC_ACM_CTRL_SET_CONTROL_LINE_STATE:
-		state = usbh_cdc_acm_process_set_control_line_state(host);
-		if (state != -RTK_ERR_BUSY) {
-			if (state != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Set ctrl line state err %d\n", state);
-			}
-			cdc->sub_status = USBH_CDC_ACM_CTRL_IDLE;
-			ret_state = RTK_SUCCESS;
-		}
-		break;
-
-	case USBH_CDC_ACM_CTRL_IDLE:
-	default:
-		ret_state = RTK_SUCCESS;
-		break;
-	}
-
-	if (ret_state == -RTK_ERR_BUSY) {
-		usbh_notify(host, 0U, &usbh_cdc_acm_driver);
-	}
-
-	return ret_state;
-}
 
 /**
   * @brief  Attach callback.
@@ -751,7 +641,6 @@ static int usbh_cdc_acm_attach(usb_host_t *host)
 		usbh_cdc_acm_close_pipes(host);
 		return ret;
 	}
-	cdc->sub_status = USBH_CDC_ACM_CTRL_ALT_SETTING;
 	UNUSED(status);
 #else
 	usbh_itf_t *itf_data;
@@ -776,16 +665,16 @@ static int usbh_cdc_acm_attach(usb_host_t *host)
 	 * not identify the interface (PSTN §6.3), so matching a fixed protocol
 	 * would reject valid ACM devices.
 	 *
-	 * Limitation: usbh_itf_find() returns the FIRST matching
+	 * Limitation: usbh_desc_find_itf() returns the FIRST matching
 	 * comm interface. On a composite device that exposes multiple ACM
 	 * functions (e.g. AT + PPP), only the first one is used; the rest are
-	 * left claimed by the core (iface_owner set in Phase 1) but never
+	 * left claimed by the core (hcd->active_class_driver[]) but never
 	 * opened. Use the 4G-dongle path (CONFIG_USBH_CDC_ACM_4G_DONGLE) with a
 	 * dongle_param.at_line_idx to select a specific ACM comm interface. */
 	dev_id.bInterfaceClass = USB_CDC_COMM_INTERFACE_CLASS_CODE;
 	dev_id.bInterfaceSubClass = USB_CDC_SUBCLASS_ACM;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS | USBH_DEV_ID_MATCH_ITF_SUBCLASS;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get comm itf fail\n");
 		return -RTK_ERR_BADARG;
@@ -804,9 +693,7 @@ static int usbh_cdc_acm_attach(usb_host_t *host)
 		ep_desc = &comm_itf_desc->ep_desc_array[0];
 		if (USB_EP_IS_IN(ep_desc->bEndpointAddress) &&
 			((ep_desc->bmAttributes & USB_EP_XFER_TYPE_MASK) == USB_CH_EP_TYPE_INTR)) {
-			if (usbh_pipe_open(host, intr_in, ep_desc, &usbh_cdc_acm_driver) == RTK_SUCCESS) {
-				intr_in->max_timeout_tick = USB_INTR_MAX_TIMEOUT_TICK;
-			} else {
+			if (usbh_pipe_open(host, intr_in, ep_desc, &usbh_cdc_acm_driver) != RTK_SUCCESS) {
 				RTK_LOGS(TAG, RTK_LOG_WARN, "Open intr pipe fail\n");
 			}
 		}
@@ -818,7 +705,7 @@ static int usbh_cdc_acm_attach(usb_host_t *host)
 	dev_id.bInterfaceSubClass = USB_CDC_SUBCLASS_RESERVED;
 	dev_id.bInterfaceProtocol = USB_CDC_CTRL_PROTOCOL_NO_CLASS_SPECIFIC;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get data itf fail\n");
 		status = -RTK_ERR_BADARG;
@@ -866,14 +753,12 @@ static int usbh_cdc_acm_attach(usb_host_t *host)
 	}
 
 	/* No SET_INTERFACE: the data endpoints are those of the default setting. The line coding is
-	   only sent when the configuration asks for one, see usbh_cdc_acm_ctrl_setting(). */
-	cdc->sub_status = (cdc->cfg->dte_rate != 0U) ? USBH_CDC_ACM_CTRL_SET_LINE_CODING : USBH_CDC_ACM_CTRL_GET_LINE_CODING;
+	   only sent when the configuration asks for one, see usbh_cdc_acm_setup(). */
 #endif
 
 	/* Common tail: shared by the 4G-dongle and the standard CDC-ACM paths. */
 	usbh_cdc_acm_load_config();
 	cdc->host = host;
-	cdc->state = USBH_CDC_ACM_STATE_IDLE;
 	cdc->bulk_out_busy = 0U;
 	cdc->bulk_in_busy = 0U;
 	cdc->intr_in_busy = 0U;
@@ -922,385 +807,196 @@ static void usbh_cdc_acm_detach(usb_host_t *host)
 	usbh_cdc_acm_close_pipes(host);
 
 	/* Device gone: drop the stale host handle and reset state so post-detach
-	   transmit/receive calls are rejected by their host/usbh_dev_is_ready() checks. */
+	   transmit/receive calls are rejected by their host/usbh_dev_is_ready() checks. The closed
+	   pipes withdrew their transfers, so no completion clears the busy flags. An application class
+	   request in flight was ended by the core with -RTK_ERR_IO before this detach, its caller
+	   releases ctrl_busy. */
+	usb_os_enter_critical();
 	cdc->host = NULL;
-	cdc->state = USBH_CDC_ACM_STATE_IDLE;
+	usb_os_exit_critical();
 	cdc->bulk_out_busy = 0U;
 	cdc->bulk_in_busy = 0U;
 	cdc->intr_in_busy = 0U;
 	cdc->line_coding_valid = 0U;
 	cdc->comm_itf_num = 0U;
 	cdc->ctrl_line_state = 0U;
-	cdc->break_duration = 0U;
-	cdc->sub_status = USBH_CDC_ACM_CTRL_IDLE;
 #if CONFIG_USBH_CDC_ACM_4G_DONGLE
 	cdc->param_item = NULL;
 #endif
 }
 
 /**
-  * @brief  Standard control requests handling callback
+  * @brief  One class request on the comm interface, waited for
   * @param  host: Host handle
-  * @retval RTK_SUCCESS on success, others on failure.
+  * @param  request: bRequest, GET_LINE_CODING the only D2H one
+  * @param  value: wValue
+  * @param  buf: Data stage, NULL for none
+  * @param  len: wLength
+  * @param  rx_len: Data stage bytes moved, NULL if not needed
+  * @retval The usbh_ctrl_xfer() status
   */
-static int usbh_cdc_acm_setup(usb_host_t *host)
-{
-	int status;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-	/* The line coding and the control lines are applied before signalling ready, see
-	 * usbh_cdc_acm_ctrl_setting(). A refused GET_LINE_CODING is not fatal: ACM-like interfaces
-	 * commonly STALL it, and retrying cannot make an unsupported request supported. */
-	status = usbh_cdc_acm_ctrl_setting(host);
-	if (status == RTK_SUCCESS) {
-		usbh_cdc_acm_set_line_coding_valid();
-		if ((cdc->cb != NULL) && (cdc->cb->setup != NULL)) {
-			cdc->cb->setup();
-		}
-	}
-
-	return status;
-}
-
-/**
-  * @brief  Check whether a BULK pipe has been busy longer than its timeout
-  * @note   ISR context, read only. A NAKed BULK channel masks its NAK interrupt after the first one, so
-  *         nothing else wakes the host task to run the timeout and NAK retry of usbh_xfer_process().
-  *         Only a NAKed transfer (URB_BUSY) is re-driven: one that has seen no NAK is still moving data and is
-  *         reported by its own completion.
-  * @param  host: Host handle
-  * @param  pipe: BULK pipe
-  * @retval 1 when the owner shall be re-driven, 0 otherwise
-  */
-static u8 usbh_cdc_acm_bulk_due(usb_host_t *host, usbh_pipe_t *pipe)
-{
-	if ((pipe->pipe_num != 0U) && (pipe->xfer_state == USBH_PIPE_XFER_BUSY) &&
-		(usbh_tick_elapsed(host, pipe->tick) > pipe->max_timeout_tick) &&
-		(usbh_get_urb_state(host, pipe) == USBH_URB_BUSY)) {
-		return 1U;
-	}
-
-	return 0U;
-}
-
-#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
-/**
-  * @brief  Check whether the polling interval of an unanswered INTR IN transfer has elapsed
-  * @note   Read only, so the SOF ISR and the host task may both call it.
-  * @param  host: Host handle
-  * @param  pipe: INTR IN pipe
-  * @retval 1 when the transfer shall be re-armed, 0 otherwise
-  */
-static u8 usbh_cdc_acm_intr_due(usb_host_t *host, usbh_pipe_t *pipe)
-{
-	usbh_urb_state_t urb_state;
-
-	if ((pipe->pipe_num == 0U) || (pipe->xfer_state != USBH_PIPE_XFER_BUSY)) {
-		return 0U;
-	}
-
-	/* A DONE transfer is left to process_intr_rx() */
-	urb_state = usbh_get_urb_state(host, pipe);
-	if ((urb_state != USBH_URB_BUSY) && (urb_state != USBH_URB_IDLE)) {
-		return 0U;
-	}
-
-	return ((usbh_frame_elapsed(host, pipe->frame_num) + 1U) >= pipe->ep_interval) ? 1U : 0U;
-}
-#endif
-
-/**
-  * @brief  SOF callback for CDC ACM. Runs in ISR context every microframe;
-  *         time-consuming operations (e.g. `malloc`, `rtos_sema_take`) are not permitted.
-  * @note   Wakeup only: the pipes are written by the host task alone, which may run on another core, so this
-  *         reads their state and notifies the owner. The INTR IN is re-armed once its polling interval has
-  *         elapsed, a BULK pipe re-driven once it has been busy past its timeout.
-  * @param  host: Host handle
-  * @retval None
-  */
-static void usbh_cdc_acm_sof(usb_host_t *host)
-{
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
-	if (usbh_cdc_acm_intr_due(host, &cdc->intr_in) != 0U) {
-		usbh_notify(host, cdc->intr_in.pipe_num, &usbh_cdc_acm_driver);
-	}
-#endif
-	if (usbh_cdc_acm_bulk_due(host, &cdc->bulk_in) != 0U) {
-		usbh_notify(host, cdc->bulk_in.pipe_num, &usbh_cdc_acm_driver);
-	}
-	if (usbh_cdc_acm_bulk_due(host, &cdc->bulk_out) != 0U) {
-		usbh_notify(host, cdc->bulk_out.pipe_num, &usbh_cdc_acm_driver);
-	}
-}
-
-/**
-* @brief  State machine handling callback
-* @param  host:Host handle
-* @param  msg: USB host driver message
-* @retval None
-*/
-static void usbh_cdc_acm_process(usb_host_t *host, usbh_drv_msg_t *msg)
-{
-	int req_status = RTK_SUCCESS;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-	/* A data pipe message is served whatever EP0 is doing: the pipes are independent of
-	   the control pipe (Ref USB 2.0 5.3.2), and dropping one here would leave that pipe
-	   busy forever. Pipe 0 is EP0, which carries the class request state machine below. */
-	if ((msg != NULL) && (msg->pipe_num != 0U)) {
-		if (msg->pipe_num == cdc->bulk_out.pipe_num) {
-			usbh_cdc_acm_process_tx(host);
-		} else if (msg->pipe_num == cdc->bulk_in.pipe_num) {
-			usbh_cdc_acm_process_rx(host);
-#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
-		} else if (msg->pipe_num == cdc->intr_in.pipe_num) {
-			usbh_cdc_acm_process_intr_rx(host);
-#endif
-		} else {
-			/* Not one of this class's pipes */
-		}
-		return;
-	}
-
-	switch (cdc->state) {
-
-	case USBH_CDC_ACM_STATE_IDLE:
-		break;
-
-	case USBH_CDC_ACM_STATE_SET_CONTROL_LINE_STATE:
-		req_status = usbh_cdc_acm_process_set_control_line_state(host);
-		if (req_status == RTK_SUCCESS) {
-			usbh_cdc_acm_release(&cdc->state);
-		} else if (req_status != -RTK_ERR_BUSY) {
-			cdc->state = USBH_CDC_ACM_STATE_ERROR;
-		}
-		usbh_notify(host, 0, &usbh_cdc_acm_driver);
-		break;
-
-	case USBH_CDC_ACM_STATE_SEND_BREAK:
-		req_status = usbh_cdc_acm_process_send_break(host);
-		if (req_status == RTK_SUCCESS) {
-			usbh_cdc_acm_release(&cdc->state);
-		} else if (req_status != -RTK_ERR_BUSY) {
-			cdc->state = USBH_CDC_ACM_STATE_ERROR;
-		}
-		usbh_notify(host, 0, &usbh_cdc_acm_driver);
-		break;
-
-	case USBH_CDC_ACM_STATE_SET_LINE_CODING:
-		req_status = usbh_cdc_acm_process_set_line_coding(host, cdc->user_line_coding);
-		if (req_status == RTK_SUCCESS) {
-			cdc->state = USBH_CDC_ACM_STATE_GET_LINE_CODING;
-		} else if (req_status != -RTK_ERR_BUSY) {
-			cdc->state = USBH_CDC_ACM_STATE_ERROR;
-		}
-		usbh_notify(host, 0, &usbh_cdc_acm_driver);
-		break;
-
-	case USBH_CDC_ACM_STATE_GET_LINE_CODING:
-		req_status = usbh_cdc_acm_process_get_line_coding(host, cdc->line_coding);
-		if (req_status == -RTK_ERR_IO) {
-			/* The device took the SET_LINE_CODING just before but reported no usable line coding back,
-			   and a short reply may have overwritten part of line_coding: what it runs with is the
-			   line coding it accepted */
-			cdc->line_coding->b.dwDteRate = cdc->user_line_coding->b.dwDteRate;
-			cdc->line_coding->b.bCharFormat = cdc->user_line_coding->b.bCharFormat;
-			cdc->line_coding->b.bParityType = cdc->user_line_coding->b.bParityType;
-			cdc->line_coding->b.bDataBits = cdc->user_line_coding->b.bDataBits;
-			req_status = RTK_SUCCESS;
-		}
-		if (req_status == RTK_SUCCESS) {
-			/* Report what the device now runs with, which it may have adjusted from the request (Ref PSTN 1.2
-			   6.3.11), so the user always learns the line coding actually in effect */
-			usbh_cdc_acm_release(&cdc->state);
-			if ((cdc->cb != NULL) && (cdc->cb->line_coding_changed != NULL)) {
-				cdc->cb->line_coding_changed(cdc->line_coding);
-			}
-		} else if (req_status != -RTK_ERR_BUSY) {
-			cdc->state = USBH_CDC_ACM_STATE_ERROR;
-		}
-		usbh_notify(host, 0, &usbh_cdc_acm_driver);
-		break;
-
-	case USBH_CDC_ACM_STATE_ERROR:
-		/* EP0 needs no recovery request: a control pipe clears a protocol STALL by accepting
-		 * the next SETUP (USB 2.0 §8.5.3.4) and has no ENDPOINT_HALT feature to clear
-		 * (§9.4.5). The failed request above already released EP0 in the host core, so
-		 * returning to IDLE is the whole recovery and always completes in one pass. */
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "ACM ctrl err\n");
-		usbh_cdc_acm_release(&cdc->state);
-		break;
-
-	default:
-		break;
-
-	}
-}
-
-/**
-  * @brief  Get line coding
-  * @param  host: Host handle
-  * @param  linecoding: Line coding data pointer
-  * @retval RTK_SUCCESS with a whole line coding, -RTK_ERR_BUSY while running, -RTK_ERR_IO for a reply
-  *         shorter than a line coding, another error when the request failed
-  */
-static int usbh_cdc_acm_process_get_line_coding(usb_host_t *host, usb_cdc_acm_line_coding_t *linecoding)
+static int usbh_cdc_acm_ctrl(usb_host_t *host, u8 request, u16 value, u8 *buf, u16 len, u32 *rx_len)
 {
 	usbh_setup_req_t setup;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-	u32 len;
+
+	setup.req.bmRequestType = (u8)(((request == USB_CDC_ACM_GET_LINE_CODING) ? USB_D2H : USB_H2D) | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE);
+	setup.req.bRequest = request;
+	setup.req.wValue = value;
+	setup.req.wIndex = usbh_cdc_acm_host.comm_itf_num;
+	setup.req.wLength = len;
+
+	return usbh_ctrl_xfer(host, &setup, buf, rx_len, 0U);
+}
+
+/**
+  * @brief  GET_LINE_CODING into line_coding
+  * @param  host: Host handle
+  * @retval RTK_SUCCESS with a whole line coding, -RTK_ERR_IO for a reply shorter than a line coding, the
+  *         usbh_ctrl_xfer() error otherwise
+  */
+static int usbh_cdc_acm_ctrl_get_line_coding(usb_host_t *host)
+{
+	u32 len = 0U;
 	int ret;
 
-	setup.req.bmRequestType = USB_D2H | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-	setup.req.bRequest = USB_CDC_ACM_GET_LINE_CODING;
-	setup.req.wValue = 0U;
-	setup.req.wIndex = cdc->comm_itf_num;
-	setup.req.wLength = USB_CDC_ACM_LINE_CODING_SIZE;
-
-	ret = usbh_ctrl_request(host, &setup, linecoding->d8);
-	if (ret == RTK_SUCCESS) {
-		/* A short reply or a ZLP completes the request too, but leaves the fields it did not carry unset:
-		   a line coding is 7 bytes (Ref PSTN 1.2 6.3.11), anything shorter reports none */
-		len = usbh_ctrl_get_xfer_len(host);
-		if (len < USB_CDC_ACM_LINE_CODING_SIZE) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Line coding len %d\n", len);
-			ret = -RTK_ERR_IO;
-		}
+	ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_GET_LINE_CODING, 0U, usbh_cdc_acm_host.line_coding->d8, USB_CDC_ACM_LINE_CODING_SIZE, &len);
+	/* A short reply or a ZLP completes the request too, but leaves the fields it did not carry unset:
+	   a line coding is 7 bytes (Ref PSTN 1.2 6.3.11), anything shorter reports none */
+	if ((ret == RTK_SUCCESS) && (len < USB_CDC_ACM_LINE_CODING_SIZE)) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Line coding len %d\n", len);
+		ret = -RTK_ERR_IO;
 	}
 
 	return ret;
 }
 
 /**
-  * @brief  Set line coding
+  * @brief  Setup callback: SET_INTERFACE (data alt, 4G dongle only), SET_LINE_CODING, GET_LINE_CODING and
+  *         SET_CONTROL_LINE_STATE, each waited for in place
+  * @note   A refused SET_INTERFACE of a non-zero alternate setting is terminal: the BULK endpoints live in that
+  *         setting and stay inactive without it. Alternate setting 0 is the one already selected by
+  *         SET_CONFIGURATION, and an interface with no other setting may STALL the request (Ref USB 2.0
+  *         9.4.10), so it is no error. The line coding and control line requests are only required of a device
+  *         that manages a real serial line (Ref PSTN 1.2 6.3.10 - 6.3.12): a refused one is reported and the
+  *         sequence goes on, a refused GET_LINE_CODING leaving the default line coding, as ACM-like interfaces
+  *         commonly STALL it and retrying cannot make it supported.
+  *         SET_LINE_CODING is sent by the 4G path always, by the standard path only for a configured dte_rate,
+  *         so a device otherwise keeps the line coding it runs with. SET_CONTROL_LINE_STATE is sent only for a
+  *         configured non-zero bitmap: both lines deasserted is the state a device starts in, and deasserting DTR
+  *         may end a data call on a 4G module.
   * @param  host: Host handle
-  * @param  linecoding: Line coding data pointer
-  * @retval Status
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG when the data interface can not be selected
   */
-static int usbh_cdc_acm_process_set_line_coding(usb_host_t *host, usb_cdc_acm_line_coding_t *linecoding)
-{
-	usbh_setup_req_t setup;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-	setup.req.bRequest = USB_CDC_ACM_SET_LINE_CODING;
-	setup.req.wValue = 0U;
-	setup.req.wIndex = cdc->comm_itf_num;
-	setup.req.wLength = USB_CDC_ACM_LINE_CODING_SIZE;
-
-	return usbh_ctrl_request(host, &setup, linecoding->d8);
-}
-
-/**
-  * @brief  Set control line
-  * @param  host: Host handle
-  * @retval Status
-  */
-static int usbh_cdc_acm_process_set_control_line_state(usb_host_t *host)
-{
-	usbh_setup_req_t setup;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-	setup.req.bRequest = USB_CDC_ACM_SET_CONTROL_LINE_STATE;
-	setup.req.wValue = cdc->ctrl_line_state;
-	setup.req.wIndex = cdc->comm_itf_num;
-	setup.req.wLength = 0U;
-	return usbh_ctrl_request(host, &setup, NULL);
-}
-
-/**
-  * @brief  Issue the CDC SEND_BREAK class request to the device.
-  * @param  host: Host handle
-  * @retval Status from usbh_ctrl_request
-  */
-static int usbh_cdc_acm_process_send_break(usb_host_t *host)
-{
-	usbh_setup_req_t setup;
-	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-	setup.req.bRequest = USB_CDC_ACM_SEND_BREAK;
-	setup.req.wValue = cdc->break_duration;
-	setup.req.wIndex = cdc->comm_itf_num;
-	setup.req.wLength = 0U;
-	return usbh_ctrl_request(host, &setup, NULL);
-}
-
-/**
-  * @brief  TX handling
-  * @param  host: Host handle
-  * @retval None
-*/
-static void usbh_cdc_acm_process_tx(usb_host_t *host)
+static int usbh_cdc_acm_setup(usb_host_t *host)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-	usbh_pipe_t *bulk_out = &cdc->bulk_out;
-	int status = usbh_xfer_process(host, bulk_out);
-	u8 done = 0U;
+	u8 set_line_coding = (cdc->cfg->dte_rate != 0U) ? 1U : 0U;
+	int ret;
+#if CONFIG_USBH_CDC_ACM_4G_DONGLE
+	ret = usbh_ctrl_set_itf_alt(host, cdc->data_itf_num, cdc->data_itf_alt);
+	if ((ret != RTK_SUCCESS) && (cdc->data_itf_alt != 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set itf %d alt %d err %d\n", cdc->data_itf_num, cdc->data_itf_alt, ret);
+		return -RTK_ERR_BADARG;
+	}
+	set_line_coding = 1U;
+#endif
 
-	if ((status == RTK_SUCCESS) && (bulk_out->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		done = 1U;
-	} else if (bulk_out->xfer_state == USBH_PIPE_XFER_START) {
-		usbh_notify(host, bulk_out->pipe_num, &usbh_cdc_acm_driver);
-	} else if (bulk_out->xfer_state == USBH_PIPE_XFER_ERROR) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX fail: %d\n", usbh_get_urb_state(host, bulk_out));
-		bulk_out->xfer_state = USBH_PIPE_XFER_IDLE;
-		done = 1U;
-	} else {
-		/* Still in flight */
+	if (set_line_coding != 0U) {
+		ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_SET_LINE_CODING, 0U, cdc->user_line_coding->d8, USB_CDC_ACM_LINE_CODING_SIZE, NULL);
+		if (ret != RTK_SUCCESS) {
+			/* GET_LINE_CODING may still report what the device runs with */
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Set line coding err %d\n", ret);
+		}
 	}
 
-	if (done != 0U) {
-		/* Release before the callback so the user can submit the next transfer from it */
-		usbh_cdc_acm_release(&cdc->bulk_out_busy);
-		if ((cdc->cb != NULL) && (cdc->cb->transmitted != NULL)) {
-			cdc->cb->transmitted(status);
+	ret = usbh_cdc_acm_ctrl_get_line_coding(host);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Get line coding err %d, use default\n", ret);
+		usbh_cdc_acm_set_default_line_coding();
+	} else if ((cdc->cb != NULL) && (cdc->cb->line_coding_changed != NULL)) {
+		cdc->cb->line_coding_changed(cdc->line_coding);
+	} else {
+		/* No user to tell */
+	}
+
+	if (cdc->ctrl_line_state != 0U) {
+		ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_SET_CONTROL_LINE_STATE, cdc->ctrl_line_state, NULL, 0U, NULL);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Set ctrl line state err %d\n", ret);
 		}
+	}
+
+	usbh_cdc_acm_set_line_coding_valid();
+	if ((cdc->cb != NULL) && (cdc->cb->setup != NULL)) {
+		cdc->cb->setup();
+	}
+
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  BULK OUT completion
+  * @param  host: Host handle
+  * @param  xfer: Completed transfer
+  * @retval None
+  */
+static void usbh_cdc_acm_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer)
+{
+	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
+	int status = xfer->status;
+
+	UNUSED(host);
+	if (status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX fail: %d\n", status);
+	}
+
+	/* Release before the callback so the user can submit the next transfer from it */
+	usbh_cdc_acm_release(&cdc->bulk_out_busy);
+	if ((cdc->cb != NULL) && (cdc->cb->transmitted != NULL)) {
+		cdc->cb->transmitted(status);
 	}
 }
 
 /**
-  * @brief  RX handling
+  * @brief  BULK IN completion
+  * @note   A request filled with N*MPS bytes ends with a ZLP (Ref USB 2.0 5.8.3), which the core does not fetch
+  *         for an IN: the data is reported at once and the pipe stays owned until the ZLP, reported with length 0,
+  *         has been read. xfer->len 0 marks that ZLP, receive() never asks for 0 bytes.
   * @param  host: Host handle
+  * @param  xfer: Completed transfer
   * @retval None
-*/
-static void usbh_cdc_acm_process_rx(usb_host_t *host)
+  */
+static void usbh_cdc_acm_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-	usbh_pipe_t *bulk_in = &cdc->bulk_in;
-	/* Latched before the pipe can turn idle: once released, another caller may re-arm xfer_buf */
-	u8 *buf = bulk_in->xfer_buf;
-	u32 len;
-	int status;
+	/* Latched before the release: once released, the callback may submit the next transfer on xfer */
+	u8 *buf = xfer->buf;
+	u32 len = xfer->actual_len;
+	int status = xfer->status;
 
-	status = usbh_xfer_process(host, bulk_in);
-
-	if ((status == RTK_SUCCESS) && (bulk_in->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		len = usbh_pipe_get_xfer_len(host, bulk_in);
-		usbh_cdc_acm_release(&cdc->bulk_in_busy);
+	if (status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX fail: %d\n", status);
+		buf = NULL;
+		len = 0U;
+	} else if ((len != 0U) && (len == xfer->len) && ((len % xfer->pipe->ep_mps) == 0U)) {
 		if ((cdc->cb != NULL) && (cdc->cb->received != NULL)) {
 			cdc->cb->received(buf, len, status);
 		}
-	} else if (bulk_in->xfer_state == USBH_PIPE_XFER_START) {
-		/* xfer_len 0 means N*MPS bytes landed and the trailing ZLP is being fetched: report the
-		   data now, the pipe stays owned until the ZLP completes */
-		len = usbh_pipe_get_xfer_len(host, bulk_in);
-		if ((bulk_in->xfer_len == 0U) && (cdc->cb != NULL) && (cdc->cb->received != NULL)) {
-			cdc->cb->received(buf, len, status);
+		xfer->len = 0U;
+		status = usbh_xfer_submit(host, xfer);
+		if (status == RTK_SUCCESS) {
+			return;
 		}
-		usbh_notify(host, bulk_in->pipe_num, &usbh_cdc_acm_driver);
-	} else if (bulk_in->xfer_state == USBH_PIPE_XFER_ERROR) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX fail: %d\n", usbh_get_urb_state(host, bulk_in));
-		bulk_in->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_cdc_acm_release(&cdc->bulk_in_busy);
-		if ((cdc->cb != NULL) && (cdc->cb->received != NULL)) {
-			cdc->cb->received(NULL, 0U, status);
-		}
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX ZLP fail: %d\n", status);
+		buf = NULL;
+		len = 0U;
 	} else {
-		/* Still in flight */
+		/* Short packet, or the trailing ZLP */
+	}
+
+	usbh_cdc_acm_release(&cdc->bulk_in_busy);
+	if ((cdc->cb != NULL) && (cdc->cb->received != NULL)) {
+		cdc->cb->received(buf, len, status);
 	}
 }
 
@@ -1335,51 +1031,33 @@ static void usbh_cdc_acm_report_notify(u8 *buf, u32 len, int status)
 }
 
 /**
-  * @brief  Intr in function
+  * @brief  INTR IN completion
+  * @note   The core polls the NAKed endpoint again every bInterval, so the transfer stays pending for as long as
+  *         the device has nothing to report.
   * @param  host: Host handle
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_cdc_acm_process_intr_rx(usb_host_t *host)
+static void usbh_cdc_acm_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
-	usbh_pipe_t *intr_in = &cdc->intr_in;
-	/* Latched before the pipe can turn idle, see usbh_cdc_acm_process_rx() */
-	u8 *buf = intr_in->xfer_buf;
-	u32 len;
-	int status;
+	/* Latched before the release, see usbh_cdc_acm_bulk_in_done() */
+	u8 *buf = xfer->buf;
+	u32 len = xfer->actual_len;
+	int status = xfer->status;
 
-	/* An unanswered poll is re-armed here rather than in the SOF ISR, so the pipe has a single writer. A device
-	   with nothing to report NAKs every poll, after USB_INTR_RETRY_MAX_CNT of them the user gets notify(NULL, 0)
-	   and decides whether to re-arm. */
-	if (usbh_cdc_acm_intr_due(host, intr_in) != 0U) {
-		intr_in->retry_cnt++;
-		if (intr_in->retry_cnt <= USB_INTR_RETRY_MAX_CNT) {
-			intr_in->xfer_state = USBH_PIPE_XFER_START;
-		} else {
-			intr_in->retry_cnt = 0U;
-			intr_in->xfer_state = USBH_PIPE_XFER_ERROR;
-		}
+	UNUSED(host);
+	if (status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX fail: %d\n", status);
 	}
 
-	status = usbh_xfer_process(host, intr_in);
-
-	if ((status == RTK_SUCCESS) && (intr_in->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		len = usbh_pipe_get_xfer_len(host, intr_in);
-		usbh_cdc_acm_release(&cdc->intr_in_busy);
-		if ((cdc->cb != NULL) && (cdc->cb->notify != NULL)) {
+	usbh_cdc_acm_release(&cdc->intr_in_busy);
+	if ((cdc->cb != NULL) && (cdc->cb->notify != NULL)) {
+		if (status == RTK_SUCCESS) {
 			usbh_cdc_acm_report_notify(buf, len, status);
-		}
-	} else if (intr_in->xfer_state == USBH_PIPE_XFER_START) {
-		usbh_notify(host, intr_in->pipe_num, &usbh_cdc_acm_driver);
-	} else if (intr_in->xfer_state == USBH_PIPE_XFER_ERROR) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX fail: %d\n", usbh_get_urb_state(host, intr_in));
-		intr_in->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_cdc_acm_release(&cdc->intr_in_busy);
-		if ((cdc->cb != NULL) && (cdc->cb->notify != NULL)) {
+		} else {
 			cdc->cb->notify(NULL, 0U, status);
 		}
-	} else {
-		/* Still in flight */
 	}
 }
 #endif
@@ -1463,6 +1141,17 @@ int usbh_cdc_acm_init(const usbh_cdc_acm_cb_t *cb, const usbh_cdc_acm_config_t *
 	usbh_cdc_acm_load_config();
 	cdc->cb = cb;
 
+	/* Each data pipe carries one transfer the core drives, see usbh_cdc_acm_submit() */
+	cdc->bulk_out_xfer.pipe = &cdc->bulk_out;
+	cdc->bulk_out_xfer.complete = usbh_cdc_acm_bulk_out_done;
+	cdc->bulk_out_xfer.flags = USBH_XFER_ZLP;
+	cdc->bulk_in_xfer.pipe = &cdc->bulk_in;
+	cdc->bulk_in_xfer.complete = usbh_cdc_acm_bulk_in_done;
+#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
+	cdc->intr_in_xfer.pipe = &cdc->intr_in;
+	cdc->intr_in_xfer.complete = usbh_cdc_acm_intr_in_done;
+#endif
+
 #if CONFIG_USBH_CDC_ACM_4G_DONGLE
 	cdc->param_item = NULL;
 #endif
@@ -1498,9 +1187,9 @@ void usbh_cdc_acm_deinit(void)
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	usb_host_t *host = cdc->host;
 
-	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/process/detach of this
-	 * class runs any more, an EP0 request it left in flight is halted and a sof() still
-	 * running on another core is waited out. Anything else means nothing was released. */
+	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/detach or
+	 * completion of this class runs any more and an EP0 request it left in flight is halted.
+	 * Anything else means nothing was released. */
 	if (usbh_class_unregister(&usbh_cdc_acm_driver) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Deinit refused\n");
 		return;
@@ -1510,8 +1199,16 @@ void usbh_cdc_acm_deinit(void)
 		cdc->cb->deinit();
 	}
 
+	/* Refuse new application class requests, then wait out one still running: it ends within its
+	 * timeout, and the line codings it uses are freed below */
+	usb_os_enter_critical();
+	cdc->host = NULL;
+	usb_os_exit_critical();
+	while (cdc->ctrl_busy != 0U) {
+		usb_os_sleep_ms(1U);
+	}
+
 	if (host != NULL) {
-		cdc->state = USBH_CDC_ACM_STATE_IDLE;
 		cdc->bulk_out_busy = 0U;
 		cdc->bulk_in_busy = 0U;
 		cdc->intr_in_busy = 0U;
@@ -1523,15 +1220,10 @@ void usbh_cdc_acm_deinit(void)
 	cdc->line_coding = NULL;
 	usb_os_mfree((void *)cdc->user_line_coding);
 	cdc->user_line_coding = NULL;
-
-	/* Cover the deinit-while-connected path (no detach ran): drop the host
-	   handle so post-deinit transmit/receive calls are rejected. The detach
-	   path already cleared it. */
-	cdc->host = NULL;
 }
 
 /**
-* @brief  Set the control line status (PSTN §6.3.12)
+* @brief  Set the control line status (PSTN §6.3.12), waited for
 * @param  bitmap: Control Signal Bitmap: D0=DTR, D1=RTS
 * @retval RTK_SUCCESS on success, others on failure.
 */
@@ -1539,24 +1231,28 @@ int usbh_cdc_acm_set_control_line_state(u16 bitmap)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	usb_host_t *host = cdc->host;
-	int ret = RTK_FAIL;
+	int ret;
 
 	if ((host == NULL) || ((bitmap & ~USBH_CDC_ACM_CTRL_LINE_STATE_MASK) != 0U)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
-		ret = usbh_cdc_acm_claim_ctrl(USBH_CDC_ACM_STATE_SET_CONTROL_LINE_STATE, bitmap, NULL);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, 0U, &usbh_cdc_acm_driver);
-		}
+	ret = usbh_cdc_acm_claim_ctrl(host);
+	if (ret != RTK_SUCCESS) {
+		return ret;
 	}
+
+	ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_SET_CONTROL_LINE_STATE, bitmap, NULL, 0U, NULL);
+	if (ret == RTK_SUCCESS) {
+		cdc->ctrl_line_state = bitmap;
+	}
+	usbh_cdc_acm_release_ctrl();
 
 	return ret;
 }
 
 /**
-* @brief  Send break signal (PSTN §6.3.13)
+* @brief  Send break signal (PSTN §6.3.13), waited for
 * @param  duration_ms: Break duration in ms; 0xFFFF = continuous; 0x0000 = end break
 * @retval RTK_SUCCESS on success, others on failure.
 */
@@ -1564,24 +1260,26 @@ int usbh_cdc_acm_send_break(u16 duration_ms)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	usb_host_t *host = cdc->host;
-	int ret = RTK_FAIL;
+	int ret;
 
 	if (host == NULL) {
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
-		ret = usbh_cdc_acm_claim_ctrl(USBH_CDC_ACM_STATE_SEND_BREAK, duration_ms, NULL);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, 0U, &usbh_cdc_acm_driver);
-		}
+	ret = usbh_cdc_acm_claim_ctrl(host);
+	if (ret != RTK_SUCCESS) {
+		return ret;
 	}
+
+	ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_SEND_BREAK, duration_ms, NULL, 0U, NULL);
+	usbh_cdc_acm_release_ctrl();
 
 	return ret;
 }
 
 /**
-* @brief  Set the line coding parameters (PSTN §6.3.10 SET_LINE_CODING)
+* @brief  Set the line coding parameters (PSTN §6.3.10 SET_LINE_CODING) and read back the one in effect
+*         (PSTN §6.3.11 GET_LINE_CODING), waited for
 * @param  line_coding: Line coding data to apply
 * @retval RTK_SUCCESS on success, others on failure.
 */
@@ -1589,29 +1287,55 @@ int usbh_cdc_acm_set_line_coding(usb_cdc_acm_line_coding_t *line_coding)
 {
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	usb_host_t *host = cdc->host;
-	int ret = RTK_FAIL;
+	usb_cdc_acm_line_coding_t *lc;
+	usb_cdc_acm_line_coding_t *ulc;
+	int ret;
 
 	if ((host == NULL) || (line_coding == NULL)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	/* Rejected here as in init, rather than sent and STALLed after this call already returned */
+	/* Rejected here as in init, rather than sent and STALLed */
 	if (usbh_cdc_acm_check_line_coding(line_coding->b.bDataBits, line_coding->b.bCharFormat, line_coding->b.bParityType) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
-		ret = usbh_cdc_acm_claim_ctrl(USBH_CDC_ACM_STATE_SET_LINE_CODING, 0U, line_coding);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, 0U, &usbh_cdc_acm_driver);
+	ret = usbh_cdc_acm_claim_ctrl(host);
+	if (ret != RTK_SUCCESS) {
+		return ret;
+	}
+
+	lc = cdc->line_coding;
+	ulc = cdc->user_line_coding;
+	ulc->b.dwDteRate = line_coding->b.dwDteRate;
+	ulc->b.bCharFormat = line_coding->b.bCharFormat;
+	ulc->b.bParityType = line_coding->b.bParityType;
+	ulc->b.bDataBits = line_coding->b.bDataBits;
+
+	ret = usbh_cdc_acm_ctrl(host, USB_CDC_ACM_SET_LINE_CODING, 0U, ulc->d8, USB_CDC_ACM_LINE_CODING_SIZE, NULL);
+	if (ret == RTK_SUCCESS) {
+		/* Report what the device now runs with, which it may have adjusted from the request (Ref PSTN 1.2
+		   6.3.11), so the user always learns the line coding actually in effect */
+		if (usbh_cdc_acm_ctrl_get_line_coding(host) != RTK_SUCCESS) {
+			/* No usable line coding back, and a short reply may have overwritten part of line_coding: what
+			   the device runs with is the line coding it accepted */
+			lc->b.dwDteRate = ulc->b.dwDteRate;
+			lc->b.bCharFormat = ulc->b.bCharFormat;
+			lc->b.bParityType = ulc->b.bParityType;
+			lc->b.bDataBits = ulc->b.bDataBits;
+		}
+		/* Not for a device that left meanwhile */
+		if ((cdc->host == host) && (cdc->cb != NULL) && (cdc->cb->line_coding_changed != NULL)) {
+			cdc->cb->line_coding_changed(lc);
 		}
 	}
+	usbh_cdc_acm_release_ctrl();
 
 	return ret;
 }
 
 /**
-* @brief  Get the current line coding parameters (PSTN §6.3.11 GET_LINE_CODING)
+* @brief  Get the line coding the device runs with, as last read by the class setup or usbh_cdc_acm_set_line_coding()
 * @param  line_coding: Pointer to store the retrieved line coding data
 * @retval RTK_SUCCESS on success, others on failure.
 */
@@ -1628,11 +1352,10 @@ int usbh_cdc_acm_get_line_coding(usb_cdc_acm_line_coding_t *line_coding)
 	if ((usbh_dev_is_ready(host)) || (usbh_dev_get_state(host) == USBH_STATE_ATTACH)) {
 		usb_cdc_acm_line_coding_t *lc = cdc->line_coding;
 		usb_cdc_acm_line_coding_t *ulc = line_coding;
-		/* line_coding is the DMA target of SET/GET_LINE_CODING: a copy taken while that
-		   pair runs could mix old and new bytes. Until setup() has filled it, during ATTACH, it holds nothing. */
+		/* line_coding is the DMA target of GET_LINE_CODING: a copy taken while usbh_cdc_acm_set_line_coding()
+		   runs could mix old and new bytes. Until setup() has filled it, during ATTACH, it holds nothing. */
 		usb_os_enter_critical();
-		if ((cdc->line_coding_valid == 0U) || (cdc->state == USBH_CDC_ACM_STATE_SET_LINE_CODING) ||
-			(cdc->state == USBH_CDC_ACM_STATE_GET_LINE_CODING)) {
+		if ((cdc->line_coding_valid == 0U) || (cdc->ctrl_busy != 0U)) {
 			ret = -RTK_ERR_BUSY;
 		} else {
 			ulc->b.dwDteRate = lc->b.dwDteRate;
@@ -1658,7 +1381,6 @@ int usbh_cdc_acm_transmit(u8 *buf, u32 len)
 	int ret = RTK_FAIL;
 	usbh_cdc_acm_host_t *cdc = &usbh_cdc_acm_host;
 	usb_host_t *host = cdc->host;
-	usbh_pipe_t *pipe = &cdc->bulk_out;
 
 	if ((host == NULL) || (buf == NULL)) {
 		return -RTK_ERR_BADARG;
@@ -1671,10 +1393,7 @@ int usbh_cdc_acm_transmit(u8 *buf, u32 len)
 	}
 
 	if (usbh_dev_is_ready(host)) {
-		ret = usbh_cdc_acm_claim_pipe(pipe, &cdc->bulk_out_busy, buf, len, len);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, pipe->pipe_num, &usbh_cdc_acm_driver);
-		}
+		ret = usbh_cdc_acm_submit(host, &cdc->bulk_out_xfer, &cdc->bulk_out_busy, buf, len, len);
 	}
 
 	return ret;
@@ -1711,10 +1430,7 @@ int usbh_cdc_acm_receive(u8 *buf, u32 len)
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "RX buf %u < mps %u\n", len, pipe->ep_mps);
 			return -RTK_ERR_BADARG;
 		}
-		ret = usbh_cdc_acm_claim_pipe(pipe, &cdc->bulk_in_busy, buf, xfer_len, len);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, pipe->pipe_num, &usbh_cdc_acm_driver);
-		}
+		ret = usbh_cdc_acm_submit(host, &cdc->bulk_in_xfer, &cdc->bulk_in_busy, buf, xfer_len, len);
 	}
 
 	return ret;
@@ -1757,10 +1473,9 @@ int usbh_cdc_acm_receive_notification(u8 *buf, u32 len)
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Notify buf %u < mps %u\n", len, xfer_len);
 			return -RTK_ERR_BADARG;
 		}
-		ret = usbh_cdc_acm_claim_pipe(pipe, &cdc->intr_in_busy, buf, xfer_len, len);
-		if (ret == RTK_SUCCESS) {
-			usbh_notify(host, pipe->pipe_num, &usbh_cdc_acm_driver);
-		}
+		/* ep_interval is in host ticks, 125 us at HS and 1 ms otherwise */
+		cdc->intr_in_xfer.timeout_ms = USB_INTR_RETRY_MAX_CNT * MAX((u32)pipe->ep_interval / ((usbh_dev_get_speed(host) == USB_SPEED_HIGH) ? 8U : 1U), 1U);
+		ret = usbh_cdc_acm_submit(host, &cdc->intr_in_xfer, &cdc->intr_in_busy, buf, xfer_len, len);
 	}
 
 	return ret;

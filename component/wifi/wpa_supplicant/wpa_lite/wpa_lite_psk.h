@@ -63,12 +63,26 @@ enum {
 	PSK_GSTATE_KEYERROR,
 };
 
-struct wpa_global_joininfo {
-	u8	AuthInfoBuf[INFO_ELEMENT_SIZE];
-	struct wpa_gtk_info 	GTKInfo;
+/* Group keys of one link. Non-MLO uses links[0] only. */
+struct wpa_mlo_link_info {
+	struct wpa_gtk_info		GTKInfo;
 #ifdef CONFIG_IEEE80211W
 	struct wpa_igkt_info	IGTKInfo;
 #endif
+#ifdef CONFIG_80211BE_MLO
+	/* valid only if wpa_global.is_mlo */
+	u8	ap_link_addr[6];
+	u8	sta_link_addr[6];
+	u8	*ap_ie;			/* RSNE then RSNXE, NULL if both are 0 */
+	u8	link_id;
+	u8	rsne_len;
+	u8	rsnxe_len;
+#endif
+};
+
+struct wpa_global_joininfo {
+	u8	AuthInfoBuf[INFO_ELEMENT_SIZE];
+	struct wpa_mlo_link_info	*links[WPA_MLO_MAX_LINKS];
 };
 
 // group key info
@@ -87,7 +101,10 @@ struct wpa_global {
 	u8					MulticastCipher;
 	u8					transition_disable_bitmap;
 	u8					transition_disable_exist;
-
+#ifdef CONFIG_80211BE_MLO
+	u8					link_num;	/* 1 for non-MLO or single link */
+	u8					is_mlo;
+#endif
 };
 
 struct wpa_joininfo {

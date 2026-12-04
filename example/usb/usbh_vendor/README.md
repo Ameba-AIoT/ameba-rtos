@@ -4,7 +4,7 @@ In this application, Ameba is designed as a vendor-specific USB host as a design
 
 Currently it is only for RD internal debug usage and not available as default.
 
-The host runs one test sequence per boot: first an ISOC OUT + IN test, then a BULK loopback test and an INTR loopback test in parallel.
+After each attach the host runs a continuous transfer test: a BULK loopback test, an INTR loopback test and an ISOC OUT + IN test run in parallel until the device is detached or the app is stopped, and their statistics are printed periodically.
 
 # HW Configuration
 
@@ -75,55 +75,59 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[VND-I] USBH VENDOR demo start
 	```
 
-2. Within 10 s (`USBH_VENDOR_READY_TIMEOUT_MS`) after reset, connect the vendor-specific USB device (another Ameba board running the `usbd_vendor` application, already powered up) to the USB port of the board with USB cable. Otherwise the test is skipped with:
-	```
-	[VND-E] Wait attach timeout
-	[VND-E] USBH VENDOR demo aborted
-	```
-	Reset the host board to try again.
+2. Connect the vendor-specific USB device (another Ameba board running the `usbd_vendor` application, already powered up) to the USB port of the board with USB cable. The host waits for the device without a time limit. Once attached, the class must finish its setup within 10 s (`USBH_VENDOR_READY_TIMEOUT_MS`), otherwise that attach is not tested and `[VND-E] Wait ready timeout` is printed.
 
-3. After enumeration the class opens the pipes and the test runs: the ISOC test first, then the BULK and INTR loopback tests in parallel, so their lines may interleave:
+3. After enumeration the class opens the pipes and the continuous test starts. The BULK and INTR loopback tests each run in their own thread: one round sends a buffer filled with the round index (modulo 256), reads it back and compares every byte. The ISOC test re-arms one OUT + IN run of `USBH_VENDOR_ISOC_RUN_CNT` (100) service intervals each time both directions report done. Their lines may interleave:
 	```
 	[VND-I] ATTACH
 	[VEN-I] BULK EP86 MPS 512 intv 0
 	...
 	[VND-I] SETUP
-	[VND-I] ISOC test start, times:100, size: 1024
-	[VND-I] ISOC test PASS
-	[VND-I] BULK loopback test start, times:100, size: 512
-	[VND-I] INTR loopback test start, times:100, size: 1024
-	[VND-I] BULK loopback test PASS 100/100
-	[VND-I] INTR loopback test PASS 100/100
-	[VND-I] USBH VENDOR demo done
+	[VND-I] BULK loopback start, size 512
+	[VND-I] INTR loopback start, size 1024
+	[VND-I] ISOC test start, cnt 100, size 1024
+	[VND-I] BULK rnd 9120 ok 9120 fail 0 (sub 0 mis 0 to 0) 100.0%
+	[VND-I] INTR rnd 4410 ok 4410 fail 0 (sub 0 mis 0 to 0) 100.0%
+	[VND-I] ISOC rnd 198 ok 198 fail 0 (sub 0 mis 0 to 0) 100.0%
+	...
 	```
-	The `[VEN-I] <type> EPxx MPS ...` lines list the opened pipes and depend on the device. With `USBH_VENDOR_DEBUG` set to `1` in `usbh_vendor.h`, the class also dumps the ISOC data (`[VEN-I] ISOC OUT test finish 100/100:` and `[VEN-I] ISOC IN test finish 100/100:` followed by the buffer content).
+	The `[VEN-I] <type> EPxx MPS ...` lines list the opened pipes and depend on the device. With `USBH_VENDOR_DEBUG` set to `1` in `usbh_vendor.h`, the class also dumps the data of every ISOC run (`[VEN-I] ISOC OUT test finish 100/100:` and `[VEN-I] ISOC IN test finish 100/100:` followed by the buffer content), which floods the console at continuous rate.
 
-	The test PASSes when `ISOC test PASS` is printed, both loopback lines read `PASS 100/100`, the run ends with `USBH VENDOR demo done` and no `[VND-E]`/`[VEN-E]` log is reported.
-
-	Note on `PASS a/b`: the line is printed whenever a loopback test ends, also after a failure. `a` is the configured round count and `b` is `a` minus the number of mismatched bytes, so only `b == a` with no error log is a pass. Typical failure logs:
+	Statistics line, one per test type, counted from the attach:
 	```
-	[VND-E] BULK loopback test FAIL: <round>, <byte>, errcnt <n>
-	[VND-E] INTR loopback test FAIL: <round>, <byte>, errcnt <n>
-	[VND-E] BULK TX timeout
-	[VND-E] BULK RX timeout
-	[VND-E] INTR TX timeout
-	[VND-E] INTR RX timeout
-	[VND-E] ISOC TX start fail: <err>
-	[VND-E] ISOC TX timeout
-	[VND-E] ISOC RX timeout
+	[VND-I] <type> rnd <total> ok <ok> fail <fail> (sub <s> mis <m> to <t>) <rate>%
+	```
+	* `rnd`: finished rounds (ISOC: finished runs), `ok` + `fail` = `rnd`.
+	* `sub`: rounds whose transfer was refused by the class API at submit, so nothing was sent, `mis`: rounds whose loopback data mismatched (BULK/INTR only), `to`: rounds whose TX or RX completion did not come within the timeout. `fail` = `sub` + `mis` + `to`.
+	* `<rate>`: `ok` / `rnd` in 0.1 percent steps, truncated, so `100.0%` means no failed round at all.
+
+	The lines are printed every 5 s (`USBH_VENDOR_STAT_PERIOD_MS`), and every 1 s (`USBH_VENDOR_STAT_ERR_PERIOD_MS`) as long as any test failed a round since the previous print. An error never stops the test: the round is counted as failed and the next one starts. Per test type, the first 3 (`USBH_VENDOR_ERR_LOG_MAX`) failed rounds since the previous print are also logged one by one, the others are only counted:
+	```
+	[VND-E] BULK mismatch @<round>: <n> bad
+	[VND-E] INTR TX timeout @<round>
+	[VND-E] BULK RX timeout @<round>
+	[VND-E] ISOC TX start fail @<round>: <err>
+	```
+	A device without ISOC endpoints prints `[VND-E] ISOC test skip` once, after which the BULK/INTR tests and the statistics go on.
+
+	The test PASSes when, for every type, `fail` stays 0 and the rate reads `100.0%` while `rnd` keeps growing, and no other `[VND-E]`/`[VEN-E]` log is reported. Other failure logs:
+	```
 	[VND-E] Wait ready timeout
-	[VND-E] Device disconnect
+	[VND-E] Create BULK thread fail
+	[VND-E] Wait test done timeout
 	```
 
-4. Hotplug (`CONFIG_USBH_VENDOR_HOT_PLUG_TEST` 1 in `example_usbh_vendor.c`, default): unplug the device, the stack is torn down and re-initialized:
+4. Hotplug (`USBH_VENDOR_HOT_PLUG_TEST` 1 in `example_usbh_vendor.c`, default): unplug the device, the stack is torn down and re-initialized:
 	```
 	[VND-I] DETACH
 	[VND-I] Free heap: 0x...
 	[VND-I] Reinit done
 	```
-	Re-plugging the device prints `ATTACH` and `SETUP` again, but the test sequence runs only once per boot; reset the host board to run it again. The `Free heap` value shall stay stable across cycles. If the stack cannot be rebuilt, `[VND-E] Reinit fail: <err>` and `[VND-E] Hotplug thread exit` are printed.
+	Unplugging ends the continuous test: the test threads leave within one transfer timeout (2 s), the transfers cut short by the detach are not counted as errors, and the final statistics of that attach are printed (same line format as above), followed by `USBH VENDOR demo done`. Re-plugging the device prints `ATTACH` and `SETUP` again and starts a new continuous test with the counters reset. The `Free heap` value shall stay stable across cycles. If the stack cannot be rebuilt, `[VND-E] Reinit fail: <err>` and `[VND-E] Hotplug thread exit` are printed.
 
 # Note
+
+This example provides no AT command; it runs automatically after boot.
 
 For other chips, refer to the AN for setup guide.
 

@@ -32,6 +32,8 @@ ameba_list_append(public_includes
     ${CMAKE_CURRENT_SOURCE_DIR}/wifi_tunnel
     ${CMAKE_CURRENT_SOURCE_DIR}/wifi_xmesh
     ${CMAKE_CURRENT_SOURCE_DIR}/wifi_tunnel_rnat
+    ${CMAKE_CURRENT_SOURCE_DIR}/s1g
+    ${CMAKE_CURRENT_SOURCE_DIR}/mlo
     ${c_CMPT_BLUETOOTH_DIR}/driver/bt_inic
     ${c_CMPT_WIFI_DIR}/wifi_reg/common
     ${c_CMPT_WIFI_DIR}/wifi_fw/common

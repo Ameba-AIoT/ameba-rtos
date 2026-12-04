@@ -3832,10 +3832,19 @@ void bt_gatt_notification(struct bt_conn *conn, uint16_t handle,
 			subscribed = true;
 #endif
 			if (check_subscribe_security_level(conn, params)) {
+#if ZEPHYR_RTK_PATCH
+				if (is_indicate) {
+					atomic_set_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_INDICATE_REPORT);
+				} else {
+					atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_INDICATE_REPORT);
+				}
+				params->notify(conn, params, data, length);
+#else
 				if (params->notify(conn, params, data, length) ==
 					BT_GATT_ITER_STOP) {
 					bt_gatt_unsubscribe(conn, params);
 				}
+#endif
 			}
 		}
 	}
@@ -3896,10 +3905,15 @@ void bt_gatt_mult_notification(struct bt_conn *conn, const void *data,
 				subscribed = true;
 #endif
 				if (check_subscribe_security_level(conn, params)) {
+#if ZEPHYR_RTK_PATCH
+					atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_INDICATE_REPORT);
+					params->notify(conn, params, nfy->value, len);
+#else
 					if (params->notify(conn, params, nfy->value, len) ==
 						BT_GATT_ITER_STOP) {
 						bt_gatt_unsubscribe(conn, params);
 					}
+#endif
 				}
 			}
 #if ZEPHYR_RTK_PATCH
@@ -3914,6 +3928,7 @@ void bt_gatt_mult_notification(struct bt_conn *conn, const void *data,
 	}
 }
 
+__attribute__((unused))
 static void gatt_sub_update(struct bt_conn *conn, struct gatt_sub *sub)
 {
 	if (sub->peer.type == BT_ADDR_LE_PUBLIC) {
@@ -3935,10 +3950,21 @@ static void remove_subscriptions(struct bt_conn *conn)
 		return;
 	}
 
+#if ZEPHYR_RTK_PATCH
+	if (gatt_sub_is_empty(sub)) {
+		gatt_sub_free(sub);
+		return;
+	}
+#endif
+
 	/* Lookup existing subscriptions */
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&sub->list, params, tmp, node) {
 		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_SENT);
 
+#if ZEPHYR_RTK_PATCH
+		params->value = 0U;
+		gatt_sub_remove(conn, sub, prev, params);
+#else
 		if (!bt_addr_le_is_bonded(conn->id, &conn->le.dst) ||
 		    (atomic_test_bit(params->flags,
 				     BT_GATT_SUBSCRIBE_FLAG_VOLATILE))) {
@@ -3949,6 +3975,7 @@ static void remove_subscriptions(struct bt_conn *conn)
 			gatt_sub_update(conn, sub);
 			prev = &params->node;
 		}
+#endif
 	}
 }
 
@@ -5515,6 +5542,38 @@ static void gatt_write_ccc_rsp(struct bt_conn *conn, int err,
 
 	atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING);
 
+#if ZEPHYR_RTK_PATCH
+	/* One cccd handle can only hold one sub params in list in a connection.
+	 * If un/subscribe CCC OK, remove old sub params in list. */
+	if (!err) {
+		struct gatt_sub *sub;
+		struct bt_gatt_subscribe_params *params_old, *tmp;
+		sys_snode_t *prev = NULL;
+
+		sub = gatt_sub_add(conn);
+		if (!sub) {
+			params->notify(conn, params, NULL, 0);
+			return;
+		}
+
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&sub->list, params_old, tmp, node) {
+			if (params_old->ccc_handle == params->ccc_handle) {
+				sys_slist_remove(&sub->list, prev, &params_old->node);
+				if (params_old != params) {
+					params_old->notify(conn, params_old, NULL, 0);
+				}
+				break;
+			}
+			prev = &params_old->node;
+		}
+
+		/* If subscribe CCC OK, add the new sub value to sub list. */
+		if (params->value) {
+			sys_slist_prepend(&sub->list, &params->node);
+		}
+	}
+
+#else
 	/* if write to CCC failed we remove subscription and notify app */
 	if (err) {
 		struct gatt_sub *sub;
@@ -5538,6 +5597,7 @@ static void gatt_write_ccc_rsp(struct bt_conn *conn, int err,
 		/* Notify with NULL data to complete unsubscribe */
 		params->notify(conn, params, NULL, 0);
 	}
+#endif
 
 	att_err = att_err_from_int(err);
 
@@ -5647,7 +5707,6 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 		      struct bt_gatt_subscribe_params *params)
 {
 	struct gatt_sub *sub;
-	struct bt_gatt_subscribe_params *tmp;
 	bool has_subscription = false;
 
 	__ASSERT(conn, "invalid parameters\n");
@@ -5677,6 +5736,8 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 	}
 #endif
 
+#if !ZEPHYR_RTK_PATCH
+	struct bt_gatt_subscribe_params *tmp;
 	/* Lookup existing subscriptions */
 	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
 		/* Fail if entry already exists */
@@ -5691,6 +5752,7 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 			has_subscription = true;
 		}
 	}
+#endif
 
 	/* Skip write if already subscribed */
 	if (!has_subscription) {
@@ -5708,11 +5770,13 @@ int bt_gatt_subscribe(struct bt_conn *conn,
 		}
 	}
 
+#if !ZEPHYR_RTK_PATCH
 	/*
 	 * Add subscription before write complete as some implementation were
 	 * reported to send notification before reply to CCC write.
 	 */
 	sys_slist_prepend(&sub->list, &params->node);
+#endif
 
 	return 0;
 }
@@ -5748,9 +5812,7 @@ int bt_gatt_resubscribe(uint8_t id, const bt_addr_le_t *peer,
 int bt_gatt_unsubscribe(struct bt_conn *conn,
 			struct bt_gatt_subscribe_params *params)
 {
-	struct gatt_sub *sub;
-	struct bt_gatt_subscribe_params *tmp;
-	bool has_subscription = false, found = false;
+	bool has_subscription = false;
 
 	__ASSERT(conn, "invalid parameters\n");
 	__ASSERT(params, "invalid parameters\n");
@@ -5759,11 +5821,15 @@ int bt_gatt_unsubscribe(struct bt_conn *conn,
 		return -ENOTCONN;
 	}
 
+#if !ZEPHYR_RTK_PATCH
+	struct gatt_sub *sub;
 	sub = gatt_sub_find(conn);
 	if (!sub) {
 		return -EINVAL;
 	}
 
+	struct bt_gatt_subscribe_params *tmp;
+	bool found = false;
 	/* Lookup existing subscriptions */
 	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
 		if (params == tmp) {
@@ -5780,6 +5846,7 @@ int bt_gatt_unsubscribe(struct bt_conn *conn,
 	if (!found) {
 		return -EINVAL;
 	}
+#endif
 
 	/* Attempt to cancel if write is pending */
 	if (atomic_test_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_WRITE_PENDING)) {
@@ -5796,6 +5863,7 @@ int bt_gatt_unsubscribe(struct bt_conn *conn,
 		}
 	}
 
+#if !ZEPHYR_RTK_PATCH
 	sys_slist_find_and_remove(&sub->list, &params->node);
 
 	if (gatt_sub_is_empty(sub)) {
@@ -5806,6 +5874,7 @@ int bt_gatt_unsubscribe(struct bt_conn *conn,
 		/* Notify with NULL data to complete unsubscribe */
 		params->notify(conn, params, NULL, 0);
 	}
+#endif
 
 	return 0;
 }
@@ -6744,6 +6813,13 @@ static void bt_gatt_clear_subscriptions(uint8_t id, const bt_addr_le_t *addr)
 	if (!sub) {
 		return;
 	}
+
+#if ZEPHYR_RTK_PATCH
+	if (gatt_sub_is_empty(sub)) {
+		gatt_sub_free(sub);
+		return;
+	}
+#endif
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&sub->list, params, tmp,
 					  node) {

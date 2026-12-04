@@ -66,15 +66,11 @@ uint32_t pmu_get_sleep_time(void);
 void pmu_set_max_sleep_time(uint32_t timer_ms);
 void pmu_set_wakeup_timer(uint32_t timeout_ms);
 void pmu_set_sleep_time_range(uint32_t min_time, uint32_t max_time);
-#ifndef CONFIG_BUILD_ROM
-void pmu_deepsleep_cmd(uint32_t NewStatus);
-#endif
 
 void pmu_set_dsleep_active_time(uint32_t TimeOutMs);
 void pmu_acquire_deepwakelock(uint32_t nDeviceId);
 void pmu_release_deepwakelock(uint32_t nDeviceId);
 
-void pmu_set_dev_wakeup_tick(uint32_t nDeviceId, uint32_t Ms);
 uint32_t pmu_set_sysactive_time(uint32_t timeout);
 void pmu_register_sleep_callback(uint32_t nDeviceId, PSM_HOOK_FUN sleep_hook_fun, void *sleep_param_ptr,
 								 PSM_HOOK_FUN wakeup_hook_fun, void *wakeup_param_ptr);
@@ -93,7 +89,6 @@ uint32_t pmu_get_deepwakelock_status(void);
 
 uint32_t pmc_wakeuptimer_int_hdl(void *Data);
 void pmu_init_wakeup_timer(void);
-void pmu_set_wakeup_timer(uint32_t timeout_ms);
 void pmu_reset_wakeup_timer(void);
 
 extern void SOCPS_HWSleepFilter(uint32_t enable);
