@@ -40,10 +40,10 @@
 #define UART_RTS    _PA_29
 #elif defined(CONFIG_AMEBAGREEN2)
 #define UART_INDEX  0
-#define UART_TX     _PA_4
-#define UART_RX     _PA_5
-#define UART_CTS    _PA_6
-#define UART_RTS    _PA_7
+#define UART_TX     _PC_2//_PA_4
+#define UART_RX     _PC_3//_PA_5
+#define UART_CTS    _PC_4//_PA_6
+#define UART_RTS    _PC_5//_PA_7
 #elif defined(CONFIG_RTL8720F)
 #define UART_INDEX  0
 #define UART_TX     _PA_4
@@ -57,6 +57,11 @@
 #define UART_IRQ_PRIO   (INT_PRI_LOWEST)
 #define UART_IRQ_MASK   (RUART_BIT_ERBI | RUART_BIT_ELSI | RUART_BIT_ETOI)
 #define UART_POLLING_TX_MAX 16
+
+/* Set to 1 to run UART self loopback test: short PC2(TX) to PC3(RX),
+ * keep host lines disconnected. Flow control is disabled and a few bytes
+ * are sent on startup; the RX parser prints what comes back. */
+#define BT_INIC_H4_LOOPBACK_TEST 0
 
 /* Receiver states. */
 enum {
@@ -137,6 +142,9 @@ static void uart_rx_thread(void *context)
 			case ST_IDLE: {
 				/* Read H4 Type */
 				UART_CharGet(UART_DEV, &h4.type);
+#if BT_INIC_H4_LOOPBACK_TEST
+				BT_LOGA("H4 RX type 0x%02x\r\n", h4.type);
+#endif
 				h4.hdr_len = hci_get_hdr_len(h4.type);
 				if (h4.hdr_len) {
 					h4.remaining = h4.hdr_len;
@@ -147,6 +155,7 @@ static void uart_rx_thread(void *context)
 			case ST_HDR: {
 				h4.remaining -= UART_ReceiveDataTO(UART_DEV, h4.hdr + h4.hdr_len - h4.remaining, h4.remaining, 1);
 				if (h4.remaining == 0) {
+					//BT_LOGA("H4 RX hdr: type=0x%02x hdr[0..2]=%02x %02x %02x\r\n", h4.type, h4.hdr[0], h4.hdr[1], h4.hdr[2]);
 					h4.body_len = hci_get_body_len(h4.hdr, h4.type);
 					if (h4.body_len == 0) { /* some cmd has no param */
 						bt_inic_recv_from_host(h4.type, h4.hdr, h4.hdr_len);
@@ -276,6 +285,12 @@ void bt_inic_h4_init(void)
 	PAD_PullCtrl(UART_TX, GPIO_PuPd_UP); /* pull up Tx/Rx pin */
 	PAD_PullCtrl(UART_RX, GPIO_PuPd_UP); /* pull up Tx/Rx pin */
 
+	/*BT_LOGA("H4 UART%d pins: TX=P%c%d(func %d) RX=P%c%d(func %d) CTS=P%c%d(func %d) RTS=P%c%d(func %d)\r\n", UART_INDEX,
+	        'A' + PORT_NUM(UART_TX), PIN_NUM(UART_TX), (int)Pinmux_ConfigGet(UART_TX),
+	        'A' + PORT_NUM(UART_RX), PIN_NUM(UART_RX), (int)Pinmux_ConfigGet(UART_RX),
+	        'A' + PORT_NUM(UART_CTS), PIN_NUM(UART_CTS), (int)Pinmux_ConfigGet(UART_CTS),
+	        'A' + PORT_NUM(UART_RTS), PIN_NUM(UART_RTS), (int)Pinmux_ConfigGet(UART_RTS));*/
+
 	/* Enable UART
 	 * Use Flow Control (When rx FIFO reaches level, RTS will be pulled high)
 	 * Use Baudrate 115200 (Default)
@@ -287,7 +302,13 @@ void bt_inic_h4_init(void)
 #else
 	UART_InitStruct.RxFifoTrigLevel = UART_RX_FIFOTRIG_LEVEL_HALF;
 #endif
+#if BT_INIC_H4_LOOPBACK_TEST
+	/* Host lines are disconnected in loopback test, CTS would float HIGH
+	 * (deasserted) and block TX. Disable flow control for the test. */
+	UART_InitStruct.FlowControl = DISABLE;
+#else
 	UART_InitStruct.FlowControl = ENABLE;
+#endif
 	UART_Init(UART_DEV, &UART_InitStruct);
 	UART_SetBaud(UART_DEV, 115200);
 	UART_TXDMAConfig(UART_DEV, 8);
@@ -302,6 +323,15 @@ void bt_inic_h4_init(void)
 	/* Enable Uart High Rate Rx Path */
 	UART_RxCmd(UART_DEV, ENABLE);
 	BT_LOGA("BT UART Init OK!\r\n");
+
+#if BT_INIC_H4_LOOPBACK_TEST
+	{
+		/* Invalid H4 type: UART path only, no HCI logic involved */
+		static const uint8_t lb[] = {0x55, 0xaa, 0x55, 0xaa};
+		UART_SendData(UART_DEV, (uint8_t *)lb, sizeof(lb));
+		BT_LOGA("H4 loopback: sent %d bytes\r\n", (int)sizeof(lb));
+	}
+#endif
 }
 
 void bt_inic_h4_deinit(void)

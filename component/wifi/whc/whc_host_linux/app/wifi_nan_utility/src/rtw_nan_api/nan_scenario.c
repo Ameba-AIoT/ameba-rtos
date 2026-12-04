@@ -19,6 +19,7 @@ bool b_nan_start;
 bool b_ble_trigger_enable = false;
 char *supplicant_log_file;
 static uint8_t g_nan_band; /* RTW_SUPPORT_BAND_*, 0 = follow chip band */
+static uint8_t g_nan_master_pref; /* 0 = default (240) */
 char *supplicant_dbg_para;
 char supplicant_pid[16] = {0};
 
@@ -558,7 +559,7 @@ void nan_evt_handler(uint8_t event_id, void *buf, uint32_t len)
 	break;
 	case NAN_EVT_BLE_RECV_TIGGER:
 		INFO_PRINT("[rtw_scenario] %s: ble recv trigger frame\n", __func__);
-		if (rtw_nan_api_start_nan(nan_intf, g_nan_band) != RTW_RET_STATUS_SUCCESS) {
+		if (rtw_nan_api_start_nan(nan_intf, g_nan_band, g_nan_master_pref) != RTW_RET_STATUS_SUCCESS) {
 			INFO_PRINT("[rtw_scenario] failed to start NAN!\n");
 			break;
 		}
@@ -652,7 +653,7 @@ RTW_RET_STATUS dns_publish(uint16_t phy_num,
 		INFO_PRINT("[rtw_scenario] start ble-trigger scan.\n");
 	} else {
 		/* without using ble-trigger, start nan directly */
-		if (rtw_nan_api_start_nan(nan_intf, g_nan_band) != RTW_RET_STATUS_SUCCESS) {
+		if (rtw_nan_api_start_nan(nan_intf, g_nan_band, g_nan_master_pref) != RTW_RET_STATUS_SUCCESS) {
 			INFO_PRINT("[rtw_scenario] failed to start NAN!\n");
 			goto exit;
 		}
@@ -727,7 +728,7 @@ RTW_RET_STATUS dns_subscribe(uint16_t phy_num,
 	INFO_PRINT("[rtw_scenario] service_name:%s\n", info->service_name);
 
 	/* start nan directly */
-	if (rtw_nan_api_start_nan(nan_intf, g_nan_band) != RTW_RET_STATUS_SUCCESS) {
+	if (rtw_nan_api_start_nan(nan_intf, g_nan_band, g_nan_master_pref) != RTW_RET_STATUS_SUCCESS) {
 		INFO_PRINT("[rtw_scenario] %s failed to start NAN!\n", __func__);
 		ret = RTW_RET_STATUS_INIT_ERROR;
 		goto exit;
@@ -822,4 +823,10 @@ void dns_register_evt_cb(rtw_dns_evt_cb cb)
 void dns_set_band(uint8_t band)
 {
 	g_nan_band = band;
+}
+
+/* call before dns_publish / dns_subscribe; applied when they start NAN, 0 = default */
+void dns_set_master_pref(uint8_t master_pref)
+{
+	g_nan_master_pref = master_pref;
 }
