@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     private_beacon_model.h
-* @brief    Head file for private beacon models.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2020-08-04
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _PRIVATE_BEACON_MODEL_H_
 #define _PRIVATE_BEACON_MODEL_H_
@@ -122,6 +115,19 @@ typedef struct
  * @brief Functions declaration
  * @{
  */
+
+/**
+ * @brief declare that the node supports the private beacon feature
+ *
+ * The stack core references private beacon only through a table installed here, so an app
+ * that never calls it gets no private beacon code linked in. The meaning is the same for every
+ * role; on a device the Private Beacon Server model is registered by the stack as well.
+ * Whether the supported feature starts enabled is decided by mesh_node_features_t.prb and
+ * .private_proxy, which are cleared if this is not called. The Private Beacon Client model is
+ * independent and registered by private_beacon_client_reg().
+ * Shall be called before mesh_node_cfg().
+ */
+void private_beacon_support(void);
 
 /**
  * @brief register private beacon server model

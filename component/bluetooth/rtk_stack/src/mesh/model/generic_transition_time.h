@@ -1,15 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     generic_transition_time.h
-* @brief    Head file for generic transition time.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2018-7-11
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
+
 #ifndef _GENERIC_TRANSITION_TIME_H_
 #define _GENERIC_TRANSITION_TIME_H_
 

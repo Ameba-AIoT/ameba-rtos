@@ -31,7 +31,7 @@ static mesh_msg_send_cause_t generic_level_client_send(const mesh_model_info_p p
 mesh_msg_send_cause_t generic_level_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                         uint16_t app_key_index)
 {
-    generic_level_get_t msg;
+    generic_level_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LEVEL_GET);
     return generic_level_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -41,7 +41,7 @@ mesh_msg_send_cause_t generic_level_set(const mesh_model_info_p pmodel_info, uin
                                         int16_t level, uint8_t tid, bool optional,
                                         generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    generic_level_set_t msg;
+    generic_level_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -72,7 +72,7 @@ mesh_msg_send_cause_t generic_delta_set(const mesh_model_info_p pmodel_info, uin
                                         int32_t delta_level, uint8_t tid, bool optional,
                                         generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    generic_delta_set_t msg;
+    generic_delta_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -103,7 +103,7 @@ mesh_msg_send_cause_t generic_move_set(const mesh_model_info_p pmodel_info, uint
                                        int16_t delta_level, uint8_t tid, bool optional,
                                        generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    generic_move_set_t msg;
+    generic_move_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -138,7 +138,7 @@ static bool generic_level_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_GENERIC_LEVEL_STAT:
         {
             generic_level_stat_p pmsg = (generic_level_stat_p)pbuffer;
-            generic_level_client_status_t status_data;
+            generic_level_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.present_level = pmsg->present_level;
             status_data.optional = FALSE;

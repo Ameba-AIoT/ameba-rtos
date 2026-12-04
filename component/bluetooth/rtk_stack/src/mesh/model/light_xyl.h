@@ -273,28 +273,28 @@ mesh_msg_send_cause_t light_xyl_publish(const mesh_model_info_p pmodel_info, lig
  * @param[in] xyl_x: light xyl_x
  * @return cie1931 x value
  */
-double light_xyl_x_to_cie1931_x(uint16_t xyl_x);
+float light_xyl_x_to_cie1931_x(uint16_t xyl_x);
 
 /**
  * @brief convert cie1931 x to light xyl x
  * @param[in] cie1931_x: cie1931 x value
  * @return light xyl x value
  */
-uint16_t light_cie1931_x_to_xyl_x(double cie1931_x);
+uint16_t light_cie1931_x_to_xyl_x(float cie1931_x);
 
 /**
  * @brief convert light xyl y to cie1931 y
  * @param[in] xyl_y: light xyl_y
  * @return cie1931 y value
  */
-double light_xyl_y_to_cie1931_y(uint16_t xyl_y);
+float light_xyl_y_to_cie1931_y(uint16_t xyl_y);
 
 /**
  * @brief convert cie1931 y to light xyl y
  * @param[in] cie1931_y: cie1931 y value
  * @return light xyl y value
  */
-uint16_t light_cie1931_y_to_xyl_y(double cie1931_y);
+uint16_t light_cie1931_y_to_xyl_y(float cie1931_y);
 
 /**
  * @brief convert light intensity to xyl lightness
