@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     remote_provisioning.h
-* @brief    Head file for remote provisioning models.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2020-11-12
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _REMOTE_PROVISIONING_H
 #define _REMOTE_PROVISIONING_H
 
@@ -343,6 +335,18 @@ typedef struct
     pb_adv_link_close_reason_t *preason;
 } rmt_prov_client_link_report_t;
 /** @} */
+
+/**
+ * @brief declare that the node supports the remote provisioning feature
+ *
+ * The stack core references remote provisioning only through tables installed here, so an app
+ * that never calls it gets no remote provisioning code linked in. The meaning is the same for
+ * every role: a device gets the server side, and the Remote Provisioning Server model is
+ * registered by the stack as well; a provisioner gets the client side. The Remote Provisioning
+ * Client model is independent and registered by rmt_prov_client_reg().
+ * Shall be called before mesh_node_cfg().
+ */
+void rmt_prov_support(void);
 
 /**
  * @defgroup REMOTE_PROVISIONING_SERVER_API Server API

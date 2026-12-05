@@ -29,7 +29,7 @@ static mesh_msg_send_cause_t generic_location_client_send(const mesh_model_info_
 mesh_msg_send_cause_t generic_location_global_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                   uint16_t app_key_index)
 {
-    generic_location_global_get_t msg;
+    generic_location_global_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_GLOBAL_GET);
     return generic_location_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -38,7 +38,7 @@ mesh_msg_send_cause_t generic_location_global_set(const mesh_model_info_p pmodel
                                                   uint16_t app_key_index, generic_location_global_t global,
                                                   bool ack)
 {
-    generic_location_global_set_t msg;
+    generic_location_global_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_GLOBAL_SET);
@@ -55,7 +55,7 @@ mesh_msg_send_cause_t generic_location_global_set(const mesh_model_info_p pmodel
 mesh_msg_send_cause_t generic_location_local_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                  uint16_t app_key_index)
 {
-    generic_location_local_get_t msg;
+    generic_location_local_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_LOCAL_GET);
     return generic_location_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -64,7 +64,7 @@ mesh_msg_send_cause_t generic_location_local_set(const mesh_model_info_p pmodel_
                                                  uint16_t app_key_index, generic_location_local_t local,
                                                  bool ack)
 {
-    generic_location_local_set_t msg;
+    generic_location_local_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LOCATION_LOCAL_SET);
@@ -88,7 +88,7 @@ static bool generic_location_client_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(generic_location_global_status_t))
         {
             generic_location_global_status_t *pmsg = (generic_location_global_status_t *)pbuffer;
-            generic_location_client_status_global_t status_data;
+            generic_location_client_status_global_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.global = pmsg->global;
 
@@ -103,7 +103,7 @@ static bool generic_location_client_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(generic_location_local_status_t))
         {
             generic_location_local_status_t *pmsg = (generic_location_local_status_t *)pbuffer;
-            generic_location_client_status_local_t status_data;
+            generic_location_client_status_local_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.local = pmsg->local;
 

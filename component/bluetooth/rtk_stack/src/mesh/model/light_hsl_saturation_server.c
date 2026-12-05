@@ -71,7 +71,7 @@ mesh_msg_send_cause_t light_hsl_saturation_stat(mesh_model_info_p pmodel_info, u
                                                 uint16_t app_key_index, uint16_t present_saturation, bool optional, uint16_t target_saturation,
                                                 generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    light_hsl_saturation_stat_t msg;
+    light_hsl_saturation_stat_t msg = {};
     uint32_t len;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_SATURATION_STAT);
     msg.present_saturation = present_saturation;
@@ -144,7 +144,7 @@ static int32_t light_hsl_saturation_trans_step_change(const mesh_model_info_p pm
 {
     UNUSED(type);
     int32_t ret = 0;
-    light_hsl_server_set_saturation_t trans_set_data;
+    light_hsl_server_set_saturation_t trans_set_data = {};
     light_hsl_saturation_info_t *psaturation_info = pmodel_info->pargs;
     if (NULL == psaturation_info)
     {
@@ -186,7 +186,7 @@ static uint16_t light_hsl_saturation_process(const mesh_model_info_p pmodel_info
     saturation_after_set = saturation_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_hsl_server_set_saturation_t trans_set_data;
+    light_hsl_server_set_saturation_t trans_set_data = {};
     trans_set_data.saturation = target_saturation;
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
@@ -293,7 +293,7 @@ static bool light_hsl_saturation_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_hsl_saturation_get_t))
         {
             light_hsl_saturation_info_t *psaturation_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (psaturation_info->delay_time > 0)
             {
                 remaining_time = psaturation_info->trans_time;
