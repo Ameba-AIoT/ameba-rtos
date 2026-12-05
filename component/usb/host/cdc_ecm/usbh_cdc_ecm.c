@@ -8,7 +8,7 @@
 
 #include "usb_os.h"
 #include "usbh_cdc_ecm.h"
-#include "usb_rtl815x.h"
+#include "usbh_rtl815x.h"
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
 #include <stdint.h>
 #include <inttypes.h>
@@ -17,33 +17,22 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define USBH_CDC_ECM_ENABLE_DUMP_DESC_PARSE    0
-
 #define USBH_CDC_ECM_BULK_BUF_MAX_SIZE               (512*3)
 
-#define USBH_CDC_ECM_DEV_VID                      USB_VID  /**< Default Vendor ID. */
 
-#define USBH_CDC_ECM_RX_SPEED_CHECK                  0     /* CDC ECM rx speed test */
-#define USBH_CDC_ECM_TX_SPEED_CHECK                  0     /* CDC ECM tx speed test */
-
-/* tick count */
-/* in ms*/
-#define USBH_CDC_ECM_BULK_OUT_IDLE_MAX_CNT           (8U * 50U) //send total 16k data
+/* BUSY budget of a BULK transfer in host ticks (125 us at HS), after which the core retries a NAKed
+ * one, see usbh_pipe_t::max_timeout_tick */
 #define USBH_CDC_ECM_BULK_OUT_BUSY_MAX_CNT           (8U * 10U)
+#define USBH_CDC_ECM_BULK_IN_IDLE_MAX_CNT            (8U * 10U)
 
-#define USBH_CDC_ECM_BULK_IN_IDLE_MAX_CNT            (8U * 10U)  ///idle
-#define USBH_CDC_ECM_BULK_IN_NAK_CHECK_MAX_CNT       (8U * 5U)   /// 4*5 busy nak drop
+/* INTR IN poll period in host ticks while the link is down: fixed, independent of a tiny
+ * bInterval, see usbh_pipe_t::max_timeout_tick */
+#define USBH_CDC_ECM_INTR_POLL_MAX_CNT               (8U * 5U)
 
-/* intr_rx busy timeout: fixed count, independent of the device bInterval
- * (a tiny bInterval would otherwise resubmit before the device can reply). */
-#define USBH_CDC_ECM_INTR_BUSY_MAX_CNT               (8U * 5)
-
-/* ecm ethernet connect status check */
-#define USBH_CDC_ECM_ETH_STATUS_CHECK_TIME           300U  //300ms
+/* INTR IN poll period in ms once the link is up, to check the link status less often */
+#define USBH_CDC_ECM_ETH_STATUS_CHECK_TIME           300U
 
 #define USBH_CDC_ECM_MAC_STR_BUF_LEN                  (32)
-/* iMACAddress string: 2-byte header + 12 hex digits in UTF-16LE (Ref ECM 1.2 5.4) */
-#define USBH_CDC_ECM_MAC_DESC_LEN                    (26U)
 
 /* CLEAR_FEATURE(ENDPOINT_HALT) attempts before the device is re-enumerated */
 #define USBH_CDC_ECM_HALT_RETRY_MAX_CNT              3U
@@ -51,58 +40,20 @@
 /* Private types -------------------------------------------------------------*/
 
 typedef enum {
-	CDC_ECM_CAP_RCR_CMD      = (BIT0),  /* Receive Control Register, enables UDP functionality */
-	CDC_ECM_CAP_FIFO_CTRL    = (BIT1),  /* FIFO Control, controls the water level of the transmit and receive FIFOs */
-	CDC_ECM_CAP_MODIFY_MAC   = (BIT2),  /* MAC Settings, enables the function of setting MAC address */
-	CDC_ECM_CAP_MODIFY_LED   = (BIT3),  /* LED Settings, enables the function of setting LED value */
-	CDC_ECM_CAP_MAX,
-} usbh_cdc_ecm_dongle_capability_t;
-
-typedef enum {
 	CDC_ECM_MAC_UNINIT = 0U,
 	CDC_ECM_MAC_DONGLE_SUPPLY,
 	CDC_ECM_MAC_UPPER_LAYER_SET,
 	CDC_ECM_MAC_RANDOM_SET,
-	CDC_ECM_MAC_TYPE_MAX,
 } usbh_cdc_ecm_dongle_mac_type_t;
-
-typedef enum {
-	CDC_ECM_STATE_AT_SETTING_IDLE = 0U,
-	CDC_ECM_STATE_GET_MAC_STR,
-	CDC_ECM_STATE_CTRL_ALT_SETTING,
-
-	CDC_ECM_STATE_CTRL_RCR_GET,
-	CDC_ECM_STATE_CTRL_RCR_SET,
-	CDC_ECM_STATE_FLOW_CTRL1,
-	CDC_ECM_STATE_FLOW_CTRL2,
-
-	/* Realtek dongle, set mac address, Ref r8152 __rtl8152_set_mac_address() */
-	CDC_ECM_STATE_CTRL_MAC_DISABLE_LOCK,
-	CDC_ECM_STATE_CTRL_MAC_SET_MAC1,
-	CDC_ECM_STATE_CTRL_MAC_SET_MAC2,
-	CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK,
-	CDC_ECM_STATE_CTRL_MAC_READ_BACK,  /* the MAC write failed: take the dongle's own MAC */
-	/*RTL8152, set led color */
-	CDC_ECM_STATE_CTRL_LED_COLOR_SET,
-
-	CDC_ECM_STATE_AT_SETTING_MAX,
-} usbh_cdc_ecm_at_set_state_t;
 
 /* CDC ECM state */
 typedef enum {
 	CDC_ECM_STATE_IDLE = 0U,
 	CDC_ECM_STATE_XFER,
-	CDC_ECM_STATE_ERROR,
+	CDC_ECM_STATE_ERROR,      /* Clearing a halted endpoint, or given up and waiting for the re-enumeration */
 } usbh_cdc_ecm_state_t;
 
-typedef struct {
-	u16 pid;
-	u16 feature;
-} __PACKED usbh_cdc_ecm_priv_config_t;
-
 /* Private macros ------------------------------------------------------------*/
-
-#define  USBH_CDC_ECM_FREE_MEM(x)  do { if ((x) != NULL) { usb_os_mfree((void *)(x)); (x) = NULL; } } while (0)
 
 /* Private function prototypes -----------------------------------------------*/
 
@@ -112,22 +63,17 @@ static void usbh_cdc_ecm_cmd_entry(u16 argc, char **argv);
 
 static int usbh_cdc_ecm_attach(usb_host_t *host);
 static void usbh_cdc_ecm_detach(usb_host_t *host);
-static void usbh_cdc_ecm_process(usb_host_t *host, usbh_drv_msg_t *msg);
 static int usbh_cdc_ecm_setup(usb_host_t *host);
-static void usbh_cdc_ecm_sof(usb_host_t *host);
-static void usbh_cdc_ecm_process_bulk_out(usb_host_t *host);
-static void usbh_cdc_ecm_process_bulk_in(usb_host_t *host);
-static void usbh_cdc_ecm_process_intr_in(usb_host_t *host);
-static int usbh_cdc_ecm_bulk_receive(void);
-static int usbh_cdc_ecm_bulk_tx(void);
+static void usbh_cdc_ecm_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_cdc_ecm_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_cdc_ecm_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_cdc_ecm_start_rx(usb_host_t *host);
 static int usbh_cdc_ecm_cb_intr_receive(u8 *buf, u32 length);
 static int usbh_cdc_ecm_cb_bulk_send(int state);
-static int usbh_cdc_ecm_intr_receive(void);
 static void usbh_cdc_ecm_tx_status_check(void);
 static int usbh_cdc_ecm_bulk_send(const u8 *buf, u32 len);
 static void usbh_cdc_ecm_deinit_all_pipe(void);
 static void usbh_cdc_ecm_halt(usb_host_t *host, const usbh_pipe_t *pipe);
-static void usbh_cdc_ecm_process_halt(usb_host_t *host);
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
 static void usbh_cdc_ecm_trace_task_init(void);
 static void usbh_cdc_ecm_trace_task_deinit(void);
@@ -136,14 +82,6 @@ static void usbh_cdc_ecm_trace_task_deinit(void);
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "ECMH";
-
-static const usbh_cdc_ecm_priv_config_t usbh_cdc_ecm_rtk_dongle[] = {
-	{0x8152, CDC_ECM_CAP_FIFO_CTRL | CDC_ECM_CAP_MODIFY_MAC | CDC_ECM_CAP_MODIFY_LED},
-	{0x8153, CDC_ECM_CAP_RCR_CMD | CDC_ECM_CAP_MODIFY_MAC | CDC_ECM_CAP_MODIFY_LED},
-	{0x8156, CDC_ECM_CAP_RCR_CMD | CDC_ECM_CAP_MODIFY_MAC | CDC_ECM_CAP_MODIFY_LED},
-
-	{0, 0x00},
-};
 
 /* USB CDC ECM device identification */
 static const usbh_dev_id_t usbh_cdc_ecm_devs[] = {
@@ -165,8 +103,6 @@ static const usbh_class_driver_t usbh_cdc_ecm_driver = {
 	.attach  = usbh_cdc_ecm_attach,
 	.detach  = usbh_cdc_ecm_detach,
 	.setup   = usbh_cdc_ecm_setup,
-	.process = usbh_cdc_ecm_process,
-	.sof = usbh_cdc_ecm_sof,
 };
 
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
@@ -191,25 +127,16 @@ const log_item_t usbh_cdc_ecm_cmd_table[] = {
 
 /* USB basic functions */
 
-static int usbh_cdc_ecm_support_feature(u16 pid, usbh_cdc_ecm_dongle_capability_t type)
+/**
+  * @brief  Whether the attached device is a Realtek dongle with a vendor feature
+  * @param  cap: USBH_RTL815X_CAP_xxx
+  * @retval true if it is
+  */
+static bool usbh_cdc_ecm_rtl_has(u16 cap)
 {
-	const usbh_cdc_ecm_priv_config_t *ecm_dongle;
-	u16 i;
+	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
 
-	for (i = 0; usbh_cdc_ecm_rtk_dongle[i].pid != 0U; i++) {
-		ecm_dongle = &usbh_cdc_ecm_rtk_dongle[i];
-		if (pid != ecm_dongle->pid) {
-			continue;
-		}
-
-		if ((ecm_dongle->feature & (u16)type) != 0U) {
-			return RTK_SUCCESS;
-		} else {
-			return -RTK_ERR_BADARG;
-		}
-	}
-
-	return -RTK_ERR_BADARG;
+	return (usbh_rtl815x_get_cap(cdc->vid, cdc->pid) & cap) != 0U;
 }
 
 static u16 usbh_cdc_ecm_get_eth_status_check_time(void)
@@ -221,28 +148,6 @@ static u16 usbh_cdc_ecm_get_eth_status_check_time(void)
 	}
 
 	return (u16)USBH_CDC_ECM_ETH_STATUS_CHECK_TIME;
-}
-
-/**
-  * @brief  Convert one hexadecimal digit to its value
-  * @param  hex_num: ASCII character
-  * @retval 0x0 to 0xF, 0xFF when the character is not a hexadecimal digit
-  */
-static u8 usbh_cdc_ecm_hex_to_char(u8 hex_num)
-{
-	u8 val;
-
-	if ((hex_num >= 0x30U) && (hex_num <= 0x39U)) {
-		val = hex_num - 0x30U;
-	} else if ((hex_num >= 0x41U) && (hex_num <= 0x46U)) {
-		val = 0xAU + (hex_num - 0x41U);
-	} else if ((hex_num >= 0x61U) && (hex_num <= 0x66U)) {
-		val = 0xAU + (hex_num - 0x61U);
-	} else {
-		val = 0xFFU;
-	}
-
-	return val;
 }
 
 /**
@@ -275,46 +180,17 @@ static int usbh_cdc_ecm_cb_intr_receive(u8 *buf, u32 length)
 		if ((length == 8U) && (buf[0] == 0xA1U) && (buf[1] == USB_CDC_NOTIFY_NETWORK_CONNECTION) &&
 			(buf[2] <= 1U) && (buf[3] == 0U)) {
 			cdc->eth_hw_connect = buf[2];
-			if (cdc->eth_hw_connect && (cdc->intr_check_tick != usbh_cdc_ecm_get_eth_status_check_time())) {
-				cdc->intr_check_tick = usbh_cdc_ecm_get_eth_status_check_time();
-			} else if ((cdc->eth_hw_connect == 0) && (cdc->intr_rx.pipe.ep_interval != 0)) {
-				/* Keep the busy margin of attach(): the same tick also gates the SOF re-arm of an in-flight INTR IN */
-				cdc->intr_check_tick = (u16)(cdc->intr_rx.pipe.ep_interval + USBH_CDC_ECM_INTR_BUSY_MAX_CNT);
-			}
-			cdc->intr_rx.pipe.max_timeout_tick = cdc->intr_check_tick;
+			/* Polled less often while the link is up */
+			cdc->intr_rx.pipe.max_timeout_tick = (cdc->eth_hw_connect != 0U) ? usbh_cdc_ecm_get_eth_status_check_time() :
+												 USBH_CDC_ECM_INTR_POLL_MAX_CNT;
 		}
-		/*A1 2A 00 00 01 00 00 08 	00 00 00 00 00 00 00 00 */
-		else if (length == 16 && buf[0] == 0xA1 && buf[1] == USB_CDC_NOTIFY_CONNECTION_SPEED_CHANGE) {
-			//usbh_cdc_ecm_speed_change_t
-		}
+		/* A1 2A 00 00 01 00 00 08  00 00 00 00 00 00 00 00 - Connection Speed Change: not used */
 	}
 
 	return RTK_SUCCESS;
 }
 
 /* USB CDC ECM control functions */
-
-/**
-  * @brief  Get string descriptor by str id
-  * @param  host: Host handle
-  * @param  pbuf: buffer handle which will save the string value
-  * @param  buflen: buffer length
-  * @param  str_id: string index
-  * @retval Status
-  */
-static int usbh_cdc_ecm_process_get_str(usb_host_t *host, u8 *pbuf, u16 buflen, u8 str_id)
-{
-	usbh_setup_req_t setup;
-
-	setup.req.bmRequestType = USB_D2H | USB_REQ_RECIPIENT_DEVICE | USB_REQ_TYPE_STANDARD;
-	setup.req.bRequest = USB_REQ_GET_DESCRIPTOR;
-	setup.req.wValue = USB_DESC_STRING | str_id;
-	/* wIndex of a string-descriptor request is a LANGID the device supports, Ref USB 2.0 9.6.7 */
-	setup.req.wIndex = usbh_dev_get_lang_id(host);
-	setup.req.wLength = buflen;
-
-	return usbh_ctrl_request(host, &setup, pbuf);
-}
 
 /**
   * @brief  Use a random MAC for a device that supplies no usable one
@@ -325,18 +201,11 @@ static int usbh_cdc_ecm_process_get_str(usb_host_t *host, u8 *pbuf, u16 buflen, 
 static void usbh_cdc_ecm_set_random_mac(void)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	u32 ts;
 
-	/* The device must get a MAC either way: mac_valid stays 1 so the upper layer is never left
-	 * without one. A TRNG failure (FIFO not ready) would leave zeros or the previous device's MAC,
-	 * so the last 4 bytes take the timestamp instead: unique enough for a locally administered
-	 * address on one link, not random. */
-	if (TRNG_get_random_bytes(cdc->mac, USBH_CDC_ECM_MAC_STR_LEN) != RTK_SUCCESS) {
+	/* The device must get a MAC either way: mac_valid stays 1 so the upper layer is never left without one */
+	if (usbh_cdc_mac_random(cdc->mac) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "TRNG fail, MAC from time\n");
-		ts = usb_os_get_timestamp_ms();
-		usb_os_memcpy((void *)&cdc->mac[2], (const void *)&ts, sizeof(ts));
 	}
-	cdc->mac[0] = (u8)((cdc->mac[0] & 0xFEU) | 0x02U);
 	cdc->mac_src_type = CDC_ECM_MAC_RANDOM_SET;
 	cdc->mac_valid = 1U;
 	RTK_LOGS(TAG, RTK_LOG_WARN, "Random mac[%02x %02x %02x %02x %02x %02x]\n", cdc->mac[0], cdc->mac[1], cdc->mac[2], cdc->mac[3], cdc->mac[4],
@@ -344,64 +213,23 @@ static void usbh_cdc_ecm_set_random_mac(void)
 }
 
 /**
-  * @brief  Decode the iMACAddress string descriptor in dongle_ctrl_buf
-  * @note   Ref ECM 1.2 5.4: 12 hexadecimal digits, most significant first, in UTF-16LE. A short or foreign descriptor,
-  *         a non hexadecimal digit, or an all-zero address is no MAC.
-  * @param  host: Host handle
-  * @retval RTK_SUCCESS when cdc->mac holds the device MAC, -RTK_ERR_BADARG otherwise
-  */
-static int usbh_cdc_ecm_parse_mac_str(usb_host_t *host)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	const u8 *buf = cdc->dongle_ctrl_buf;
-	u8 mac[USBH_CDC_ECM_MAC_STR_LEN];
-	u8 hi;
-	u8 lo;
-	u8 nonzero = 0U;
-	u8 i;
-
-	if ((usbh_ctrl_get_xfer_len(host) < USBH_CDC_ECM_MAC_DESC_LEN) || (buf[0] < USBH_CDC_ECM_MAC_DESC_LEN) ||
-		(buf[1] != USB_DESC_TYPE_STRING)) {
-		return -RTK_ERR_BADARG;
-	}
-
-	/* Decoded aside, so a bad string leaves cdc->mac, possibly the user one, untouched */
-	for (i = 0U; i < USBH_CDC_ECM_MAC_STR_LEN; i++) {
-		hi = usbh_cdc_ecm_hex_to_char(buf[2U + (4U * i)]);
-		lo = usbh_cdc_ecm_hex_to_char(buf[4U + (4U * i)]);
-		if ((hi > 0xFU) || (lo > 0xFU)) {
-			return -RTK_ERR_BADARG;
-		}
-		mac[i] = (u8)((hi << 4U) | lo);
-		nonzero |= mac[i];
-	}
-
-	if (nonzero == 0U) {
-		return -RTK_ERR_BADARG;
-	}
-
-	usb_os_memcpy((void *)cdc->mac, (const void *)mac, USBH_CDC_ECM_MAC_STR_LEN);
-	return RTK_SUCCESS;
-}
-
-/**
   * @brief  Get mac string descriptor
   * @note   A device that refuses the string, or returns no usable MAC, gets a random one rather than being retried:
   *         the answer does not change, and retrying only ran into the class setup timeout that drops the class.
   * @param  host: Host handle
-  * @retval RTK_SUCCESS when the MAC is settled, -RTK_ERR_BUSY while the request is in flight
+  * @retval None
   */
-static int usbh_cdc_ecm_get_mac_str(usb_host_t *host)
+static void usbh_cdc_ecm_get_mac_str(usb_host_t *host)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
+	u32 len = 0U;
 	int status;
 
-	if ((cdc->mac_src_type == CDC_ECM_MAC_UPPER_LAYER_SET) && (cdc->vid == USBH_CDC_ECM_DEV_VID) &&
-		(usbh_cdc_ecm_support_feature(cdc->pid, CDC_ECM_CAP_MODIFY_MAC) == RTK_SUCCESS)) {
+	if ((cdc->mac_src_type == CDC_ECM_MAC_UPPER_LAYER_SET) && usbh_cdc_ecm_rtl_has(USBH_RTL815X_CAP_MAC)) {
 		/* Programmed into the dongle later, see usbh_cdc_ecm_config_dongle_mac() */
 		RTK_LOGS(TAG, RTK_LOG_INFO,  "Upper set mac[%02x %02x %02x %02x %02x %02x]\n", cdc->mac[0], cdc->mac[1], cdc->mac[2], cdc->mac[3], cdc->mac[4],
 				 cdc->mac[5]);
-		return RTK_SUCCESS;
+		return;
 	}
 
 	/* String index 0 names no string but the LANGID table (Ref USB 2.0 9.6.7). A MAC the user supplied is kept. */
@@ -412,15 +240,11 @@ static int usbh_cdc_ecm_get_mac_str(usb_host_t *host)
 		} else {
 			usbh_cdc_ecm_set_random_mac();
 		}
-		return RTK_SUCCESS;
+		return;
 	}
 
-	status = usbh_cdc_ecm_process_get_str(host, cdc->dongle_ctrl_buf, USBH_CDC_ECM_MAC_STR_BUF_LEN, cdc->iMACAddressStringId);
-	if (status == -RTK_ERR_BUSY) {
-		return status;
-	}
-
-	if ((status == RTK_SUCCESS) && (usbh_cdc_ecm_parse_mac_str(host) == RTK_SUCCESS)) {
+	status = usbh_ctrl_get_str(host, cdc->iMACAddressStringId, cdc->dongle_ctrl_buf, USBH_CDC_ECM_MAC_STR_BUF_LEN, &len);
+	if ((status == RTK_SUCCESS) && (usbh_cdc_str_desc_to_mac(cdc->dongle_ctrl_buf, len, cdc->mac) == RTK_SUCCESS)) {
 		cdc->mac_src_type = CDC_ECM_MAC_DONGLE_SUPPLY;
 		cdc->mac_valid = 1U;
 		RTK_LOGS(TAG, RTK_LOG_INFO,  "Dongle mac[%02x %02x %02x %02x %02x %02x]\n", cdc->mac[0], cdc->mac[1], cdc->mac[2], cdc->mac[3], cdc->mac[4],
@@ -432,32 +256,11 @@ static int usbh_cdc_ecm_get_mac_str(usb_host_t *host)
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Get MAC str %d err %d\n", cdc->iMACAddressStringId, status);
 		usbh_cdc_ecm_set_random_mac();
 	}
-
-	return RTK_SUCCESS;
-}
-
-/**
-  * @brief  Usb alt setting function
-  * @param  host: Host handle
-  * @retval Status
-*/
-static int usbh_cdc_ecm_process_set_alt(usb_host_t *host)
-{
-	usbh_setup_req_t setup;
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_STANDARD | USB_REQ_RECIPIENT_INTERFACE;
-	setup.req.bRequest = USB_REQ_SET_INTERFACE;
-	setup.req.wValue = cdc->data_alt_set;
-	setup.req.wIndex = cdc->data_itf_id;
-	setup.req.wLength = 0U;
-
-	return usbh_ctrl_request(host, &setup, NULL);
 }
 
 /**
   * @brief  Store a register value little endian, as the dongle takes it
-  * @param  buf: Destination, USB_RTL815X_REG_DWORD_LEN bytes
+  * @param  buf: Destination, USBH_RTL815X_REG_DWORD_LEN bytes
   * @param  value: Register value
   * @retval None
   */
@@ -469,61 +272,6 @@ static void usbh_cdc_ecm_put_le32(u8 *buf, u32 value)
 	buf[3] = (u8)((value >> 24) & 0xFFU);
 }
 
-/**
-  * @brief  Read one dword register of a Realtek dongle, Ref r8152 get_registers()
-  * @param  host: Host handle
-  * @param  reg: PLA register address, dword aligned
-  * @retval Status, the value lands in dongle_ctrl_buf
-  */
-static int usbh_cdc_ecm_rtl_reg_read(usb_host_t *host, u16 reg)
-{
-	usbh_setup_req_t setup;
-
-	setup.req.bmRequestType = USB_RTL815X_REQT_READ;
-	setup.req.bRequest = USB_RTL815X_REQ_GET_REGS;
-	setup.req.wValue = reg;
-	setup.req.wIndex = USB_RTL815X_MCU_TYPE_PLA;
-	setup.req.wLength = USB_RTL815X_REG_DWORD_LEN;
-
-	return usbh_ctrl_request(host, &setup, usbh_cdc_ecm_host.dongle_ctrl_buf);
-}
-
-/**
-  * @brief  Write the enabled bytes of one dword register of a Realtek dongle, Ref r8152 set_registers()
-  * @param  host: Host handle
-  * @param  reg: PLA register address, dword aligned
-  * @param  byte_en: USB_RTL815X_BYTE_EN_x, the bytes of dongle_ctrl_buf actually written
-  * @retval Status
-  */
-static int usbh_cdc_ecm_rtl_reg_write(usb_host_t *host, u16 reg, u16 byte_en)
-{
-	usbh_setup_req_t setup;
-
-	setup.req.bmRequestType = USB_RTL815X_REQT_WRITE;
-	setup.req.bRequest = USB_RTL815X_REQ_SET_REGS;
-	setup.req.wValue = reg;
-	setup.req.wIndex = USB_RTL815X_MCU_TYPE_PLA | byte_en;
-	setup.req.wLength = USB_RTL815X_REG_DWORD_LEN;
-
-	return usbh_ctrl_request(host, &setup, usbh_cdc_ecm_host.dongle_ctrl_buf);
-}
-
-/**
-  * @brief  Write one byte of PLA_CRWECR, Ref r8152 __rtl8152_set_mac_address()
-  * @param  host: Host handle
-  * @param  value: USB_RTL815X_CRWECR_CONFIG to unlock PLA_IDR, USB_RTL815X_CRWECR_NORMAL to lock it
-  * @retval Status
-  */
-static int usbh_cdc_ecm_rtl_set_crwecr(usb_host_t *host, u8 value)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-
-	/* Only byte 0 is enabled: the rest of the dword, CONFIG1/CONFIG2 included, is left alone */
-	usb_os_memset((void *)cdc->dongle_ctrl_buf, 0, USB_RTL815X_REG_DWORD_LEN);
-	cdc->dongle_ctrl_buf[0] = value;
-	return usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_CRWECR, USB_RTL815X_BYTE_EN_BYTE);
-}
-
 static void usbh_cdc_ecm_set_dongle_mac(const u8 *mac)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
@@ -533,296 +281,121 @@ static void usbh_cdc_ecm_set_dongle_mac(const u8 *mac)
 		return ;
 	}
 
-	usb_os_memcpy((void *) & (cdc->mac[0]), (const void *)mac, USBH_CDC_ECM_MAC_STR_LEN);
+	usb_os_memcpy((void *) & (cdc->mac[0]), (const void *)mac, USB_CDC_MAC_LEN);
 	cdc->mac_src_type = CDC_ECM_MAC_UPPER_LAYER_SET;
 }
 
-static void usbh_cdc_ecm_config_dongle_mac(usb_host_t *host, u16 vid, u16 pid)
+/**
+  * @brief  Program the MAC into a Realtek dongle, Ref r8152 __rtl8152_set_mac_address(), waited for
+  * @note   PLA_IDR is unlocked, written and locked again. A failed step still locks it again, and the dongle,
+  *         which filters RX on its own MAC, then keeps that one: it is read back from the iMACAddress string,
+  *         or a random MAC is used if the dongle has none.
+  * @param  host: Host handle
+  * @retval None
+  */
+static void usbh_cdc_ecm_config_dongle_mac(usb_host_t *host)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	int state = RTK_SUCCESS;
+	int ret;
 
-	if ((vid != USBH_CDC_ECM_DEV_VID) || (cdc->mac_src_type == CDC_ECM_MAC_DONGLE_SUPPLY) ||
-		(usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_MODIFY_MAC) != RTK_SUCCESS)) {
-		return;
-	}
-
-	switch (cdc->sub_status) {
-	case CDC_ECM_STATE_CTRL_MAC_DISABLE_LOCK:
-		cdc->mac_write_failed = 0U;
-		state = usbh_cdc_ecm_rtl_set_crwecr(host, USB_RTL815X_CRWECR_CONFIG);
-		if (state == RTK_SUCCESS) {
-			cdc->sub_status++;
-		} else if (state != -RTK_ERR_BUSY) {
-			/* Lock the MAC again, then take the one the dongle reports */
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Dis MAC lock err %d\n", state);
-			cdc->mac_write_failed = 1U;
-			cdc->sub_status = CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK;
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_SET_MAC1:
-		usb_os_memcpy((void *)cdc->dongle_ctrl_buf, (const void *) & (cdc->mac[0]), USB_RTL815X_REG_DWORD_LEN);
-		state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_IDR, USB_RTL815X_BYTE_EN_DWORD);
-		if (state == RTK_SUCCESS) {
-			cdc->sub_status++;
-		} else if (state != -RTK_ERR_BUSY) {
-			/* Lock the MAC again, then take the one the dongle reports */
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Set MAC1 err %d\n", state);
-			cdc->mac_write_failed = 1U;
-			cdc->sub_status = CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK;
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_SET_MAC2:
-		usb_os_memset((void *)cdc->dongle_ctrl_buf, 0, USB_RTL815X_REG_DWORD_LEN);
-		cdc->dongle_ctrl_buf[0] = cdc->mac[4];
-		cdc->dongle_ctrl_buf[1] = cdc->mac[5];
-		state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_IDR_HIGH, USB_RTL815X_BYTE_EN_WORD);
-		if (state == RTK_SUCCESS) {
-			cdc->sub_status++;
-		} else if (state != -RTK_ERR_BUSY) {
-			/* Lock the MAC again, then take the one the dongle reports */
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Set MAC2 err %d\n", state);
-			cdc->mac_write_failed = 1U;
-			cdc->sub_status = CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK;
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK:
-		state = usbh_cdc_ecm_rtl_set_crwecr(host, USB_RTL815X_CRWECR_NORMAL);
-		if ((state == RTK_SUCCESS) && (cdc->mac_write_failed == 0U)) {
-			cdc->sub_status = CDC_ECM_STATE_CTRL_LED_COLOR_SET;
-			cdc->mac_valid = 1;
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Mac set success \n");
-		} else if (state != -RTK_ERR_BUSY) {
-			if (state != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_WARN, "En MAC lock err %d\n", state);
-			}
-			cdc->mac_write_failed = 1U;
-			cdc->sub_status = CDC_ECM_STATE_CTRL_MAC_READ_BACK;
-		} else {
-			/* in flight */
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_READ_BACK:
-		/* The user MAC did not make it into the dongle, which filters RX on its own MAC: use that
-		 * one, read from the iMACAddress string, or a random MAC if the dongle has none */
+	ret = usbh_rtl815x_set_mac(host, cdc->mac, cdc->dongle_ctrl_buf);
+	if (ret == RTK_SUCCESS) {
+		cdc->mac_valid = 1;
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Mac set success \n");
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Set MAC err %d\n", ret);
 		cdc->mac_src_type = CDC_ECM_MAC_UNINIT;
-		if (usbh_cdc_ecm_get_mac_str(host) == RTK_SUCCESS) {
-			cdc->sub_status = CDC_ECM_STATE_CTRL_LED_COLOR_SET;
-		}
-		break;
-
-	default:
-		cdc->sub_status++;
-		break;
+		usbh_cdc_ecm_get_mac_str(host);
 	}
-}
-
-static int usbh_cdc_ecm_ctrl_setting(usb_host_t *host)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	/* -RTK_ERR_BUSY = sequence still running; only the default case (sub_status past
-	 * the last step) reports RTK_SUCCESS. Must not be an error code: the core treats
-	 * any non-OK, non-BUSY setup() status as terminal and drops the class. */
-	int ret_state = -RTK_ERR_BUSY;
-	int state = RTK_SUCCESS;
-	u16 vid = cdc->vid;
-	u16 pid = cdc->pid;
-
-	switch (cdc->sub_status) {
-	case CDC_ECM_STATE_AT_SETTING_IDLE:
-		/* No Ethernet Networking Functional Descriptor: iMACAddressStringId stays 0, which GET_MAC_STR settles
-		 * with a random MAC (or the user one), so the sequence never parks here */
-		RTK_LOGS(TAG, RTK_LOG_WARN, "No eth func desc\n");
-		cdc->sub_status = CDC_ECM_STATE_GET_MAC_STR;
-		break;
-
-	case CDC_ECM_STATE_GET_MAC_STR:
-		/* Returns RTK_SUCCESS once the MAC is settled, a random one on any failure */
-		if (usbh_cdc_ecm_get_mac_str(host) == RTK_SUCCESS) {
-			cdc->sub_status++;
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_ALT_SETTING:
-		state = usbh_cdc_ecm_process_set_alt(host);
-		/* A device with a single setting may STALL SET_INTERFACE to it, Ref USB 2.0 9.4.10; any other
-		 * refusal leaves the bulk endpoints, which live in that setting, unusable */
-		if ((state == RTK_SUCCESS) || ((state != -RTK_ERR_BUSY) && (cdc->data_alt_set == 0U))) {
-			cdc->sub_status++;
-		} else if (state != -RTK_ERR_BUSY) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set itf %d alt %d err %d\n", cdc->data_itf_id, cdc->data_alt_set, state);
-			ret_state = -RTK_ERR_BADARG;
-		} else {
-			/* in flight */
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_RCR_GET:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_RCR_CMD) != RTK_SUCCESS)) {
-			cdc->sub_status++;
-		} else {
-			usb_os_memset((void *)cdc->rcr, 0, 4);
-			state = usbh_cdc_ecm_rtl_reg_read(host, USB_RTL815X_PLA_RCR);
-			if (state == RTK_SUCCESS) {
-				usb_os_memcpy((void *)cdc->rcr, (const void *)cdc->dongle_ctrl_buf, USBH_CDC_ECM_CTRL_REG_BUF_LEN);
-				cdc->sub_status++;
-			} else if (state != -RTK_ERR_BUSY) {
-				/* Optional vendor setting, a refusal only loses the feature: go on */
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Get RCR err %d\n", state);
-				cdc->sub_status = CDC_ECM_STATE_FLOW_CTRL1;
-			}
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_RCR_SET:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_RCR_CMD) != RTK_SUCCESS)) {
-			cdc->sub_status++;
-		} else {
-			/* Ref r8152 rtl8152_set_rx_mode(). Promiscuous accepts every frame, as a bridge forwards
-			 * frames to and from MACs other than the dongle's. Otherwise own unicast and broadcast:
-			 * the multicast hash table (PLA_MAR) is never programmed, so RCR_AM is left off */
-			cdc->rcr[0] &= (u8)~USB_RTL815X_RCR_ACPT_ALL;
-			if (cdc->promiscuous != 0U) {
-				cdc->rcr[0] |= (u8)USB_RTL815X_RCR_ACPT_ALL;
-			} else {
-				cdc->rcr[0] |= (u8)(USB_RTL815X_RCR_AB | USB_RTL815X_RCR_APM);
-			}
-			usb_os_memcpy((void *)cdc->dongle_ctrl_buf, (const void *)cdc->rcr, USBH_CDC_ECM_CTRL_REG_BUF_LEN);
-			state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_RCR, USB_RTL815X_BYTE_EN_DWORD);
-			if (state == RTK_SUCCESS) {
-				cdc->sub_status++;
-			} else if (state != -RTK_ERR_BUSY) {
-				/* Optional vendor setting, a refusal only loses the feature: go on */
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Set RCR err %d\n", state);
-				cdc->sub_status++;
-			}
-		}
-		break;
-
-	case CDC_ECM_STATE_FLOW_CTRL1:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_FIFO_CTRL) != RTK_SUCCESS)) {
-			cdc->sub_status++;
-		} else {
-			/* RX FIFO near full threshold by bus speed, Ref r8152 r8152b_exit_oob() */
-			usbh_cdc_ecm_put_le32(cdc->dongle_ctrl_buf, (usbh_dev_get_speed(host) == USB_SPEED_HIGH) ?
-								  USB_RTL815X_RXFIFO_THR2_HIGH : USB_RTL815X_RXFIFO_THR2_FULL);
-			state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_RXFIFO_CTRL1, USB_RTL815X_BYTE_EN_DWORD);
-			if (state == RTK_SUCCESS) {
-				cdc->sub_status++;
-			} else if (state != -RTK_ERR_BUSY) {
-				/* Optional vendor setting, a refusal only loses the feature: go on */
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Set flow ctrl1 err %d\n", state);
-				cdc->sub_status++;
-			}
-		}
-		break;
-
-	case CDC_ECM_STATE_FLOW_CTRL2:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_FIFO_CTRL) != RTK_SUCCESS)) {
-			cdc->sub_status++;
-		} else {
-			usbh_cdc_ecm_put_le32(cdc->dongle_ctrl_buf, (usbh_dev_get_speed(host) == USB_SPEED_HIGH) ?
-								  USB_RTL815X_RXFIFO_THR3_HIGH : USB_RTL815X_RXFIFO_THR3_FULL);
-			state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_RXFIFO_CTRL2, USB_RTL815X_BYTE_EN_DWORD);
-			if (state == RTK_SUCCESS) {
-				cdc->sub_status++;
-			} else if (state != -RTK_ERR_BUSY) {
-				/* Optional vendor setting, a refusal only loses the feature: go on */
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Set flow ctrl2 err %d\n", state);
-				cdc->sub_status++;
-			}
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_DISABLE_LOCK:
-	case CDC_ECM_STATE_CTRL_MAC_SET_MAC1:
-	case CDC_ECM_STATE_CTRL_MAC_SET_MAC2:
-	case CDC_ECM_STATE_CTRL_MAC_ENABLE_LOCK:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (cdc->mac_src_type == CDC_ECM_MAC_DONGLE_SUPPLY) ||
-			(usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_MODIFY_MAC) != RTK_SUCCESS)) {
-			cdc->sub_status = CDC_ECM_STATE_CTRL_LED_COLOR_SET;
-		} else {
-			usbh_cdc_ecm_config_dongle_mac(host, vid, pid);
-		}
-		break;
-
-	case CDC_ECM_STATE_CTRL_MAC_READ_BACK:
-		/* Only reached from the MAC write above, whose fallback sets mac_src_type */
-		usbh_cdc_ecm_config_dongle_mac(host, vid, pid);
-		break;
-
-	case CDC_ECM_STATE_CTRL_LED_COLOR_SET:
-		if ((vid != USBH_CDC_ECM_DEV_VID) || (cdc->led_cnt == 0) ||
-			(usbh_cdc_ecm_support_feature(pid, CDC_ECM_CAP_MODIFY_LED) != RTK_SUCCESS)) {
-			cdc->sub_status++;
-		} else {
-			usb_os_memset((void *)cdc->dongle_ctrl_buf, 0, USB_RTL815X_REG_DWORD_LEN);
-			usb_os_memcpy((void *)cdc->dongle_ctrl_buf, (const void *) & (cdc->led_value), sizeof(cdc->led_value));
-			state = usbh_cdc_ecm_rtl_reg_write(host, USB_RTL815X_PLA_LEDSEL, USB_RTL815X_BYTE_EN_WORD);
-			if (state == RTK_SUCCESS) {
-				cdc->sub_status++;
-			} else if (state != -RTK_ERR_BUSY) {
-				/* Optional vendor setting, a refusal only loses the feature: go on */
-				RTK_LOGS(TAG, RTK_LOG_WARN, "Set led color err %d\n", state);
-				cdc->sub_status++;
-			}
-		}
-		break;
-
-	default:
-		ret_state = RTK_SUCCESS;
-		break;
-	}
-
-	return ret_state;
-}
-
-static void usbh_cdc_ecm_dump_ecm_cfgdesc(void)
-{
-#if USBH_CDC_ECM_ENABLE_DUMP_DESC_PARSE
-	usbh_cdc_ecm_host_t   *cdc = &usbh_cdc_ecm_host;
-	usbh_ep_desc_t        *ep_desc;
-	usbh_cdc_ecm_pipe_info_t *pipe_info;
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "--------------------Dump Descriptor Start------------------\n");
-
-	//dump ecm control
-	pipe_info = &(cdc->intr_rx);
-	ep_desc = &(pipe_info->ep_desc);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "INTR addr(0x%x)MPS(%d)pipe(%d)interval(%d) MAC(%d)\n",
-			 ep_desc->bEndpointAddress, ep_desc->wMaxPacketSize, pipe_info->pipe.pipe_num, pipe_info->pipe.ep_interval, cdc->iMACAddressStringId);
-
-	//dump ecm data
-	pipe_info = &(cdc->bulk_tx);
-	ep_desc = &(pipe_info->ep_desc);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "BULK out:addr(0x%x)MPS(%d)pipe(%d)interval(%d)\n",
-			 ep_desc->bEndpointAddress, ep_desc->wMaxPacketSize, pipe_info->pipe.pipe_num, pipe_info->pipe.ep_interval);
-
-	pipe_info = &(cdc->bulk_rx);
-	ep_desc = &(pipe_info->ep_desc);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "BULK in:addr(0x%x)MPS(%d)pipe(%d)interval(%d)\n",
-			 ep_desc->bEndpointAddress, ep_desc->wMaxPacketSize, pipe_info->pipe.pipe_num, pipe_info->pipe.ep_interval);
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "---------------------Dump End-----------------------------\n");
-#endif
 }
 
 /**
-  * @brief  Find the class-specific descriptor of one subtype in the comm interface
-  * @note   Read only. raw_data comes straight from the device, so every descriptor is bounds-checked before it is
-  *         read. bLength is the only way to the next descriptor, so a value below the header size or one running
-  *         past the end leaves no resync point and ends the scan. A Union is only taken when its bControlInterface
-  *         names this interface (Ref CDC 1.2 5.2.3.2): a composite device may carry another function's.
-  * @param  itf_data: ECM comm interface data
-  * @param  subtype: bDescriptorSubtype to look for
-  * @param  min_len: Smallest bLength the caller reads
+  * @brief  Run the ECM control sequence, each request waited for: the MAC, SET_INTERFACE, then the Realtek
+  *         dongle settings (RCR, RX FIFO thresholds, MAC, LED)
+  * @note   Host task, from setup(). Only a refused SET_INTERFACE is terminal; every vendor setting is optional,
+  *         a refusal only loses the feature.
+  * @param  host: Host handle
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG when the data interface can not be selected
+  */
+static int usbh_cdc_ecm_ctrl_setting(usb_host_t *host)
+{
+	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
+	u8 high_speed = (usbh_dev_get_speed(host) == USB_SPEED_HIGH) ? 1U : 0U;
+	int ret;
+
+	/* A MAC is settled whatever the device answers, a random one on any failure */
+	usbh_cdc_ecm_get_mac_str(host);
+
+	ret = usbh_ctrl_set_itf_alt(host, cdc->data_itf_id, cdc->data_alt_set);
+	/* A device with a single setting may STALL SET_INTERFACE to it, Ref USB 2.0 9.4.10; any other
+	 * refusal leaves the bulk endpoints, which live in that setting, unusable */
+	if ((ret != RTK_SUCCESS) && (cdc->data_alt_set != 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set itf %d alt %d err %d\n", cdc->data_itf_id, cdc->data_alt_set, ret);
+		return -RTK_ERR_BADARG;
+	}
+
+	if (usbh_cdc_ecm_rtl_has(USBH_RTL815X_CAP_RCR)) {
+		usb_os_memset((void *)cdc->rcr, 0, 4);
+		ret = usbh_rtl815x_read_reg(host, USBH_RTL815X_PLA_RCR, cdc->dongle_ctrl_buf);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Get RCR err %d\n", ret);
+		} else {
+			usb_os_memcpy((void *)cdc->rcr, (const void *)cdc->dongle_ctrl_buf, USBH_CDC_ECM_CTRL_REG_BUF_LEN);
+			/* Ref r8152 rtl8152_set_rx_mode(). Promiscuous accepts every frame, as a bridge forwards
+			 * frames to and from MACs other than the dongle's. Otherwise own unicast and broadcast:
+			 * the multicast hash table (PLA_MAR) is never programmed, so RCR_AM is left off */
+			cdc->rcr[0] &= (u8)~USBH_RTL815X_RCR_ACPT_ALL;
+			if (cdc->promiscuous != 0U) {
+				cdc->rcr[0] |= (u8)USBH_RTL815X_RCR_ACPT_ALL;
+			} else {
+				cdc->rcr[0] |= (u8)(USBH_RTL815X_RCR_AB | USBH_RTL815X_RCR_APM);
+			}
+			usb_os_memcpy((void *)cdc->dongle_ctrl_buf, (const void *)cdc->rcr, USBH_CDC_ECM_CTRL_REG_BUF_LEN);
+			ret = usbh_rtl815x_write_reg(host, USBH_RTL815X_PLA_RCR, USBH_RTL815X_BYTE_EN_DWORD, cdc->dongle_ctrl_buf);
+			if (ret != RTK_SUCCESS) {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Set RCR err %d\n", ret);
+			}
+		}
+	}
+
+	if (usbh_cdc_ecm_rtl_has(USBH_RTL815X_CAP_FIFO_CTRL)) {
+		/* RX FIFO near full threshold by bus speed, Ref r8152 r8152b_exit_oob() */
+		usbh_cdc_ecm_put_le32(cdc->dongle_ctrl_buf, (high_speed != 0U) ? USBH_RTL815X_RXFIFO_THR2_HIGH : USBH_RTL815X_RXFIFO_THR2_FULL);
+		ret = usbh_rtl815x_write_reg(host, USBH_RTL815X_PLA_RXFIFO_CTRL1, USBH_RTL815X_BYTE_EN_DWORD, cdc->dongle_ctrl_buf);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Set flow ctrl1 err %d\n", ret);
+		}
+		usbh_cdc_ecm_put_le32(cdc->dongle_ctrl_buf, (high_speed != 0U) ? USBH_RTL815X_RXFIFO_THR3_HIGH : USBH_RTL815X_RXFIFO_THR3_FULL);
+		ret = usbh_rtl815x_write_reg(host, USBH_RTL815X_PLA_RXFIFO_CTRL2, USBH_RTL815X_BYTE_EN_DWORD, cdc->dongle_ctrl_buf);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Set flow ctrl2 err %d\n", ret);
+		}
+	}
+
+	if ((cdc->mac_src_type != CDC_ECM_MAC_DONGLE_SUPPLY) && usbh_cdc_ecm_rtl_has(USBH_RTL815X_CAP_MAC)) {
+		usbh_cdc_ecm_config_dongle_mac(host);
+	}
+
+	if ((cdc->led_cnt != 0U) && usbh_cdc_ecm_rtl_has(USBH_RTL815X_CAP_LED)) {
+		usb_os_memset((void *)cdc->dongle_ctrl_buf, 0, USBH_RTL815X_REG_DWORD_LEN);
+		usb_os_memcpy((void *)cdc->dongle_ctrl_buf, (const void *) & (cdc->led_value), sizeof(cdc->led_value));
+		ret = usbh_rtl815x_write_reg(host, USBH_RTL815X_PLA_LEDSEL, USBH_RTL815X_BYTE_EN_WORD, cdc->dongle_ctrl_buf);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Set led color err %d\n", ret);
+		}
+	}
+
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Find the Union Functional Descriptor of the comm interface, Ref CDC 1.2 5.2.3.2
+  * @note   Only a Union whose bControlInterface names this interface is taken: a composite device may carry
+  *         another function's.
+  * @param  itf_data: Comm interface data
   * @retval The descriptor, NULL if absent or truncated
   */
-static const u8 *usbh_cdc_ecm_find_func_desc(const usbh_itf_t *itf_data, u8 subtype, u8 min_len)
+static const u8 *usbh_cdc_ecm_find_union(const usbh_itf_t *itf_data)
 {
 	const u8 *end;
 	const u8 *desc;
@@ -832,16 +405,12 @@ static const u8 *usbh_cdc_ecm_find_func_desc(const usbh_itf_t *itf_data, u8 subt
 	}
 
 	end = itf_data->raw_data + itf_data->raw_data_len;
-	desc = usbh_desc_find(itf_data->raw_data, end, USB_CDC_CS_INTERFACE, subtype);
+	desc = usbh_desc_find(itf_data->raw_data, end, USB_CDC_CS_INTERFACE, USB_CDC_FUNC_DESC_UNION);
 	while (desc != NULL) {
-		if (desc[0] < min_len) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Short func desc %d len %d\n", subtype, desc[0]);
-		} else if ((subtype != USB_CDC_FUNC_DESC_UNION) || (desc[3] == itf_data->itf_desc_array[0].bInterfaceNumber)) {
+		if ((desc[0] >= USB_CDC_UNION_FUNC_DESC_MIN_SIZE) && (desc[3] == itf_data->itf_desc_array[0].bInterfaceNumber)) {
 			return desc;
-		} else {
-			/* A Union of another control interface */
 		}
-		desc = usbh_desc_find(usbh_desc_next(desc, end), end, USB_CDC_CS_INTERFACE, subtype);
+		desc = usbh_desc_find(usbh_desc_next(desc, end), end, USB_CDC_CS_INTERFACE, USB_CDC_FUNC_DESC_UNION);
 	}
 
 	return NULL;
@@ -913,7 +482,7 @@ static int usbh_cdc_ecm_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_
 	dev_id.bInterfaceSubClass = USB_CDC_ECM_SUBCLASS_ECM;
 	dev_id.bInterfaceProtocol = 0x00U;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	if ((itf_data == NULL) || (itf_data->itf_desc_array == NULL)) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get if fail\n");
 		return -RTK_ERR_BADARG;
@@ -928,7 +497,7 @@ static int usbh_cdc_ecm_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_
 	}
 	*ctrl = itf_data;
 
-	union_desc = usbh_cdc_ecm_find_func_desc(itf_data, USB_CDC_FUNC_DESC_UNION, (u8)sizeof(usb_cdc_ecm_union_func_desc_t));
+	union_desc = usbh_cdc_ecm_find_union(itf_data);
 	if (union_desc != NULL) {
 		data_itf_num = ((const usb_cdc_ecm_union_func_desc_t *)(const void *)union_desc)->bSubordinateInterface0;
 	}
@@ -936,7 +505,7 @@ static int usbh_cdc_ecm_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_
 	dev_id.bInterfaceClass = USB_CDC_DATA_INTERFACE_CLASS_CODE;
 	dev_id.bInterfaceSubClass = USB_CDC_SUBCLASS_RESERVED;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS | USBH_DEV_ID_MATCH_ITF_SUBCLASS;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	/* Without a Union only a sole data interface is unambiguous: another function of a composite device may own
 	 * any other one */
 	if ((data_itf_num == 0xFFU) && ((itf_data == NULL) || (itf_data->next != NULL))) {
@@ -982,27 +551,26 @@ static int usbh_cdc_ecm_parse_itf_desc(usb_host_t *host)
 
 	cdc->vid = usbh_dev_get_desc(host)->idVendor;
 	cdc->pid = usbh_dev_get_desc(host)->idProduct;
-	cdc->sub_status = CDC_ECM_STATE_AT_SETTING_IDLE;
 	cdc->iMACAddressStringId = 0U;
 
 	if (usbh_cdc_ecm_find_function(host, &ctrl_itf, &data_itf_desc) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
-	/* Comm interface: already claimed by the core's Phase 1 match, no need to re-claim here.
-	 * Its number is the wIndex of every class request and notification, Ref CDC ECM 1.2 6.2 */
-	cdc->ctrl_itf_id = ctrl_itf->itf_desc_array[0].bInterfaceNumber;
+	/* Comm interface: already claimed by the core's Phase 1 match, no need to re-claim here */
 
-	eth_desc = (const usb_cdc_ecm_ethernet_function_desc_t *)(const void *)usbh_cdc_ecm_find_func_desc(ctrl_itf,
+	eth_desc = (const usb_cdc_ecm_ethernet_function_desc_t *)(const void *)usbh_desc_find_cs_itf(ctrl_itf,
 			   USB_CDC_FUNC_DESC_ETHERNET_NETWORKING, (u8)sizeof(usb_cdc_ecm_ethernet_function_desc_t));
 	if (eth_desc != NULL) {
 		cdc->iMACAddressStringId = eth_desc->iMACAddress;
-		cdc->sub_status = CDC_ECM_STATE_GET_MAC_STR;
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Mac string id(%d)\n", cdc->iMACAddressStringId);
 		/* The RX buffer holds one 1514-byte frame plus VLAN/QinQ tags; a larger segment is cut short */
 		seg_size = eth_desc->wMaxSegmentSize;
 		if (seg_size > USBH_CDC_ECM_BULK_BUF_MAX_SIZE) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "MaxSegSize %d > %d\n", seg_size, USBH_CDC_ECM_BULK_BUF_MAX_SIZE);
 		}
+	} else {
+		/* iMACAddressStringId stays 0, which setup() settles with a random MAC (or the user one) */
+		RTK_LOGS(TAG, RTK_LOG_WARN, "No eth func desc\n");
 	}
 
 	usb_os_memcpy((void *)&cdc->intr_rx.ep_desc, (const void *)&ctrl_itf->itf_desc_array[0].ep_desc_array[0], sizeof(usbh_ep_desc_t));
@@ -1047,20 +615,17 @@ static int usbh_cdc_ecm_attach(usb_host_t *host) //parse all ep info
 		goto attach_fail;
 	}
 	/* The controller may fill a whole packet, adjusted to the DWORD boundary */
-	pipe_info->pipe.xfer_buf = (u8 *)usb_os_malloc(usb_get_dma_len(pipe_info->pipe.ep_mps, pipe_info->pipe.ep_mps));
-	if (pipe_info->pipe.xfer_buf == NULL) {
+	pipe_info->xfer.buf = (u8 *)usb_os_malloc(usb_get_dma_len(pipe_info->pipe.ep_mps, pipe_info->pipe.ep_mps));
+	if (pipe_info->xfer.buf == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Malloc intr rx buf fail\n");
 		status = -RTK_ERR_NOMEM;
 		goto attach_fail;
 	}
-	pipe_info->pipe.xfer_len = pipe_info->pipe.ep_mps;
-	pipe_info->pipe.xfer_buf_len = usb_get_dma_len(pipe_info->pipe.ep_mps, pipe_info->pipe.ep_mps);
-	pipe_info->pipe.xfer_state = USBH_PIPE_XFER_START;
-
-	/* Widen the poll window past the 1-frame bInterval=1 case, else the SOF
-	 * re-arm fires on the still in-flight INTR IN and hangs it. */
-	cdc->intr_check_tick = pipe_info->pipe.ep_interval + USBH_CDC_ECM_INTR_BUSY_MAX_CNT;
-	pipe_info->pipe.max_timeout_tick = USBH_CDC_ECM_INTR_BUSY_MAX_CNT;
+	pipe_info->pipe.max_timeout_tick = USBH_CDC_ECM_INTR_POLL_MAX_CNT;
+	pipe_info->xfer.pipe = &(pipe_info->pipe);
+	pipe_info->xfer.len = pipe_info->pipe.ep_mps;
+	pipe_info->xfer.buf_len = usb_get_dma_len(pipe_info->pipe.ep_mps, pipe_info->pipe.ep_mps);
+	pipe_info->xfer.complete = usbh_cdc_ecm_intr_in_done;
 
 	pipe_info = &(cdc->bulk_tx);
 	if (usbh_pipe_open(host, &(pipe_info->pipe), &(pipe_info->ep_desc), &usbh_cdc_ecm_driver) != RTK_SUCCESS) {
@@ -1068,6 +633,9 @@ static int usbh_cdc_ecm_attach(usb_host_t *host) //parse all ep info
 		goto attach_fail;
 	}
 	pipe_info->pipe.max_timeout_tick = USBH_CDC_ECM_BULK_OUT_BUSY_MAX_CNT;
+	pipe_info->xfer.pipe = &(pipe_info->pipe);
+	pipe_info->xfer.complete = usbh_cdc_ecm_bulk_out_done;
+	pipe_info->xfer.flags = USBH_XFER_ZLP;
 
 	pipe_info = &(cdc->bulk_rx);
 	if (usbh_pipe_open(host, &(pipe_info->pipe), &(pipe_info->ep_desc), &usbh_cdc_ecm_driver) != RTK_SUCCESS) {
@@ -1075,19 +643,17 @@ static int usbh_cdc_ecm_attach(usb_host_t *host) //parse all ep info
 		goto attach_fail;
 	}
 	/* One 1514-byte Ethernet frame plus VLAN/QinQ tags, rounded up to whole 512-byte packets */
-	pipe_info->pipe.xfer_buf = (u8 *)usb_os_malloc(USBH_CDC_ECM_BULK_BUF_MAX_SIZE);
-	if (pipe_info->pipe.xfer_buf == NULL) {
+	pipe_info->xfer.buf = (u8 *)usb_os_malloc(USBH_CDC_ECM_BULK_BUF_MAX_SIZE);
+	if (pipe_info->xfer.buf == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Malloc bulk rx buf fail\n");
 		status = -RTK_ERR_NOMEM;
 		goto attach_fail;
 	}
-	pipe_info->pipe.xfer_len = USBH_CDC_ECM_BULK_BUF_MAX_SIZE;
-	pipe_info->pipe.xfer_buf_len = USBH_CDC_ECM_BULK_BUF_MAX_SIZE;
-	pipe_info->pipe.xfer_state = USBH_PIPE_XFER_START;
-
 	pipe_info->pipe.max_timeout_tick = USBH_CDC_ECM_BULK_IN_IDLE_MAX_CNT;
-
-	usbh_cdc_ecm_dump_ecm_cfgdesc();
+	pipe_info->xfer.pipe = &(pipe_info->pipe);
+	pipe_info->xfer.len = USBH_CDC_ECM_BULK_BUF_MAX_SIZE;
+	pipe_info->xfer.buf_len = USBH_CDC_ECM_BULK_BUF_MAX_SIZE;
+	pipe_info->xfer.complete = usbh_cdc_ecm_bulk_in_done;
 
 	cdc->halt_retry_cnt = 0U;
 	cdc->state = CDC_ECM_STATE_IDLE;
@@ -1130,6 +696,8 @@ static void usbh_cdc_ecm_detach(usb_host_t *host)
 
 	usbh_cdc_ecm_deinit_all_pipe();
 	cdc->host = NULL;
+	/* The closed pipe withdrew its transfer, no completion clears the claim */
+	cdc->tx_inflight = 0U;
 
 	/* Fail a blocked sender: the closed pipe never completes its TX. Given unconditionally
 	 * so a sender that has not published bulk_tx_block yet is covered too; it then sees the
@@ -1144,19 +712,15 @@ static void usbh_cdc_ecm_detach(usb_host_t *host)
 
 /**
   * @brief  Usb Setup callback function.
+  * @note   The control requests are waited for in place, so setup is done in one call.
   * @param  host: Host handle
-  * @retval Status
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG when the data interface can not be selected
   */
 static int usbh_cdc_ecm_setup(usb_host_t *host)
 {
-	int status = RTK_FAIL;
+	int status;
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
 
-	/* Run the ECM control-setting sequence (GET_MAC / SET_INTERFACE alt /
-	 * packet filter / ) here. usbh_cdc_ecm_ctrl_setting() is a state machine
-	 * that returns -RTK_ERR_BUSY until the sequence completes; returning non-OK
-	 * keeps the core in USBH_CLASS_REQUEST and re-invokes setup() to drive
-	 * the next step, so no separate PRE_SETTING state is needed. */
 	status = usbh_cdc_ecm_ctrl_setting(host);
 	if (status != RTK_SUCCESS) {
 		return status;
@@ -1170,18 +734,20 @@ static int usbh_cdc_ecm_setup(usb_host_t *host)
 
 	cdc->state = CDC_ECM_STATE_XFER;
 
-	/* Kick the first INTR IN so the network-connection notification can be
-	 * received once transfers are enabled. */
-	usbh_notify(host, cdc->intr_rx.pipe.pipe_num, &usbh_cdc_ecm_driver);
+	/* Nothing moves before usbh_cdc_ecm_set_ready(), which starts the pipes when called earlier */
+	usbh_cdc_ecm_start_rx(host);
 
 	return RTK_SUCCESS;
 }
 
 /**
-  * @brief  Start the recovery of a halted endpoint
-  * @note   A halted endpoint answers every transaction with STALL until the host clears it
-  *         (Ref USB 2.0 8.4.5 / 9.4.5), so re-submitting only repeats the STALL. Entering
-  *         CDC_ECM_STATE_ERROR stops the SOF from re-arming any pipe until it is cleared.
+  * @brief  Clear a halted endpoint and start the receive pipes again, re-enumerate the device if that keeps failing
+  * @note   Host task, from the completion of the halted pipe: CLEAR_FEATURE(ENDPOINT_HALT) is waited for in place,
+  *         the other completions being deferred for that time. A halted endpoint answers every transaction with
+  *         STALL until the host clears it (Ref USB 2.0 8.4.5 / 9.4.5), so re-submitting only repeats the STALL;
+  *         CDC_ECM_STATE_ERROR keeps every completion from re-submitting and the TX API from sending meanwhile.
+  *         The request also resets the device data toggle to DATA0, matching the host toggle the STALL interrupt
+  *         already reset. Another pipe that halted meanwhile is re-armed after this clear and reports its own STALL.
   * @param  host: Host handle
   * @param  pipe: Halted pipe
   * @retval None
@@ -1189,166 +755,83 @@ static int usbh_cdc_ecm_setup(usb_host_t *host)
 static void usbh_cdc_ecm_halt(usb_host_t *host, const usbh_pipe_t *pipe)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
+	int ret = -RTK_ERR_IO;
 
-	/* One halt at a time: another stalled pipe stays idle, is re-armed after this clear and
-	 * then reports its own STALL */
+	/* Given up already: wait for the detach the re-enumeration brings */
 	if (cdc->state == CDC_ECM_STATE_ERROR) {
 		return;
 	}
-
-	cdc->halt_ep_addr = pipe->ep_addr;
 	cdc->state = CDC_ECM_STATE_ERROR;
-	usbh_notify(host, 0U, &usbh_cdc_ecm_driver);
+
+	while (cdc->halt_retry_cnt < USBH_CDC_ECM_HALT_RETRY_MAX_CNT) {
+		ret = usbh_ctrl_clear_halt(host, pipe->ep_addr);
+		if (ret == RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "EP%02x halt cleared\n", pipe->ep_addr);
+			cdc->halt_retry_cnt = 0U;
+			cdc->state = CDC_ECM_STATE_XFER;
+			/* A receive completion seen in CDC_ECM_STATE_ERROR was not re-submitted, a TX one was
+			 * reported to its sender already */
+			usbh_cdc_ecm_start_rx(host);
+			return;
+		}
+		cdc->halt_retry_cnt++;
+	}
+
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt fail %d, re-enum\n", pipe->ep_addr, ret);
+	ret = usbh_dev_reset();
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Re-enum err %d\n", ret);
+	}
 }
 
 /**
-  * @brief  Clear the halted endpoint, re-enumerate the device if that keeps failing
-  * @note   CLEAR_FEATURE(ENDPOINT_HALT) also resets the device data toggle to DATA0 (Ref USB
-  *         2.0 9.4.5), matching the host toggle the STALL interrupt already reset. Once back in
-  *         CDC_ECM_STATE_XFER the SOF re-arms the pipes as usual.
+  * @brief  Start the receive pipes that are allowed to run and are not running yet
+  * @note   Host task or the task calling usbh_cdc_ecm_set_ready(). INTR IN runs once the upper
+  *         layer is ready; BULK IN only while the Ethernet link is up as well. A pipe that still
+  *         carries its transfer refuses the submit, so calling it again is harmless.
   * @param  host: Host handle
   * @retval None
   */
-static void usbh_cdc_ecm_process_halt(usb_host_t *host)
+static void usbh_cdc_ecm_start_rx(usb_host_t *host)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_setup_req_t setup;
-	int ret;
 
-	/* Re-enumeration already requested: wait for the detach it brings */
-	if (cdc->halt_retry_cnt >= USBH_CDC_ECM_HALT_RETRY_MAX_CNT) {
+	if ((host == NULL) || (cdc->ready_to_xfer == 0U) || (cdc->state != CDC_ECM_STATE_XFER)) {
 		return;
 	}
 
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_STANDARD | USB_REQ_RECIPIENT_ENDPOINT;
-	setup.req.bRequest = USB_REQ_CLEAR_FEATURE;
-	setup.req.wValue = USB_FEATURE_EP_HALT;
-	setup.req.wIndex = cdc->halt_ep_addr;
-	setup.req.wLength = 0U;
-	ret = usbh_ctrl_request(host, &setup, NULL);
-	if (ret == RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_WARN, "EP%d halt cleared\n", cdc->halt_ep_addr);
-		cdc->halt_retry_cnt = 0U;
-		cdc->state = CDC_ECM_STATE_XFER;
-		/* This state swallowed any pipe message that arrived meanwhile: re-drive every pipe so a
-		 * completion latched in that window is still consumed */
-		usbh_notify(host, cdc->intr_rx.pipe.pipe_num, &usbh_cdc_ecm_driver);
-		usbh_notify(host, cdc->bulk_rx.pipe.pipe_num, &usbh_cdc_ecm_driver);
-		usbh_notify(host, cdc->bulk_tx.pipe.pipe_num, &usbh_cdc_ecm_driver);
-	} else if (ret != -RTK_ERR_BUSY) {
-		cdc->halt_retry_cnt++;
-		if (cdc->halt_retry_cnt >= USBH_CDC_ECM_HALT_RETRY_MAX_CNT) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%d clear halt fail, re-enum\n", cdc->halt_ep_addr);
-			usbh_dev_reset();
-		} else {
-			usbh_notify(host, 0U, &usbh_cdc_ecm_driver);
-		}
-	} else {
-		/* In flight: the EP0 completion re-drives process() */
+	/* pipe_num 0 is a pipe that is not open, see attach() */
+	if (cdc->intr_rx.pipe.pipe_num != 0U) {
+		usbh_xfer_submit(host, &(cdc->intr_rx.xfer));
+	}
+
+	if ((cdc->eth_hw_connect != 0U) && (cdc->bulk_rx.pipe.pipe_num != 0U)) {
+		usbh_xfer_submit(host, &(cdc->bulk_rx.xfer));
 	}
 }
 
 /**
-  * @brief  Usb State Machine handling callback
+  * @brief  BULK OUT completion
   * @param  host: Host handle
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_cdc_ecm_process(usb_host_t *host, usbh_drv_msg_t *msg)
+static void usbh_cdc_ecm_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	u8 pipe_num;
-
-	switch (cdc->state) {
-	case CDC_ECM_STATE_XFER:
-		if (msg) {
-			pipe_num = msg->pipe_num;
-			if (pipe_num == cdc->bulk_tx.pipe.pipe_num) {
-				usbh_cdc_ecm_process_bulk_out(host);
-			} else if (pipe_num == cdc->bulk_rx.pipe.pipe_num) {
-				usbh_cdc_ecm_process_bulk_in(host);
-			} else if (pipe_num == cdc->intr_rx.pipe.pipe_num) {
-				usbh_cdc_ecm_process_intr_in(host);
-			}
-		}
-		break;
-
-	case CDC_ECM_STATE_ERROR:
-		usbh_cdc_ecm_process_halt(host);
-		break;
-
-	case CDC_ECM_STATE_IDLE:
-	default:
-		/* main task in idle/default status, sleep to release CPU */
-		usb_os_sleep_ms(1);
-		break;
-	}
-}
-
-/**
-  * @brief  SOF callback for class-specific timing process.
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @param[in] host: USB host handle.
-  * @retval None
-  */
-static void usbh_cdc_ecm_sof(usb_host_t *host)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	UNUSED(host);
-
-	if (cdc->ready_to_xfer) {
-		/* pipe_num != 0 means the pipe is open (0 is reserved for control).
-		   Guard before notifying so a not-yet-opened pipe is never triggered. */
-		if (cdc->intr_rx.pipe.pipe_num != 0) {
-			usbh_cdc_ecm_intr_receive();
-		}
-
-		if (cdc->eth_hw_connect) {
-			if (cdc->bulk_rx.pipe.pipe_num != 0) {
-				usbh_cdc_ecm_bulk_receive();
-			}
-			if (cdc->bulk_tx.pipe.pipe_num != 0) {
-				usbh_cdc_ecm_bulk_tx();
-			}
-		}
-	}
-}
-
-/**
-  * @brief  Bulk Out handling function
-  * @param  host: Host handle
-  * @retval Status
-*/
-static void usbh_cdc_ecm_process_bulk_out(usb_host_t *host)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->bulk_tx);
-	usbh_pipe_t *ep = &(pipe_info->pipe);
-	usbh_urb_state_t urb_state;
-	int status;
-
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
-	pipe_info->trigger_cnt++;
+	usbh_cdc_ecm_host.bulk_tx.trigger_cnt++;
 #endif
 
-	status = usbh_xfer_process(host, ep);
-	if ((status == RTK_SUCCESS) && (ep->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		usbh_cdc_ecm_cb_bulk_send(status);
-	} else if (ep->xfer_state == USBH_PIPE_XFER_START) {
-		usbh_notify(host, ep->pipe_num, &usbh_cdc_ecm_driver);
-	} else if (ep->xfer_state == USBH_PIPE_XFER_ERROR) {
-		urb_state = usbh_get_urb_state(host, ep);
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX fail %d\n", urb_state);
-		if (urb_state == USBH_URB_STALL) {
-			usbh_cdc_ecm_halt(host, ep);
+	if (xfer->status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX fail %d\n", xfer->status);
+		if (xfer->status == -RTK_ERR_USB_STALL) {
+			usbh_cdc_ecm_halt(host, xfer->pipe);
 		}
-		/* Drop the frame (Ethernet is best effort) and release the sender: re-sending it
-		 * forever left a blocked sender waiting on a TX that never completes. */
-		ep->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_cdc_ecm_cb_bulk_send(-RTK_ERR_IO);
-	} else {
-		/* Idle or still in flight */
 	}
+
+	/* A failed frame is dropped (Ethernet is best effort), and the sender released either way */
+	usbh_cdc_ecm_host.tx_inflight = 0U;
+	usbh_cdc_ecm_cb_bulk_send(xfer->status);
 }
 
 static int usbh_cdc_ecm_cb_bulk_receive(u8 *buf, u32 length)
@@ -1359,303 +842,78 @@ static int usbh_cdc_ecm_cb_bulk_receive(u8 *buf, u32 length)
 		return -RTK_ERR_BADARG;
 	}
 
-#if USBH_CDC_ECM_RX_SPEED_CHECK
-	static u64 usb_rx_start_time = 0, usb_rx_end_time, usb_rx_interval_time; //ms
-	static u64 usb_rx_total_len = 0;
-
-	usb_rx_total_len += length;
-	if (usb_rx_start_time == 0) {
-		usb_rx_start_time = usb_os_get_timestamp_ms();
-	}
-	usb_rx_end_time = usb_os_get_timestamp_ms();
-	usb_rx_interval_time = (usb_rx_end_time - usb_rx_start_time) * RTOS_TICK_RATE_MS;
-
-	if (usb_rx_interval_time >= 2000) {
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "Heap %d RX %dB in %d ms, %d Kbps\n",
-				 rtos_mem_get_free_heap_size(),
-				 (u32)usb_rx_total_len, (u32)usb_rx_interval_time, (u32)((usb_rx_total_len * 8 * 1000) / (usb_rx_interval_time * 1024)));
-		usb_rx_start_time = usb_rx_end_time;
-		usb_rx_total_len = 0;
-	}
-#endif
-
 	if ((cdc->cb != NULL) && (cdc->cb->received != NULL)) {
-#if 0
-		for (u32 i = 0; i < length; i++) {
-			RTK_LOGS(NOTAG, RTK_LOG_INFO, "%02x ", (u8)buf[i]);
-		}
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
-#endif
 		cdc->cb->received(buf, length);
 	}
 
 	return RTK_SUCCESS;
 }
 
-static void usbh_cdc_ecm_process_bulk_in(usb_host_t *host)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->bulk_rx);
-	usbh_pipe_t *bulk_in = &(pipe_info->pipe);
-	int status = usbh_xfer_process(host, bulk_in);
-	usbh_urb_state_t urb_state;
-	u32 len = 0;
-
-#if USBH_CDC_ECM_STATE_TRACE_ENABLE
-	pipe_info->trigger_cnt++;
-#endif
-
-	if ((status == RTK_SUCCESS) && (bulk_in->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		len = usbh_pipe_get_xfer_len(host, bulk_in);
-		usbh_cdc_ecm_cb_bulk_receive(bulk_in->xfer_buf, len);
-
-		bulk_in->xfer_state = USBH_PIPE_XFER_START;
-		usbh_notify(host, bulk_in->pipe_num, &usbh_cdc_ecm_driver);
-	} else if (bulk_in->xfer_state == USBH_PIPE_XFER_START) {
-		/* rx_len is written only by a transfer-complete interrupt and zeroed on every submit,
-		 * so a transfer that is merely being retried reads 0 and the callback drops it. A
-		 * non-zero length means the transfer did complete just as the retry fired (or the
-		 * N*MPS data before a trailing ZLP landed), so it is real data and is delivered. */
-		len = usbh_pipe_get_xfer_len(host, bulk_in);
-		usbh_cdc_ecm_cb_bulk_receive(bulk_in->xfer_buf, len);
-
-		usbh_notify(host, bulk_in->pipe_num, &usbh_cdc_ecm_driver);
-	} else if (bulk_in->xfer_state == USBH_PIPE_XFER_ERROR) {
-		urb_state = usbh_get_urb_state(host, bulk_in);
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX fail %d\n", urb_state);
-		if (urb_state == USBH_URB_STALL) {
-			/* Re-armed by the SOF once the halt is cleared */
-			bulk_in->xfer_state = USBH_PIPE_XFER_IDLE;
-			usbh_cdc_ecm_halt(host, bulk_in);
-		} else {
-			bulk_in->xfer_state = USBH_PIPE_XFER_START;
-			usbh_notify(host, bulk_in->pipe_num, &usbh_cdc_ecm_driver);
-		}
-	} else {
-		/* Still in flight */
-	}
-}
-
 /**
-  * @brief  Intr in function
+  * @brief  BULK IN completion, receives the next frame
   * @param  host: Host handle
-  * @retval Status
-*/
-static void usbh_cdc_ecm_process_intr_in(usb_host_t *host)
+  * @param  xfer: Completed transfer
+  * @retval None
+  */
+static void usbh_cdc_ecm_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->intr_rx);
-	usbh_pipe_t *intr_in = &(pipe_info->pipe);
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, intr_in);
 
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
-	pipe_info->trigger_cnt++;
+	cdc->bulk_rx.trigger_cnt++;
 #endif
 
-	/* A completed IN shows only as latched urb_state==DONE; consume and deliver it
-	 * here rather than via usbh_xfer_process(), which raced the SOF re-arm and
-	 * dropped the one-shot network-connection notification. xfer_state==BUSY is
-	 * stable vs. the SOF ISR, so this read-check-consume is race-free. */
-	if ((intr_in->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state == USBH_URB_DONE)) {
-		u32 len = usbh_pipe_get_xfer_len(host, intr_in);
-		intr_in->retry_cnt = 0;
-		intr_in->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_cdc_ecm_cb_intr_receive(intr_in->xfer_buf, len);
+	if (xfer->status == RTK_SUCCESS) {
+		usbh_cdc_ecm_cb_bulk_receive(xfer->buf, xfer->actual_len);
+	} else if (xfer->status == -RTK_ERR_USB_STALL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX stall\n");
+		/* Started again once the halt is cleared */
+		usbh_cdc_ecm_halt(host, xfer->pipe);
 		return;
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX fail %d\n", xfer->status);
 	}
 
-	/* The SOF never re-arms a stalled pipe (see usbh_cdc_ecm_intr_receive()), so a STALL stays
-	 * latched with xfer_state==BUSY until handled here; the SOF re-arms it once cleared. */
-	if ((intr_in->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state == USBH_URB_STALL)) {
+	/* Stopped while the link is down or a halt is being cleared, started again from there */
+	if ((cdc->eth_hw_connect != 0U) && (cdc->state == CDC_ECM_STATE_XFER)) {
+		usbh_xfer_submit(host, xfer);
+	}
+}
+
+/**
+  * @brief  INTR IN completion, waits for the next notification
+  * @note   The core polls the NAKed endpoint again every max_timeout_tick, so one transfer stays in
+  *         flight for as long as the device sends nothing.
+  * @param  host: Host handle
+  * @param  xfer: Completed transfer
+  * @retval None
+  */
+static void usbh_cdc_ecm_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer)
+{
+	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
+	u8 link_up = cdc->eth_hw_connect;
+
+#if USBH_CDC_ECM_STATE_TRACE_ENABLE
+	cdc->intr_rx.trigger_cnt++;
+#endif
+
+	if (xfer->status == RTK_SUCCESS) {
+		usbh_cdc_ecm_cb_intr_receive(xfer->buf, xfer->actual_len);
+	} else if (xfer->status == -RTK_ERR_USB_STALL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX stall\n");
-		intr_in->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_cdc_ecm_halt(host, intr_in);
+		usbh_cdc_ecm_halt(host, xfer->pipe);
 		return;
-	}
-
-	/* Not a completion: (re)arm only on START. Never usbh_xfer_process()
-	 * while BUSY - re-submitting an already-armed INTR channel corrupts it. */
-	if (intr_in->xfer_state == USBH_PIPE_XFER_START) {
-		int status = usbh_xfer_process(host, intr_in);
-		if ((status != RTK_SUCCESS) || (intr_in->xfer_state == USBH_PIPE_XFER_ERROR)) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX fail %d\n", usbh_get_urb_state(host, intr_in));
-		}
-	}
-}
-
-/**
-  * @brief  Check ECM BULK RX status and timeout, whether should trigger.
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @return RTK_SUCCESS if a new transfer should be triggered, -RTK_ERR_BUSY otherwise.
-  */
-static int usbh_cdc_ecm_bulk_rx_time_check(void)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->bulk_rx);
-	usbh_pipe_t *ep = &(pipe_info->pipe);
-	usb_host_t *host = cdc->host;
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, ep);
-
-	if ((USBH_URB_IDLE == urb_state) && (usbh_tick_elapsed(host, ep->tick) >= (USBH_CDC_ECM_BULK_IN_IDLE_MAX_CNT))) {
-		return RTK_SUCCESS;
-	}
-
-	if ((USBH_URB_BUSY == urb_state) && (usbh_tick_elapsed(host, ep->tick) >= (USBH_CDC_ECM_BULK_IN_NAK_CHECK_MAX_CNT))) {
-		return RTK_SUCCESS;
-	}
-
-	if ((urb_state == USBH_URB_ERROR) || (urb_state == USBH_URB_STALL) || (urb_state == USBH_URB_DONE)) { //if check done, force to trigger a msg
-		return RTK_SUCCESS;
-	}
-
-	return -RTK_ERR_BUSY;
-}
-
-/**
-  * @brief Check ECM BULK TX status and timeout, whether should trigger
-  * @retval Status
-  */
-static int usbh_cdc_ecm_bulk_tx_time_check(void)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->bulk_tx);
-	usbh_pipe_t *ep = &(pipe_info->pipe);
-	usb_host_t *host = cdc->host;
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, ep);
-
-	if ((urb_state == USBH_URB_IDLE) && (usbh_tick_elapsed(host, ep->tick) >= (USBH_CDC_ECM_BULK_OUT_IDLE_MAX_CNT))) {
-		return RTK_SUCCESS;
-	}
-
-	if ((urb_state == USBH_URB_BUSY) && (usbh_tick_elapsed(host, ep->tick) >= (USBH_CDC_ECM_BULK_OUT_BUSY_MAX_CNT))) {
-		return RTK_SUCCESS;
-	}
-
-	if ((urb_state == USBH_URB_ERROR) || (urb_state == USBH_URB_STALL) || (urb_state == USBH_URB_DONE)) {
-		return RTK_SUCCESS;
-	}
-
-	return -RTK_ERR_BUSY;
-}
-
-/**
-  * @brief Check ECM INTR RX status and timeout, whether should trigger
-  * @retval Status
-  */
-static int usbh_cdc_ecm_intr_rx_time_check(void)
-{
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->intr_rx);
-	usbh_pipe_t *ep = &(pipe_info->pipe);
-	usb_host_t *host = cdc->host;
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, ep);
-
-	if ((USBH_URB_IDLE == urb_state) && (usbh_tick_elapsed(host, ep->tick) >= cdc->intr_check_tick)) {
-		return RTK_SUCCESS;
-	}
-
-	if ((USBH_URB_BUSY == urb_state) && (usbh_tick_elapsed(host, ep->tick) >= cdc->intr_check_tick)) {
-		return RTK_SUCCESS;
-	}
-
-	if ((urb_state == USBH_URB_ERROR) || (urb_state == USBH_URB_STALL)) {
-		return RTK_SUCCESS;
-	}
-
-	return -RTK_ERR_BUSY;
-}
-
-/**
-  * @brief  Trigger transmission of BULK data.
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @return 0 on success, non-zero on failure.
-  */
-static int usbh_cdc_ecm_bulk_tx(void)
-{
-	int ret = -RTK_ERR_BUSY;
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_pipe_t  *ep = &(cdc->bulk_tx.pipe);
-	usb_host_t *host = cdc->host;
-
-	if (usbh_cdc_ecm_check_enum_status() != RTK_SUCCESS) {
-		return ret;
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX fail %d\n", xfer->status);
 	}
 
 	if (cdc->state == CDC_ECM_STATE_XFER) {
-		/* An idle pipe has nothing to drive: bulk_send() notifies when it arms a TX, and
-		   process_bulk_out() is a no-op on IDLE, so only re-drive an armed or in-flight TX */
-		if ((ep->xfer_state != USBH_PIPE_XFER_IDLE) && (usbh_cdc_ecm_bulk_tx_time_check() == RTK_SUCCESS)) {
-			usbh_notify(host, ep->pipe_num, &usbh_cdc_ecm_driver);
-			ret = RTK_SUCCESS;
+		usbh_xfer_submit(host, xfer);
+		/* The link came up: BULK IN starts now */
+		if ((link_up == 0U) && (cdc->eth_hw_connect != 0U)) {
+			usbh_cdc_ecm_start_rx(host);
 		}
 	}
-
-	return ret;
-}
-
-/**
-  * @brief  Trigger reception of BULK data.
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @return 0 on success, non-zero on failure.
-  */
-static int usbh_cdc_ecm_bulk_receive(void)
-{
-	int ret = -RTK_ERR_BUSY;
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_pipe_t  *ep = &(cdc->bulk_rx.pipe);
-	usb_host_t *host = cdc->host;
-
-	if (usbh_cdc_ecm_check_enum_status() != RTK_SUCCESS) {
-		return ret;
-	}
-
-	if (cdc->state == CDC_ECM_STATE_XFER) {
-		if ((ep->xfer_state == USBH_PIPE_XFER_IDLE) || (usbh_cdc_ecm_bulk_rx_time_check() == RTK_SUCCESS)) {
-			if (ep->xfer_state == USBH_PIPE_XFER_IDLE) {
-				ep->xfer_state = USBH_PIPE_XFER_START;
-			}
-
-			usbh_notify(host, ep->pipe_num, &usbh_cdc_ecm_driver);
-			ret = RTK_SUCCESS;
-		}
-	}
-
-	return ret;
-}
-
-/**
-  * @brief  Trigger reception of INTR data.
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @return 0 on success, non-zero on failure.
-  */
-static int usbh_cdc_ecm_intr_receive(void)
-{
-	int ret = -RTK_ERR_BUSY;
-	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
-	usbh_pipe_t  *ep = &(cdc->intr_rx.pipe);
-	usb_host_t *host = cdc->host;
-
-	if (usbh_cdc_ecm_check_enum_status() != RTK_SUCCESS) {
-		return ret;
-	}
-
-	if (cdc->state == CDC_ECM_STATE_XFER) {
-		if (((ep->xfer_state == USBH_PIPE_XFER_IDLE) && (usbh_tick_elapsed(host, ep->tick) >= cdc->intr_check_tick))
-			|| (usbh_cdc_ecm_intr_rx_time_check() == RTK_SUCCESS)) {
-			/* A STALL is only reported: re-submitting to a halted endpoint repeats the STALL */
-			if ((ep->xfer_state != USBH_PIPE_XFER_BUSY) || (usbh_get_urb_state(host, ep) != USBH_URB_STALL)) {
-				ep->xfer_state = USBH_PIPE_XFER_START;
-			}
-			usbh_notify(host, ep->pipe_num, &usbh_cdc_ecm_driver);
-			ret = RTK_SUCCESS;
-		}
-	}
-
-	return ret;
 }
 
 /**
@@ -1666,42 +924,36 @@ static int usbh_cdc_ecm_intr_receive(void)
   */
 static int usbh_cdc_ecm_bulk_send(const u8 *buf, u32 len)
 {
-	int ret = -RTK_ERR_BUSY;
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
 	usbh_cdc_ecm_pipe_info_t *pipe_info = &(cdc->bulk_tx);
-	usbh_pipe_t *ep = &(pipe_info->pipe);
 	usb_host_t *host = cdc->host;
+	int ret;
 
 	if (usbh_cdc_ecm_check_enum_status() != RTK_SUCCESS) {
-		return ret;
+		return -RTK_ERR_BUSY;
 	}
 
-	/* An unopened pipe has pipe_num 0, which is EP0, and ep_mps 0 for the ZLP math below */
-	if ((ep->pipe_num == 0U) || (ep->ep_mps == 0U)) {
+	/* An unopened pipe has pipe_num 0, which is EP0, and ep_mps 0 */
+	if ((pipe_info->pipe.pipe_num == 0U) || (pipe_info->pipe.ep_mps == 0U)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	/* Only in TRANSFER, and never write the state: the task may have just entered ERROR to clear a halt.
-	 * Checked and claimed in one step, and the transfer is published before START: the SOF callback on
-	 * another core notifies the host task the moment it sees START, which then reads buf and len. */
+	/* Only in TRANSFER, the host task may have just entered ERROR to clear a halt. Checked and
+	 * claimed in one step, since several tasks send: the xfer of a frame in flight is not touched. */
 	usb_os_enter_critical();
-	if ((cdc->state == CDC_ECM_STATE_XFER) && (ep->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		ep->xfer_buf = (u8 *)buf;
-		ep->xfer_len = len;
-
-		/* A BULK transfer of N*MPS bytes ends with a ZLP (Ref USB 2.0 5.8.3) */
-		if ((len % ep->ep_mps) == 0U) {
-			ep->trx_zlp = 1;
-		} else {
-			ep->trx_zlp = 0;
-		}
-		ep->xfer_state = USBH_PIPE_XFER_START;
-		ret = RTK_SUCCESS;
+	if ((cdc->state != CDC_ECM_STATE_XFER) || (cdc->tx_inflight != 0U)) {
+		usb_os_exit_critical();
+		return -RTK_ERR_BUSY;
 	}
+	cdc->tx_inflight = 1U;
 	usb_os_exit_critical();
 
-	if (ret == RTK_SUCCESS) {
-		usbh_notify(host, ep->pipe_num, &usbh_cdc_ecm_driver);
+	/* The core ends an N*MPS frame with a ZLP */
+	pipe_info->xfer.buf = (u8 *)buf;
+	pipe_info->xfer.len = len;
+	ret = usbh_xfer_submit(host, &(pipe_info->xfer));
+	if (ret != RTK_SUCCESS) {
+		cdc->tx_inflight = 0U;
 	}
 
 	return ret;
@@ -1752,12 +1004,14 @@ static void usbh_cdc_ecm_deinit_all_pipe(void)
 
 	if (cdc->intr_rx.pipe.pipe_num) {
 		usbh_pipe_close(host, &(cdc->intr_rx.pipe));
-		USBH_CDC_ECM_FREE_MEM(cdc->intr_rx.pipe.xfer_buf);
+		usb_os_mfree((void *)cdc->intr_rx.xfer.buf);
+		cdc->intr_rx.xfer.buf = NULL;
 	}
 
 	if (cdc->bulk_rx.pipe.pipe_num) {
 		usbh_pipe_close(host, &(cdc->bulk_rx.pipe));
-		USBH_CDC_ECM_FREE_MEM(cdc->bulk_rx.pipe.xfer_buf);
+		usb_os_mfree((void *)cdc->bulk_rx.xfer.buf);
+		cdc->bulk_rx.xfer.buf = NULL;
 	}
 
 	if (cdc->bulk_tx.pipe.pipe_num) {
@@ -1773,11 +1027,11 @@ static void usbh_cdc_ecm_trace_thread(void *param)
 	usbh_cdc_ecm_trace_task_init_flag = 1;
 	while (1) {
 		if (cdc->host) {
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Status %d-%d-%d-%d/out %d-%d %d/in %d-%d/intr %d-%d/%d-%d-%d\n",
-					 cdc->state, cdc->eth_hw_connect, usbh_dev_get_state(cdc->host), cdc->intr_check_tick,
-					 cdc->bulk_tx.pipe.xfer_state, usbh_get_urb_state(cdc->host, &(cdc->bulk_tx.pipe)), cdc->bulk_tx.pipe.tick,
-					 cdc->bulk_rx.pipe.xfer_state, usbh_get_urb_state(cdc->host, &(cdc->bulk_rx.pipe)),
-					 cdc->intr_rx.pipe.xfer_state, usbh_get_urb_state(cdc->host, &(cdc->intr_rx.pipe)),
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Status %d-%d-%d/out %d/in %d/intr %d/%d-%d-%d\n",
+					 cdc->state, cdc->eth_hw_connect, usbh_dev_get_state(cdc->host),
+					 usbh_pipe_is_idle(&cdc->bulk_tx.pipe) ? 0 : 1,
+					 usbh_pipe_is_idle(&cdc->bulk_rx.pipe) ? 0 : 1,
+					 usbh_pipe_is_idle(&cdc->intr_rx.pipe) ? 0 : 1,
 					 cdc->bulk_tx.trigger_cnt, cdc->bulk_rx.trigger_cnt, cdc->intr_rx.trigger_cnt);
 #if USBH_TP_TRACE_DEBUG
 			/* ISR timing metrics only exist on usb_host_t when TP trace is built. */
@@ -1966,7 +1220,8 @@ user_deinit:
 		cb->deinit();
 	}
 user_init_fail:
-	USBH_CDC_ECM_FREE_MEM(cdc->dongle_ctrl_buf);
+	usb_os_mfree((void *)cdc->dongle_ctrl_buf);
+	cdc->dongle_ctrl_buf = NULL;
 ctrl_buf_fail:
 	usb_os_sema_delete(cdc->bulk_tx_sema);
 
@@ -1989,8 +1244,8 @@ void usbh_cdc_ecm_deinit(void)
 	cdc->eth_hw_connect = 0;
 	cdc->ready_to_xfer = 0;
 
-	/* Before anything is freed: on RTK_SUCCESS no attach/setup/process/detach of this
-	 * class runs any more, an EP0 request it left in flight is halted and a sof() still
+	/* Before anything is freed: on RTK_SUCCESS no attach/setup/detach of this
+	 * class runs any more, an EP0 request it left in flight is halted and an ISOC completion still
 	 * running on another core is waited out. Anything else means nothing was released. */
 	if (usbh_class_unregister(&usbh_cdc_ecm_driver) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Deinit refused\n");
@@ -2010,7 +1265,8 @@ void usbh_cdc_ecm_deinit(void)
 
 	cdc->host = NULL;
 
-	USBH_CDC_ECM_FREE_MEM(cdc->dongle_ctrl_buf);
+	usb_os_mfree((void *)cdc->dongle_ctrl_buf);
+	cdc->dongle_ctrl_buf = NULL;
 	cdc->led_cnt = 0;
 
 	if ((cdc->cb != NULL) && (cdc->cb->deinit != NULL)) {
@@ -2062,12 +1318,14 @@ bool usbh_cdc_ecm_is_ready(void)
 }
 
 /**
-  * @brief  Signal upper-layer preparation is complete; allow SOF to schedule
-  *         Ethernet data transfer (bulk/intr). See usbh_cdc_ecm_sof().
+  * @brief  Signal upper-layer preparation is complete and start the Ethernet data
+  *         transfer (bulk/intr), see usbh_cdc_ecm_start_rx()
   */
 void usbh_cdc_ecm_set_ready(void)
 {
 	usbh_cdc_ecm_host.ready_to_xfer = 1;
+	/* Called before setup() finished, the pipes are started from there instead */
+	usbh_cdc_ecm_start_rx(usbh_cdc_ecm_host.host);
 }
 
 /**
@@ -2082,16 +1340,6 @@ static int usbh_cdc_ecm_tx_frame(const u8 *buf, u32 len, u8 block)
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
 	u8 retry_cnt = 0;
 	int ret;
-
-#if USBH_CDC_ECM_TX_SPEED_CHECK
-	static u64 usb_tx_start_time = 0, usb_tx_end_time, usb_tx_interval_time;
-	static u64 usb_tx_total_len = 0;
-
-	usb_tx_total_len += len;
-	if (usb_tx_start_time == 0) {
-		usb_tx_start_time = usb_os_get_timestamp_ms();
-	}
-#endif
 
 	if (block) {
 		cdc->bulk_tx_err = 0U;
@@ -2116,31 +1364,19 @@ static int usbh_cdc_ecm_tx_frame(const u8 *buf, u32 len, u8 block)
 		}
 	}
 
-	//wait cdc_ecm_cb_bulk_send to give the sema
+	/* Wait for usbh_cdc_ecm_cb_bulk_send() to give the sema */
 	if ((ret == RTK_SUCCESS) && block) {
-		/* No timeout on purpose: every submitted TX ends in cb_bulk_send() or detach, and returning
+		/* No timeout on purpose: every submitted TX ends in usbh_cdc_ecm_cb_bulk_send() or detach, and returning
 		 * earlier would hand the buffer back to the caller while the controller still reads it. A deinit,
 		 * which closes tx_open first and then halts every pipe, ends the wait too.
 		 * The caller shall be a task that can block, see usbh_cdc_ecm_transmit(): inside a critical section
 		 * or the PMU suspend flow the take fails at once and the host task that gives the sema never runs. */
-		while ((usb_os_sema_take(cdc->bulk_tx_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) && (cdc->tx_open != 0U)) {
+		while ((usb_os_sema_take(cdc->bulk_tx_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) && (cdc->tx_open != 0U)) {
 			usb_os_sleep_ms(1U);
 		}
 		if (cdc->bulk_tx_err != 0U) {
 			ret = -RTK_ERR_IO;
 		}
-#if USBH_CDC_ECM_TX_SPEED_CHECK
-		usb_tx_end_time = usb_os_get_timestamp_ms();
-		usb_tx_interval_time = (usb_tx_end_time - usb_tx_start_time) * RTOS_TICK_RATE_MS;
-
-		if (usb_tx_interval_time >= 3000) {
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Heap %d TX %dB in %d ms, %d Kbps\n",
-					 rtos_mem_get_free_heap_size(),
-					 (u32)usb_tx_total_len, (u32)usb_tx_interval_time, (u32)((usb_tx_total_len * 8 * 1000) / (usb_tx_interval_time * 1024)));
-			usb_tx_start_time = usb_tx_end_time;
-			usb_tx_total_len = 0;
-		}
-#endif
 	}
 
 	cdc->bulk_tx_block = 0;

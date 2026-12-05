@@ -73,32 +73,18 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[ACM-I] Wait for device attach
 	```
 
-3. Connect the USB port of the peer board to the USB port of the host board with USB cable. Each enumerated device runs one test round: the control test (GET/SET/GET_LINE_CODING) and a bulk loopback test of 100 transfers of 1024 bytes. If the test runs successfully, the console will show (the first `DteRate` is the 115200 the host sets during the class setup):
+3. Connect the USB port of the peer board to the USB port of the host board with USB cable. Each enumerated device runs a long run until it is unplugged. One cycle opens the port as a PC terminal does (SET_LINE_CODING, a different baud rate per cycle, read back and compared, then DTR/RTS on), runs `USBH_CDC_ACM_ROUNDS_PER_OPEN` (10) rounds of `USBH_CDC_ACM_LOOPBACK_CNT` (100) bulk loopback transfers of 1024 bytes, each one checked against the numbered pattern sent (`USBH_CDC_ACM_CHECK_DATA`), closes the port (DTR/RTS off), and starts the next cycle after `USBH_CDC_ACM_REOPEN_DELAY_MS` (100 ms). If the test runs successfully, the console will show one line per cycle:
 	```
 	[ACM-I] ATTACH
 	[ACM-I] SETUP
-	[ACM-I] Control test start
-	[ACM-I] GET_LINE_CODING:DteRate: 115200
-	CharFormat: 0
-	ParityType: 0
-	DataBits: 8
-	[ACM-I] SET_LINE_CODING:
-	DteRate: 38400
-	CharFormat: 0
-	ParityType: 0
-	DataBits: 8
-	[ACM-I] GET_LINE_CODING:DteRate: 38400
-	CharFormat: 0
-	ParityType: 0
-	DataBits: 8
-	[ACM-I] CTRL test PASS
-	[ACM-I] Bulk loopback test start, times:100, size: 1024
-	[ACM-I] Bulk loopback test PASS
-	[ACM-I] Test done, wait for device re-attach
+	[ACM-I] Long run start, 10 x 100 x 1024B per open
+	[ACM-I] Cycle 1 PASS: pass 1000 fail 0, total pass 1000 fail 0, heap 0x<value>
+	[ACM-I] Cycle 2 PASS: pass 1000 fail 0, total pass 2000 fail 0, heap 0x<value>
+	...
 	```
-	The test FAILs if any of the following is printed: `CTRL test FAIL`, `SET_LINE_CODING fail`, `TX fail: <err>`, `TX timeout`, `RX fail: <err>`, `RX timeout`, `NOT ready for CTRL test`, `Device not ready`, or `Device disconnect` while the device is still plugged in.
+	A failed transfer is counted and the run goes on; after `USBH_CDC_ACM_MISS_MAX` (3) failures in a row the rest of the cycle is given up. A cycle reads `FAIL` if any open, close or transfer step failed, with the cause printed before it: `Open fail: <err>`, `Line coding <rate>, want <rate>`, `Close fail: <err>`, `TX fail: <err>`, `TX timeout`, `RX fail: <err>`, `RX timeout`, `Data err: ...`. After `USBH_CDC_ACM_REBUILD_FAIL_CYCLES` (3) cycles in a row without a single good transfer, `No data in 3 cycles, rebuild stack` is printed and the stack is rebuilt as on a replug, which enumerates the device again and starts a new run. The totals are kept across replugs. The `heap` value shall stay stable across cycles.
 
-4. Hotplug check: the example tears down and re-inits the USB stack on every detach, so unplug and re-plug the cable, following log shall be printed for each cycle, followed by a new test round as in step 3:
+4. Hotplug check: the example tears down and re-inits the USB stack on every detach, so unplug and re-plug the cable, following log shall be printed for each cycle, followed by a new long run as in step 3:
 	```
 	[ACM-I] DETACH
 	[ACM-I] DEINIT
@@ -112,7 +98,11 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 # Note
 
-The interrupt IN (notify) test is disabled by default. To run it, enable `Notification support` under `CDC ACM` (`CONFIG_USBH_CDC_ACM_NOTIFY_MENU=y`) as described in step 3 of `SW configuration`; each round then waits for 100 notifications, 2 s each, and prints `[ACM-I] Intr notify test PASS` or `[ACM-I] Intr notify test FAIL`. The device has to keep sending notifications for this test: the `usbd_cdc_acm` peer sends only one SERIAL_STATE, when DTR is set.
+This example provides no AT command; it runs automatically after boot.
+
+The interrupt IN (notify) test is disabled by default. To run it, enable `Notification support` under `CDC ACM` (`CONFIG_USBH_CDC_ACM_NOTIFY_MENU=y`) as described in step 3 of `SW configuration`; each port open then waits up to 2 s for the SERIAL_STATE the `usbd_cdc_acm` peer sends when DTR is set, and a missing one is reported as `Notify fail: <err>` and fails the cycle.
+
+Set `USBH_CDC_ACM_TP_TEST` to `1` in `example_usbh_cdc_acm.c` for a throughput test: each cycle runs its 1000 transfers on a TX and an RX thread at once, without a data check, and prints `TP TX <n> KB/s (<cnt>), RX <n> KB/s (<cnt>)` before the cycle line. A cycle FAILs only on TX transfers that did not complete; RX counts what the peer echoed back, which is less than TX with the default `usbd_cdc_acm` peer, as it drops an OUT packet while its IN is still busy.
 
 # Supported IC
 

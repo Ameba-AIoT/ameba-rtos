@@ -19,6 +19,11 @@
 #define USBH_UVC_COMBINE_EXIT_WARN_MS       (5000U) /* ms: warn period while waiting for the combine thread to leave */
 #define USBH_UVC_GET_FRAME_EXIT_WARN_MS     (5000U) /* ms: warn period while waiting for get_frame/put_frame to leave */
 
+/* Owner of the core-driven ISOC IN xfer of a stream, see usbh_uvc_stream_xfer_kick() */
+#define USBH_UVC_XFER_IDLE                  (0U)   /* No xfer bound, a task may start the stream */
+#define USBH_UVC_XFER_KICK                  (1U)   /* A task is starting the stream */
+#define USBH_UVC_XFER_ISR                   (2U)   /* The completion keeps the stream going */
+
 /* Private types -------------------------------------------------------------*/
 
 /* Private macros ------------------------------------------------------------*/
@@ -32,7 +37,10 @@ static void usbh_uvc_combine_thread_deinit(usbh_uvc_stream_t *stream);
 static int usbh_uvc_combine_thread_init(usbh_uvc_stream_t *stream);
 static usbh_uvc_frame_t *usbh_uvc_next_frame_buffer(usbh_uvc_stream_t *stream, usbh_uvc_frame_t *buf);
 static void usbh_uvc_combine_urb(usbh_uvc_stream_t *stream, usbh_uvc_urb_t *urb);
-static void usbh_uvc_isoc_in_process_xfer(usbh_uvc_stream_t *stream, u32 cur_frame);
+static void usbh_uvc_stream_isoc_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static bool usbh_uvc_stream_xfer_claim(usbh_uvc_stream_t *stream);
+static int usbh_uvc_stream_xfer_kick(usbh_uvc_stream_t *stream);
+static void usbh_uvc_stream_xfer_stop(usbh_uvc_stream_t *stream);
 static void usbh_uvc_stream_pause_combine(usbh_uvc_stream_t *stream);
 #if USBH_UVC_DEBUG
 static void usbh_uvc_dump_simple(usbh_uvc_stream_t *stream);
@@ -122,10 +130,10 @@ static void usbh_uvc_sw_status_dump(void)
 						 stream->dec_no_buf_cnt, stream->foi_no_buf_cnt,
 						 stream->eof_no_buf_cnt, stream->next_no_buf_cnt);
 				RTK_LOGS(NOTAG, RTK_LOG_INFO,
-						 "isoc rx[s=%d d=%d p=%d] empty=%d xfer=%d sof=%d\n",
+						 "isoc rx[s=%d d=%d e=%d r=%d] empty=%d busy=%d\n",
 						 uvc->isoc_rx_start_cnt, uvc->isoc_rx_done_cnt,
-						 uvc->isoc_rx_process_cnt, uvc->isoc_in_empty_cnt,
-						 uvc->isoc_xfer_interval_cnt, uvc->sof_cnt);
+						 uvc->isoc_rx_err_cnt, uvc->isoc_rx_resume_cnt,
+						 uvc->isoc_in_empty_cnt, stream->xfer_busy);
 
 			}
 		}
@@ -237,7 +245,7 @@ static int usbh_uvc_set_urb(usbh_uvc_stream_t *stream)
 	u32 pkt_stride;
 	u32 k;
 
-	max_pkt_size = stream->cur_setting.pipe.xfer_len;
+	max_pkt_size = stream->cur_setting.xfer_len;
 	if (max_pkt_size == 0U) {
 		return -RTK_ERR_BADARG;
 	}
@@ -301,10 +309,6 @@ static void usbh_uvc_reset_urb(usbh_uvc_stream_t *stream)
 			stream->urb[i]->packet_num = 0U;
 			stream->urb[i]->index = 0U;
 #if USBH_UVC_DEBUG
-			stream->urb[i]->get_us = 0U;
-			stream->urb[i]->submit_us = 0U;
-			stream->urb[i]->process_us = 0U;
-			stream->urb[i]->regive_us = 0U;
 			stream->urb[i]->owner = 0U;
 #endif
 			usb_os_mfree((void *)stream->urb[i]);
@@ -361,7 +365,6 @@ static usbh_uvc_urb_t *usbh_uvc_urb_complete(usbh_uvc_stream_t *stream, usbh_uvc
 
 #if USBH_UVC_DEBUG
 	/* Commit: mark current slot data-ready, advance SPSC tail */
-	urb->submit_us = usb_os_get_timestamp_us();
 	urb->owner = 2U; /* data ready */
 #endif
 	stream->cur_urb = new_tail;
@@ -376,7 +379,6 @@ static usbh_uvc_urb_t *usbh_uvc_urb_complete(usbh_uvc_stream_t *stream, usbh_uvc
 
 	/* Return the new in-flight slot to the ISR */
 #if USBH_UVC_DEBUG
-	stream->urb[new_tail]->get_us = usb_os_get_timestamp_us();
 	stream->urb[new_tail]->owner = 1U; /* in-flight */
 #endif
 	return stream->urb[new_tail];
@@ -430,6 +432,17 @@ static void usbh_uvc_combine_thread(void *param)
 			stream->combine_busy = 0U;
 			continue;
 		}
+
+		/* A completion whose resubmit failed, e.g. while the port was being suspended, or that found the
+		 * device not ready left the stream with no xfer: start it again, a no-op for a running stream */
+#if USBH_UVC_DEBUG
+		if ((stream->xfer_busy == USBH_UVC_XFER_IDLE) && (stream->next_xfer != 0U)) {
+			uvc->isoc_rx_resume_cnt++;
+		}
+#endif
+		if (usbh_uvc_stream_xfer_kick(stream) != RTK_SUCCESS) {
+			/* Tried again on the next wakeup */
+		}
 #if USBH_UVC_DEBUG
 		batch_us = usb_os_get_timestamp_us();
 		batch_cnt = 0U;
@@ -439,7 +452,6 @@ static void usbh_uvc_combine_thread(void *param)
 		while ((stream->urb_head != stream->cur_urb) && (stream->is_resource_safe == 1U)) {
 			urb_tmp = stream->urb[stream->urb_head];
 #if USBH_UVC_DEBUG
-			urb_tmp->process_us = usb_os_get_timestamp_us();
 			coms_ts = usb_os_get_timestamp_us();
 #endif
 			usbh_uvc_combine_urb(stream, urb_tmp);
@@ -451,7 +463,6 @@ static void usbh_uvc_combine_thread(void *param)
 			}
 			batch_cnt++;
 
-			urb_tmp->regive_us = usb_os_get_timestamp_us();
 			urb_tmp->owner = 0U; /* free */
 #endif
 
@@ -619,9 +630,6 @@ static usbh_uvc_frame_t *usbh_uvc_next_frame_buffer(usbh_uvc_stream_t *stream, u
 	} else {
 		/* Valid frame: Submit to Ready Chain for App consumption */
 		buf->state = UVC_FRAME_READY;
-#if USBH_UVC_DEBUG
-		buf->submit_frame_ts = usb_os_get_timestamp_us();
-#endif
 		list_add_tail(&buf->list, &stream->frame_chain);
 		notify_app = 1U;
 	}
@@ -861,255 +869,226 @@ static void usbh_uvc_combine_urb(usbh_uvc_stream_t *stream, usbh_uvc_urb_t *urb)
 
 }
 
-static inline u32 usbh_uvc_frame_num_dec(u32 cur_num, u32 start_num)
+/**
+  * @brief	Completion of the ISOC IN xfer of a stream: file the service interval in its URB slot and receive
+  *			the next one.
+  * @note	Channel ISR, inside the USB critical section: no blocking, allocation or logging. A failed interval
+  *			is dropped and its slot received again; the core schedules the next interval bInterval after the
+  *			previous one. A stream that does not resubmit is left IDLE: the combine thread starts it again within
+  *			USBH_UVC_URB_FLUSH_TIMEOUT_MS, see usbh_uvc_stream_xfer_kick().
+  * @param	host: Host handle
+  * @param	xfer: The ISOC IN xfer of the stream
+  * @retval None
+  */
+static void usbh_uvc_stream_isoc_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
-	if (cur_num >= start_num) {
-		return cur_num - start_num;
-	} else {
-		return (USB_FRAME_NUM_MAX - start_num + 1U + cur_num);
-	}
-}
-
-/*
- * Increments frame by the amount specified by inc. The addition is done
- * modulo USB_FRAME_NUM_MAX. Returns the incremented value.
- *
- * send the token in next frame
- */
-static inline u32 usbh_uvc_frame_num_inc(u32 cur_num, u32 inc_num)
-{
-	return (cur_num + inc_num) & USB_FRAME_NUM_MASK;
-}
-
-static void usbh_uvc_isoc_in_process_xfer(usbh_uvc_stream_t *stream, u32 cur_frame)
-{
-	usbh_uvc_host_t *uvc = &uvc_host;
-	usbh_uvc_setting_t *cur_setting;
-	usbh_pipe_t *pipe;
-	u8 urb_index;
-	u8 packet_index;
-
-	if (stream->next_xfer != 0U) {
+	usbh_uvc_stream_t *stream = (usbh_uvc_stream_t *)xfer->priv;
+	usbh_uvc_urb_t *urb = stream->urb[stream->cur_urb];
+	usbh_uvc_urb_t *next_urb;
 #if USBH_UVC_DEBUG
-		uvc->isoc_rx_start_cnt ++;
+	usbh_uvc_host_t *uvc = &uvc_host;
 #endif
-		cur_setting = &stream->cur_setting;
-		pipe = &cur_setting->pipe;
-		urb_index = stream->cur_urb;
-		packet_index = stream->cur_packet;
-		pipe->frame_num = usbh_uvc_frame_num_inc(cur_frame, 1U);
-		pipe->xfer_buf = stream->urb[urb_index]->addr + stream->urb[urb_index]->packet_info[packet_index].offset;
+	u8 j;
 
-		if (usbh_xfer_submit(uvc->host, pipe) == RTK_SUCCESS) {
-			pipe->xfer_state = USBH_PIPE_XFER_BUSY;
-		} else {
-			pipe->xfer_state = USBH_PIPE_XFER_START;
+	/* Gate per stream: stopping one stream must not silence the other one */
+	if ((stream->stream_state != UVC_STREAM_ACTIVE) || (stream->next_xfer == 0U) || (stream->is_resource_safe == 0U) ||
+		(stream->complete_flag == 0U) || (urb == NULL)) {
+		if ((stream->cur_packet > 0U) && (urb != NULL)) {
+			for (j = 0U; j < stream->cur_packet; j++) {
+				urb->packet_info[j].length = 0U;
+			}
+			stream->cur_packet = 0U;
+		}
+		stream->xfer_busy = USBH_UVC_XFER_IDLE;
+		return;
+	}
+
+	if (xfer->status == RTK_SUCCESS) {
+#if USBH_UVC_DEBUG
+		uvc->isoc_rx_done_cnt++;
+		if (xfer->actual_len == 0U) {
+			uvc->isoc_in_empty_cnt++;
+		}
+#endif
+		/* All packets of the service interval, refer to usbh_uvc_set_urb() */
+		urb->packet_info[stream->cur_packet].length = xfer->actual_len;
+		stream->cur_packet++;
+
+		if (stream->cur_packet >= urb->packet_num) {
+			/* A filled urb */
+			stream->cur_packet = 0U;
+#if USBH_UVC_DEBUG
+			urb->owner = 1U;
+#endif
+			next_urb = usbh_uvc_urb_complete(stream, urb);
+			if (next_urb != NULL) {
+				urb = next_urb;
+#if USBH_UVC_DEBUG
+				next_urb->owner = 1U; /* flying */
+#endif
+			} else {
+				/* No free urb: reuse the current one, its data is dropped */
+#if USBH_UVC_DEBUG
+				stream->reuse_cnt++;
+#endif
+			}
+
+			if (usbh_uvc_usb_status_check() != RTK_SUCCESS) {
+				stream->xfer_busy = USBH_UVC_XFER_IDLE;
+				return;
+			}
 		}
 	} else {
-		// stop
+		/* Failed interval: nothing filed, the same slot is received again */
 #if USBH_UVC_DEBUG
-		uvc->isoc_in_empty_cnt ++;
+		uvc->isoc_rx_err_cnt++;
 #endif
 	}
 
+	xfer->buf = urb->addr + urb->packet_info[stream->cur_packet].offset;
+	if (usbh_xfer_submit(host, xfer) == RTK_SUCCESS) {
+#if USBH_UVC_DEBUG
+		uvc->isoc_rx_start_cnt++;
+#endif
+		return;
+	}
+
+	stream->xfer_busy = USBH_UVC_XFER_IDLE;
+}
+
+/**
+  * @brief	Stop the ISOC IN stream of a UVC stream and withdraw its xfer, from task context.
+  * @note	No completion runs for a withdrawn xfer. The channel is not halted: an ISOC transaction already
+  *			on the bus ends within its (micro)frame, and the URBs are freed only after usbh_pipe_close().
+  *			A usbh_uvc_stream_xfer_kick() in progress on another task withdraws its xfer
+  *			itself and is waited out, so on return no task uses the xfer any more.
+  * @param	stream: uvc stream interface
+  * @retval None
+  */
+static void usbh_uvc_stream_xfer_stop(usbh_uvc_stream_t *stream)
+{
+	usb_os_enter_critical();
+	stream->next_xfer = 0U;
+	if (stream->xfer_busy == USBH_UVC_XFER_ISR) {
+		usbh_xfer_cancel(uvc_host.host, &stream->xfer);
+		stream->xfer_busy = USBH_UVC_XFER_IDLE;
+	}
+	usb_os_exit_critical();
+
+	/* A start between its claim and its submit, which never blocks for long */
+	while (stream->xfer_busy == USBH_UVC_XFER_KICK) {
+		usb_os_sleep_ms(1U);
+	}
+}
+
+/**
+  * @brief	Claim the ISOC IN stream of a UVC stream for a start, and bind its xfer to the current URB slot.
+  * @note	Caller holds the USB critical section. A bound xfer never leaves its pipe IDLE outside the
+  *			completion: one the core withdrew without completion, e.g. on a port reset, left the stream to
+  *			nobody and is taken back here.
+  * @param	stream: uvc stream interface
+  * @retval true if the stream shall be started, the xfer ready to submit
+  */
+static bool usbh_uvc_stream_xfer_claim(usbh_uvc_stream_t *stream)
+{
+	usbh_pipe_t *pipe = &stream->cur_setting.pipe;
+	usbh_xfer_t *xfer = &stream->xfer;
+	usbh_uvc_urb_t *urb = stream->urb[stream->cur_urb];
+
+	if ((stream->xfer_busy == USBH_UVC_XFER_ISR) && usbh_pipe_is_idle(pipe)) {
+		stream->xfer_busy = USBH_UVC_XFER_IDLE;
+	}
+
+	if ((stream->xfer_busy != USBH_UVC_XFER_IDLE) || (stream->stream_state != UVC_STREAM_ACTIVE) || (stream->next_xfer == 0U) ||
+		(stream->is_resource_safe == 0U) || (stream->complete_flag == 0U) || (urb == NULL) || (pipe->pipe_num == 0U) ||
+		(usbh_uvc_usb_status_check() != RTK_SUCCESS)) {
+		return false;
+	}
+
+	/* One service interval per URB slot, ep_mps * ep_trans at HS high bandwidth, refer to usbh_uvc_set_urb() */
+	xfer->pipe = pipe;
+	xfer->buf = urb->addr + urb->packet_info[stream->cur_packet].offset;
+	xfer->len = stream->cur_setting.xfer_len;
+	xfer->buf_len = stream->urb_buffer_size / USBH_UVC_URB_PACKET_NUM;
+	xfer->timeout_ms = 0U;
+	xfer->complete = usbh_uvc_stream_isoc_in_done;
+	xfer->priv = (void *)stream;
+	xfer->flags = USBH_XFER_CB_IN_ISR;
+
+	return true;
+}
+
+/**
+  * @brief	Start the ISOC IN stream of a UVC stream from task context, unless it already runs.
+  * @note	The stream is owned by one party at a time, recorded in xfer_busy under the USB critical section:
+  *			USBH_UVC_XFER_KICK while this function starts it, USBH_UVC_XFER_ISR once the completion keeps it
+  *			going, USBH_UVC_XFER_IDLE when no xfer is bound. A stop while this runs leaves the stream to it: the
+  *			next_xfer test below withdraws the xfer again.
+  * @param	stream: uvc stream interface
+  * @retval RTK_SUCCESS when started or nothing to do, otherwise the usbh_xfer_submit() error
+  */
+static int usbh_uvc_stream_xfer_kick(usbh_uvc_stream_t *stream)
+{
+	/* Read once: a detach in the host task on another core may clear it */
+	usb_host_t *host = uvc_host.host;
+	int ret;
+	bool claimed;
+
+	if (host == NULL) {
+		return -RTK_ERR_IO;
+	}
+
+	usb_os_enter_critical();
+	claimed = usbh_uvc_stream_xfer_claim(stream);
+	if (claimed) {
+		stream->xfer_busy = USBH_UVC_XFER_KICK;
+	}
+	usb_os_exit_critical();
+
+	if (!claimed) {
+		return RTK_SUCCESS;
+	}
+
+	ret = usbh_xfer_submit(host, &stream->xfer);
+
+	usb_os_enter_critical();
+	if ((ret == RTK_SUCCESS) && (stream->next_xfer == 0U)) {
+		/* Stopped meanwhile: the stop left the stream to this call */
+		usbh_xfer_cancel(host, &stream->xfer);
+	}
+	if ((ret != RTK_SUCCESS) || (stream->next_xfer == 0U)) {
+		stream->xfer_busy = USBH_UVC_XFER_IDLE;
+	} else if (stream->xfer_busy == USBH_UVC_XFER_KICK) {
+		/* Not ended yet by a completion that did not resubmit */
+		stream->xfer_busy = USBH_UVC_XFER_ISR;
+	} else {
+		/* Already IDLE again */
+	}
+	usb_os_exit_critical();
+
+	return ret;
 }
 
 /* Exported functions --------------------------------------------------------*/
 
 /**
-  * @brief  Xfer complete callback
-  * @param  host: Host handle
-  * @param  pipe_num: pipe number
-  * @retval Status
-  */
-int usbh_uvc_stream_process_completed(usb_host_t *host, u8 pipe_num)
-{
-	usbh_uvc_host_t *uvc = &uvc_host;
-	usbh_uvc_stream_t *stream;
-	usbh_pipe_t *pipe;
-	usbh_uvc_urb_t *next_urb = NULL;
-	u32 cur_frame = usbh_frame_get(host);
-	u8 *urb_index;
-	u8 *packet_index;
-	u32 rx_len;
-	u32 elapsed_num;
-	u8 urb_state;
-	u8 i;
-	u8 j;
-
-	for (i = 0U; i < uvc->uvc_desc.vs_num; i++) {
-		stream = &uvc->stream[i];
-		pipe = &(stream->cur_setting.pipe);
-
-		if (pipe->pipe_num == pipe_num) {
-			urb_index = &(stream->cur_urb);
-			packet_index = &(stream->cur_packet);
-			/* Gate per stream, not on the host-wide uvc->state: stopping one stream
-			 * drives uvc->state to IDLE and must not silence the other stream. */
-			if ((stream->stream_state != UVC_STREAM_ACTIVE) ||
-				(stream->next_xfer == 0U) ||
-				(stream->is_resource_safe == 0U) ||
-				(stream->complete_flag == 0U)) {
-				if ((*packet_index > 0U) && (stream->urb[*urb_index] != NULL)) {
-					usbh_uvc_urb_t *cur_urb = stream->urb[*urb_index];
-					for (j = 0U; j < *packet_index; j++) {
-						cur_urb->packet_info[j].length = 0U;
-					}
-					*packet_index = 0U;
-				}
-
-				pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-
-				return RTK_SUCCESS;
-			}
-
-			if (stream->urb[*urb_index] == NULL) {
-				pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-				return RTK_SUCCESS;
-			}
-			urb_state = usbh_get_urb_state(host, pipe);
-			if (urb_state == USBH_URB_DONE) {
-
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-				uvc->isoc_rx_done_cnt ++;
-#endif
-				rx_len = usbh_pipe_get_xfer_len(host, pipe);
-
-				/* some cameras send payload header without any valid payload packets, to reduce cpu loading just filter it */
-				//if (rx_len > 12) {
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-				uvc->isoc_rx_process_cnt ++;
-#endif
-				stream->urb[*urb_index]->packet_info[*packet_index].length = rx_len;
-
-				/* don't submit cur urb without any valid payload, only 17% transfers with valid payload in total transfers */
-				(*packet_index) ++;
-
-				if (*packet_index >= stream->urb[*urb_index]->packet_num) {// a filled urb
-					*packet_index = 0U;
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-					stream->urb[*urb_index]->submit_us = usb_os_get_timestamp_us();
-					stream->urb[*urb_index]->owner = 1U;
-#endif
-					next_urb = usbh_uvc_urb_complete(stream, stream->urb[*urb_index]);
-					if (next_urb != NULL) {
-						// update urb
-						*urb_index = next_urb->index;
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-						next_urb->get_us = usb_os_get_timestamp_us();
-						next_urb->owner = 1U;// flying
-#endif
-					} else {
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-						//record reuse cnt
-						stream->reuse_cnt++;
-#endif
-					}// else: get free urb fail, reuse current urb
-
-					if (usbh_uvc_usb_status_check() != RTK_SUCCESS) {
-						pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-						return RTK_SUCCESS;
-					}
-
-					*packet_index = 0U;
-				}
-
-			} else {// urb stall/ err
-				pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-			}
-
-			if (stream->next_xfer != 0U) {
-				elapsed_num = usbh_uvc_frame_num_dec(usbh_uvc_frame_num_inc(cur_frame, 1U), pipe->frame_num);
-				if (elapsed_num >= pipe->ep_interval) {
-#if (USBH_UVC_USE_HW == 0) && USBH_UVC_DEBUG
-					uvc->isoc_com_start_rx ++;
-#endif
-					usbh_uvc_isoc_in_process_xfer(stream, cur_frame);
-				} else {
-					pipe->xfer_state = USBH_PIPE_XFER_WAIT_SOF;
-				}
-			} else {
-				/* stop */
-				pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-			}
-			break;
-		}
-	}
-
-	return RTK_SUCCESS;
-}
-
-/**
-  * @brief	Process sof interrupt
-  * @param	stream: usb host instance
-  * @retval Status
-  */
-void usbh_uvc_stream_process_sof(usb_host_t *host)
-{
-	usbh_uvc_host_t *uvc = &uvc_host;
-	usbh_uvc_stream_t *stream;
-	usbh_uvc_setting_t *cur_setting = NULL;
-	u32 cur_frame = usbh_frame_get(host);
-	usbh_pipe_t *pipe;
-	u8 i;
-
-#if USBH_UVC_DEBUG
-	uvc->sof_cnt ++;
-#endif
-
-	for (i = 0U; i < uvc->uvc_desc.vs_num; i++) {
-		stream = &uvc->stream[i];
-
-		/* Gate per stream, not on the host-wide uvc->state: stopping one stream drives
-		 * uvc->state to IDLE and must not silence the other stream. */
-		if ((stream->stream_state == UVC_STREAM_ACTIVE) && (stream->next_xfer == 1U)) {
-			cur_setting = &stream->cur_setting;
-			pipe = &cur_setting->pipe;
-
-			if ((usbh_frame_elapsed(host, pipe->frame_num) >= pipe->ep_interval) ||
-				((pipe->xfer_state == USBH_PIPE_XFER_WAIT_SOF) &&
-				 (usbh_uvc_frame_num_dec(usbh_uvc_frame_num_inc(cur_frame, 1U), pipe->frame_num) >= pipe->ep_interval))) {
-#if USBH_UVC_DEBUG
-				uvc->isoc_sof_start_rx ++;
-#endif
-				usbh_uvc_isoc_in_process_xfer(stream, cur_frame);
-			} else { // interval
-#if USBH_UVC_DEBUG
-				if (pipe->xfer_state == USBH_PIPE_XFER_IDLE) {
-					uvc->isoc_xfer_interval_cnt ++;
-				}
-#endif
-			}
-		}
-
-		/* Keep the ctrl-machine kick on the TRANSFER state only: in the CTRL states the
-		 * machine self-notifies, and a kick on every SOF would flood the host message queue. */
-		if ((uvc->state == UVC_STATE_XFER) && (stream->state != STREAM_STATE_CTRL_IDLE)) {
-			usbh_notify(host, 0x00, &usbh_uvc_driver);
-		}
-	}
-}
-
-/**
-  * @brief	Close the URB gate and wait until no ISR callback and no combine batch uses the
-  *			URBs and frame lists any more, so that they may be freed or reset.
+  * @brief	Withdraw the ISOC IN xfer, close the URB gate and wait until no ISR callback and no
+  *			combine batch uses the URBs and frame lists any more, so that they may be freed or reset.
   * @note	Task context only. The gate is reopened by usbh_uvc_stream_alloc_urb_buffer() or
-  *			usbh_uvc_stream_flush(). The wait is not bounded: going on under a running batch
-  *			would be a use after free. A batch only ends once its URBs are combined, which does
-  *			not wait on this caller.
+  *			usbh_uvc_stream_flush(), the xfer restarted by usbh_uvc_stream_start(). The wait is not
+  *			bounded: going on under a running batch would be a use after free. A batch only ends once
+  *			its URBs are combined, which does not wait on this caller.
   * @param	stream: uvc stream interface
   * @retval Void
   */
 static void usbh_uvc_stream_pause_combine(usbh_uvc_stream_t *stream)
 {
+	usbh_uvc_stream_xfer_stop(stream);
 	stream->is_resource_safe = 0U;
 
-	/* Waits out the completion callbacks, which test the gate before handing over a URB.
-	 * It also orders the gate store before the combine_busy load below. */
-	if (usbh_wait_isr_idle(USBH_CLASS_ISR_SYNC_TIMEOUT_MS) != RTK_SUCCESS) {
-		/* No host, i.e. no ISR to wait for, or a slow one already reported by the core */
-		usb_os_mem_sync();
-	}
+	/* No completion runs once usbh_xfer_cancel() returned. Order the gate store before the
+	 * combine_busy load below, the handshake with the combine thread */
+	usb_os_mem_sync();
 
 	/* Sleep rather than spin: usb_os_delay_us() never yields, the combine thread could not
 	 * finish its batch while we hold the CPU */
@@ -1136,12 +1115,12 @@ void usbh_uvc_stream_free_urb_buffer(usbh_uvc_stream_t *stream)
 }
 
 /**
-  * @brief	alloc URB buffers sized to new pipe->xfer_len
+  * @brief	alloc URB buffers sized to the new cur_setting.xfer_len
   * @retval Status
   */
 int usbh_uvc_stream_alloc_urb_buffer(usbh_uvc_stream_t *stream)
 {
-	int ret = usbh_uvc_set_urb(stream);   /* uses cur_setting.pipe.xfer_len (new MPS) */
+	int ret = usbh_uvc_set_urb(stream);   /* uses cur_setting.xfer_len (new MPS) */
 	if (ret == RTK_SUCCESS) {
 		stream->is_resource_safe = 1U;
 	} else {
@@ -1339,7 +1318,8 @@ void usbh_uvc_hw_status_dump_thread(void *param)
 #endif /* USBH_UVC_USE_HW == 1 */
 
 /**
-  * @brief	Send SET_CUR request
+  * @brief	Send SET_CUR request and wait for it
+  * @note	Task context, under ctrl_lock: request_buf carries the data stage
   * @param	stream: uvc stream interface
   * @param	probe: indicate probe or commit
   * @retval Status
@@ -1384,17 +1364,19 @@ int usbh_uvc_stream_ctrl_set_video(usbh_uvc_stream_t *stream, u8 probe)
 	setup.req.wLength = size;
 	setup.req.wIndex = stream->cur_setting.bInterfaceNumber;
 
-	return usbh_ctrl_request(host, &setup, (void *)uvc->request_buf);
+	return usbh_ctrl_xfer(host, &setup, uvc->request_buf, NULL, 0U);
 }
 
 /**
-  * @brief	Send GET request, such as GET_CUR, GET_DEF
+  * @brief	Send GET request, such as GET_CUR, GET_DEF, and wait for it
+  * @note	Task context, under ctrl_lock: request_buf receives the data stage
   * @param	stream: uvc stream interface
   * @param	probe: indicate probe or commit
   * @param	request: indicate which request
+  * @param	rx_len: Bytes received
   * @retval Status
   */
-int usbh_uvc_stream_ctrl_get_video(usbh_uvc_stream_t *stream, u8 probe, u16 request)
+int usbh_uvc_stream_ctrl_get_video(usbh_uvc_stream_t *stream, u8 probe, u16 request, u32 *rx_len)
 {
 	usbh_setup_req_t setup;
 	usbh_uvc_host_t *uvc = &uvc_host;
@@ -1420,7 +1402,7 @@ int usbh_uvc_stream_ctrl_get_video(usbh_uvc_stream_t *stream, u8 probe, u16 requ
 	setup.req.wLength = size;
 	setup.req.wIndex = stream->cur_setting.bInterfaceNumber;
 
-	return usbh_ctrl_request(host, &setup, uvc->request_buf);
+	return usbh_ctrl_xfer(host, &setup, uvc->request_buf, rx_len, 0U);
 }
 
 /**
@@ -1597,7 +1579,7 @@ void usbh_uvc_stream_close(usbh_uvc_stream_t *stream)
 		return;
 	}
 #if (USBH_UVC_USE_HW == 0)
-	stream->next_xfer = 0U;
+	usbh_uvc_stream_xfer_stop(stream);
 #endif
 	stream->stream_state = UVC_STREAM_OFF;
 
@@ -1744,7 +1726,7 @@ void usbh_uvc_stream_flush(usbh_uvc_stream_t *stream)
 /**
   * @brief  Start the data path of a UVC stream (READY -> ACTIVE).
   *         Flushes residual per-round state, validates the streaming pipe, kicks
-  *         off the isochronous transfer and notifies the class state machine.
+  *         off the isochronous transfer.
   *         Data-flow (stream mechanic) back-end of the public usbh_uvc_start().
   * @param	stream: uvc stream interface
   * @retval RTK_SUCCESS on success or if the stream is already active,
@@ -1771,8 +1753,8 @@ int usbh_uvc_stream_start(usbh_uvc_stream_t *stream)
 	}
 
 #if (USBH_UVC_USE_HW == 0)
-	/* The SOF ISR submits into the URBs once next_xfer is set: refuse without them, e.g. after
-	 * a failed allocation, so that the flush below never marks absent resources as safe */
+	/* The ISOC IN xfer receives into the URBs once next_xfer is set: refuse without them, e.g.
+	 * after a failed allocation, so that the flush below never marks absent resources as safe */
 	if (stream->urb_buffer == NULL) {
 		return -RTK_ERR_IO;
 	}
@@ -1789,6 +1771,10 @@ int usbh_uvc_stream_start(usbh_uvc_stream_t *stream)
 	stream->stream_state = UVC_STREAM_ACTIVE;
 #if (USBH_UVC_USE_HW == 0)
 	stream->next_xfer = 1U;
+	/* The completion keeps the stream going from here on */
+	if (usbh_uvc_stream_xfer_kick(stream) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "S%d RX start fail, retry\n", stream->stream_idx);
+	}
 #else
 	/* Capture the enumerated device address here (post-attach). This used to be
 	 * done in usbh_uvc_stream_open(), but that now runs at usbh_uvc_init() time
@@ -1798,7 +1784,6 @@ int usbh_uvc_stream_start(usbh_uvc_stream_t *stream)
 	usbh_hw_uvc_start(stream->uvc_dec);
 #endif
 
-	usbh_notify(uvc->host, pipe->pipe_num, &usbh_uvc_driver);
 	return RTK_SUCCESS;
 }
 
@@ -1816,7 +1801,7 @@ int usbh_uvc_stream_stop(usbh_uvc_stream_t *stream)
 		return RTK_SUCCESS;
 	}
 #if (USBH_UVC_USE_HW == 0)
-	stream->next_xfer = 0U;
+	usbh_uvc_stream_xfer_stop(stream);
 #else
 	usbh_hw_uvc_stop(stream->uvc_dec);
 #endif

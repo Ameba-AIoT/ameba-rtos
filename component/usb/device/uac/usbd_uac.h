@@ -10,7 +10,7 @@
 /* Includes ------------------------------------------------------------------*/
 
 #include "usbd.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,11 +38,6 @@ extern "C" {
  */
 #define USBD_UAC_PLAY_FILLER_THRESHOLD   3U
 
-/**
- * @brief 2^(n) shorthand used across UAC MPS/ring/interval scaling.
- */
-#define USBD_UAC_POW2(n)            (1U << (n))
-
 #if USBD_UAC_DEBUG && (USBD_TP_TRACE_DEBUG == 0)
 #error "Please set USBD_TP_TRACE_DEBUG in usbd.h"
 #endif
@@ -50,18 +45,20 @@ extern "C" {
 /* Defaults applied when the matching @ref usbd_uac_config_t field is left 0. */
 #define USBD_UAC_DEFAULT_PLAY_BUF_COUNT    20U    /**< Default playback ring buffer slot count. */
 #define USBD_UAC_DEFAULT_RECORD_BUF_COUNT  20U    /**< Default record ring buffer slot count. */
-#define USBD_UAC_RING_NODE_COUNT_MAX       255U   /**< Ring buffer node limit, the ring manager counts nodes in a u8. */
 #ifdef CONFIG_SUPPORT_USB_FS_ONLY
 #define USBD_UAC_BUFFER_COUNT_MAX          255U   /**< Largest play_buf_count / record_buf_count: full speed uses 1 node per slot. */
 #else
 #define USBD_UAC_BUFFER_COUNT_MAX          31U    /**< Largest UAC 2.0 play_buf_count / record_buf_count: high speed uses 8 nodes per slot. */
 #endif
-/* Volume range reported to the host. UAC encodes volume as a signed fixed-point dB value, so the
- * range wraps around zero: 0xFF42 is the minimum and 0x00BE the maximum. Both shall stay inside
- * what the class volume mapping table covers. */
-#define USBD_UAC_DEFAULT_VOLUME_MIN  0xFF42U /**< Default minimum volume. */
-#define USBD_UAC_DEFAULT_VOLUME_MAX  0x00BEU /**< Default maximum volume. */
-#define USBD_UAC_DEFAULT_VOLUME      0x001FU /**< Default initial volume. */
+/* Volume range reported to the host, two's complement 1/256 dB (Ref UAC 1.0 5.2.2.4.3.2 / UAC 2.0
+ * 5.2.5.7.2), the defaults of the Linux UAC gadget: -100 dB to 0 dB in 1 dB steps. The class scales
+ * the PCM by 10^(dB/20), 0 dB keeps the data as is. */
+#define USBD_UAC_DEFAULT_VOLUME_MIN  0x9C00U /**< Default minimum volume, -100 dB. */
+#define USBD_UAC_DEFAULT_VOLUME_MAX  0x0000U /**< Default maximum volume, 0 dB. */
+#define USBD_UAC_DEFAULT_VOLUME      0x0000U /**< Default initial volume, 0 dB. */
+#define USBD_UAC_VOLUME_RES          0x0100U /**< Volume resolution reported to the host, 1 dB. */
+#define USBD_UAC_VOLUME_SILENCE      0x8000U /**< wVolume / wCUR of -inf dB, Ref UAC 1.0 5.2.2.4.3.2 / UAC 2.0 5.2.5.7.2. */
+#define USBD_UAC_GAIN_UNITY          0x40000000U /**< Q30 gain of 0 dB, refer to @ref usbd_uac_get_play_gain. */
 
 /* Uac Endpoint parameters */
 /* Audio channel count */
@@ -200,11 +197,13 @@ extern "C" {
  */
 typedef struct {
 	const char *itf_str;     /**< iInterface string of the audio control interface, NULL for none. */
-	u16 volume_min;          /**< Minimum volume reported to the host, 0 uses @ref USBD_UAC_DEFAULT_VOLUME_MIN.
-	                              Keep the range within the defaults: a SET_CUR outside them is acknowledged
-	                              and ignored, the current volume is kept. */
-	u16 volume_max;          /**< Maximum volume reported to the host, 0 uses @ref USBD_UAC_DEFAULT_VOLUME_MAX. */
-	u16 volume_default;      /**< Initial volume, 0 uses @ref USBD_UAC_DEFAULT_VOLUME. */
+	u16 volume_min;          /**< Minimum volume reported to the host, 1/256 dB, 0 uses @ref USBD_UAC_DEFAULT_VOLUME_MIN.
+	                              min <= max and max - min a multiple of @ref USBD_UAC_VOLUME_RES, init fails
+	                              otherwise; min == max is a fixed volume. A SET_CUR outside the range is set
+	                              to the nearest limit. */
+	u16 volume_max;          /**< Maximum volume reported to the host, 1/256 dB, 0 uses @ref USBD_UAC_DEFAULT_VOLUME_MAX.
+	                              A volume above 0 dB plays as 0 dB, the PCM is not amplified. */
+	u16 volume_default;      /**< Initial volume, 1/256 dB, 0 uses @ref USBD_UAC_DEFAULT_VOLUME, limited to the range. */
 	u8 mute_default;         /**< Initial mute state (0: unmuted, 1: muted). */
 	u8 play_ep_addr;         /**< Playback ISOC OUT endpoint address. */
 	u8 record_ep_addr;       /**< Record ISOC IN endpoint address, CONFIG_USBD_UAC_RECORD only. */
@@ -273,7 +272,10 @@ typedef struct {
 	 * @brief Called when the UAC class driver initialization for application resource setup.
 	 * @note   This function is called within an interrupt service routine (ISR) context;
 	 *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-	 * @param[in] volume: Volume value, from 0~100
+	 * @param[in] volume: Position of the volume in the reported dB range, 0 (minimum) to 100 (maximum). It is
+	 *            not the volume slider of the host, which maps its position to dB by its own curve: show
+	 *            @ref usbd_uac_get_play_volume instead. The class applies the dB volume itself, refer to
+	 *            @ref usbd_uac_get_play_gain.
 	 */
 	void (*volume_changed)(u8 volume);
 
@@ -334,7 +336,7 @@ typedef struct {
 	u32 last_packet_time_us;         /**< Timestamp of the previous packet, for gap check. */
 #endif
 
-	usb_ringbuf_manager_t ring;  /**< Ring of ISOC packets. */
+	usb_ring_buf_t ring;  /**< Ring of ISOC packets. */
 
 	u16 last_packet_len;         /**< Last packet length, used to size an appended filler. */
 	u16 max_packet_size;         /**< Ring node size, the MPS of the stream. */
@@ -343,7 +345,7 @@ typedef struct {
 	u8 binterval;                /**< bInterval the ring is paced at. */
 	u8 sema_valid;               /**< sema created. */
 	__IO u8 read_wait_sema;      /**< The reader waits on sema. */
-	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_start_playback() / start_record(). */
+	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_start_playback() / usbd_uac_start_record(). */
 	__IO u8 is_closing;          /**< Set by the stream teardown: usbd_uac_read() (playback) or
 	                                  usbd_uac_write() (record) rejects new callers.
 	                                  Written under the USB critical section. */
@@ -533,6 +535,38 @@ int usbd_uac_write(const u8 *buf, u32 len);
   * @retval return the read data length in bytes
   */
 u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap);
+
+/**
+  * @brief  Apply the playback mute and volume the host set to PCM read by @ref usbd_uac_read, in place
+  * @details Ref UAC 1.0 5.2.2.4.3 / UAC 2.0 5.2.5.7: the host mutes and sets the volume through the
+  *          Feature Unit and keeps streaming, the device applies them. Muted data is zeroed, otherwise
+  *          each sample is scaled by the gain of the volume, 10^(dB/20), refer to
+  *          @ref usbd_uac_get_play_gain. The record path is handled by @ref usbd_uac_write itself.
+  *          A player with its own gain stage, e.g. an AudioTrack of the mixer, uses
+  *          @ref usbd_uac_get_play_gain instead.
+  * @note   Task context. Call it on the data as read, before the data is played.
+  * @param[in,out] buf: PCM data in the playback byte width the host selected.
+  * @param[in] len: length of the data in bytes.
+  */
+void usbd_uac_apply_play_ctrl(u8 *buf, u32 len);
+
+/**
+  * @brief  Get the playback gain the host set through the Feature Unit mute and volume
+  * @details The amplitude gain @ref usbd_uac_apply_play_ctrl scales the data by, 10^(dB/20) of the
+  *          volume in Q30, for a player that applies it itself, e.g.
+  *          AudioTrack_SetVolume(track, gain / (float)USBD_UAC_GAIN_UNITY, gain / (float)USBD_UAC_GAIN_UNITY).
+  * @retval 0 when muted or at -inf dB, @ref USBD_UAC_GAIN_UNITY at 0 dB.
+  */
+u32 usbd_uac_get_play_gain(void);
+
+/**
+  * @brief  Get the playback volume the host set through the Feature Unit
+  * @details The dB value the host sent, limited to the reported range, the one quantity the host and the
+  *          device agree on: a host slider in percent maps to dB by a curve of the host, e.g. the audio
+  *          tapered curve of Windows, so its percent differs from any percent of the device.
+  * @retval Volume in 1/256 dB, @ref USBD_UAC_VOLUME_SILENCE (as s16) for -inf dB. The mute is separate.
+  */
+s16 usbd_uac_get_play_volume(void);
 
 /**
   * @brief  Get the read frame packet count

@@ -11,6 +11,7 @@
 
 #include "usbh.h"
 #include "usb_cdc_ecm.h"
+#include "usbh_cdc.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,10 +39,9 @@ extern "C" {
  * @{
  */
 
-#define USBH_CDC_ECM_STATE_TRACE_ENABLE                              (0)      /**< Enable or disable CDC ECM state trace logging. */
+#define USBH_CDC_ECM_STATE_TRACE_ENABLE                              0      /**< Enable or disable CDC ECM state trace logging. */
 
-#define USBH_CDC_ECM_MAC_STR_LEN                                     (6)      /**< Length of the MAC address in bytes. */
-#define USBH_CDC_ECM_CTRL_REG_BUF_LEN                                (4)      /**< Length of the ECM dongle control register buffer. */
+#define USBH_CDC_ECM_CTRL_REG_BUF_LEN                                4U     /**< Length of the ECM dongle control register buffer. */
 
 /** @} End of Host_CDC_ECM_Constants group */
 /** @} End of USB_Host_Constants group */
@@ -115,11 +115,12 @@ typedef struct {
 } usbh_cdc_ecm_cb_t;
 
 typedef struct {
-	usbh_pipe_t pipe;                         /**< USB Host pipe handle. */
+	usbh_pipe_t pipe;                                /**< USB Host pipe handle. */
+	usbh_xfer_t xfer;                                /**< Transfer the core drives on pipe up to its completion. */
 #if USBH_CDC_ECM_STATE_TRACE_ENABLE
-	u32 trigger_cnt;                          /**< Debug trigger counter. */
+	u32 trigger_cnt;                                 /**< Debug trigger counter. */
 #endif
-	usbh_ep_desc_t ep_desc;                   /**< Endpoint descriptor (byte-packed). */
+	usbh_ep_desc_t ep_desc;                          /**< Endpoint descriptor (byte-packed). */
 } usbh_cdc_ecm_pipe_info_t;
 
 /** @} End of Host_CDC_ECM_Types group */
@@ -129,24 +130,20 @@ typedef struct {
  * @brief Structure representing the CDC ECM host instance.
  */
 typedef struct {
-	const usbh_cdc_ecm_cb_t  *cb;              /**< User callback structure */
+	const usbh_cdc_ecm_cb_t  *cb;                    /**< User callback structure */
 	usb_host_t *host;                                /**< USB Host core handle */
 	u8  *dongle_ctrl_buf;                            /**< Buffer for control transfers (cache aligned) */
 
 	/* Class state */
-	u16 sub_status;                                  /**< ECM sub-status, see usbh_cdc_ecm_at_set_state_t */
-	u16 intr_check_tick;                             /**< ECM Intr check tick, used to reduce the cpu load */
 	u8 state;                                        /**< Internal state machine status, see usbh_cdc_ecm_state_t */
 	__IO u8 eth_hw_connect;                          /**< Ethernet physical link status: 0=Disconnect, 1=Connect */
-	u8 ready_to_xfer;                                /**< Upper-layer prepare-done gate: set via usbh_cdc_ecm_set_ready() once the dongle (e.g. 4G AT config) is ready; SOF withholds data transfer until this is set. */
-	u8 halt_ep_addr;                                 /**< Address of the halted endpoint being cleared in CDC_ECM_STATE_ERROR */
-	u8 halt_retry_cnt;                               /**< Failed CLEAR_FEATURE(ENDPOINT_HALT) attempts for halt_ep_addr */
+	u8 ready_to_xfer;                                /**< Upper-layer prepare-done gate: set via usbh_cdc_ecm_set_ready() once the dongle (e.g. 4G AT config) is ready; no data transfer starts before. */
+	u8 halt_retry_cnt;                               /**< Failed CLEAR_FEATURE(ENDPOINT_HALT) attempts of the halted endpoint */
 
 	/* Device identity and interfaces */
 	u16 vid;                                         /**< Vendor ID */
 	u16 pid;                                         /**< Product ID */
 	u8 data_itf_id;                                  /**< Data Interface number */
-	u8 ctrl_itf_id;                                  /**< Communications Interface number, wIndex of class requests */
 	u8 data_alt_set;                                 /**< Alternate Setting value for Data Interface */
 
 	/* Pipes */
@@ -158,15 +155,15 @@ typedef struct {
 	usb_os_sema_t bulk_tx_sema;                      /**< Semaphore for BULK TX synchronization */
 	__IO u8 bulk_tx_block;                           /**< Flag indicating BULK TX is blocked/busy */
 	__IO u8 bulk_tx_err;                             /**< Set when the BULK TX a blocked sender waits for failed */
+	__IO u8 tx_inflight;                             /**< Set while bulk_tx.xfer carries a frame, cleared by its completion */
 	__IO u8 tx_open;                                 /**< Set by init once the TX resources exist, cleared first by deinit */
 	__IO u8 tx_users;                                /**< Tasks inside the TX API; deinit waits for 0 before freeing TX resources */
 
 	/* MAC address, dongle registers and LED */
 	u16 led_value;                                   /**< LED register value written to a Realtek dongle, valid if led_cnt != 0 */
-	u8 mac[USBH_CDC_ECM_MAC_STR_LEN];               /**< Buffer for saving MAC string */
+	u8 mac[USB_CDC_MAC_LEN];                         /**< MAC address */
 	u8 mac_valid;                                    /**< Flag indicating if MAC address is valid */
 	u8 mac_src_type;                                 /**< ECM dongle MAC source type, see usbh_cdc_ecm_dongle_mac_type_t */
-	u8 mac_write_failed;                             /**< Writing the user MAC into the dongle failed, its own MAC is used */
 	u8 iMACAddressStringId;                          /**< Index of the MAC address string descriptor */
 	u8 rcr[USBH_CDC_ECM_CTRL_REG_BUF_LEN];           /**< Buffer for RTL8156 RCR register */
 	u8 led_cnt;                                      /**< 1 if led_value is to be written, 0 keeps the dongle default */
@@ -197,7 +194,8 @@ int usbh_cdc_ecm_init(const usbh_cdc_ecm_cb_t *cb, const usbh_cdc_ecm_config_t *
 
 /**
  * @brief  De-initializes the CDC ECM host class driver and releases resources.
- * @note   Task context only. Closes the TX gate first, then waits without an upper bound for every
+ * @note   Blocking: task context only, not from a class or host callback. No upper bound, see below.
+ *         Closes the TX gate first, then waits without an upper bound for every
  *         task inside usbh_cdc_ecm_transmit() to leave before its semaphore and buffers go away.
  */
 void usbh_cdc_ecm_deinit(void);
@@ -225,7 +223,8 @@ bool usbh_cdc_ecm_is_ready(void);
 /**
  * @brief  Signal that the upper layer has finished all pre-transfer preparation
  *         (e.g. 4G dongle AT configuration) and Ethernet data transfer may start.
- *         Until this is called, SOF withholds bulk/intr transfer scheduling.
+ *         Until this is called, no bulk/intr transfer is started.
+ * @note   Task context.
  */
 void usbh_cdc_ecm_set_ready(void);
 
@@ -234,7 +233,9 @@ void usbh_cdc_ecm_set_ready(void);
  * @param[in] buf: Pointer to the data buffer (Ethernet frame) to be transmitted, cache line aligned (DMA source).
  * @param[in] len: Length of the data in bytes, non-zero.
  * @param[in] block: Blocking mode flag (e.g., 0 for non-blocking, else for blocking).
- * @note   Task context only, one sender at a time. Safe against a concurrent deinit of the class:
+ * @note   Blocking: task context only, not from a class or host callback. A blocking send (block != 0) waits for
+ *         the transfer completion or the device leaving, no timeout.
+ * @note   One sender at a time. Safe against a concurrent deinit of the class:
  *         returns -RTK_ERR_IO while the class is not initialized or is being de-initialized.
  *         A blocking send waits until the transfer completes, so it shall not be called inside a critical
  *         section or the PMU suspend flow, where the task can not block.

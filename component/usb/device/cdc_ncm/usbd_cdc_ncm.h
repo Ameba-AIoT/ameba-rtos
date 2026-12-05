@@ -12,8 +12,9 @@
 #include "platform_autoconf.h"
 #include "usbd.h"
 #include "usb_cdc_ncm.h"
+#include "usbd_cdc.h"
 #include "usb_os.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,7 +33,6 @@ extern "C" {
  * @{
  */
 
-#define USBD_CDC_NCM_MAC_STR_LEN        (6)      /**< Length of the MAC address in bytes. */
 
 /* Defaults applied when the matching @ref usbd_cdc_ncm_config_t field is left 0. */
 #define USBD_CDC_NCM_DEFAULT_INTR_IN_INTERVAL         8U     /**< Default INTR IN bInterval. */
@@ -311,10 +311,10 @@ typedef struct {
 #ifdef CONFIG_USBD_CDC_NCM_TX_AGGREGATION
 	/* Aggregation path: dedicated TX task reads raw frames from tx_raw_rb,
 	 * aggregates them into NTB slots, and advances tx_wd.
-	 * lwIP only calls usb_ringbuf_add_tail() and returns immediately.
+	 * lwIP only calls usb_ring_buf_add_tail() and returns immediately.
 	 * Without this option the lwIP task builds one-frame NTBs itself, so none
-	 * of the fields below exist: no extra task, no ringbuf, minimal latency. */
-	usb_ringbuf_manager_t tx_raw_rb;    /**< Raw ethernet frame ring buffer (lwIP -> TX task). */
+	 * of the fields below exist: no extra task, no ring buffer, minimal latency. */
+	usb_ring_buf_t tx_raw_rb;           /**< Raw ethernet frame ring buffer (lwIP -> TX task). */
 	usb_os_sema_t tx_raw_sema;          /**< lwIP -> TX task: given when a frame is enqueued. */
 	usb_os_sema_t tx_raw_free_sema;     /**< TX task -> lwIP: given when a raw frame slot is freed. */
 	usb_os_task_t tx_task;              /**< TX aggregation task handle. */
@@ -357,13 +357,13 @@ typedef struct {
 	usb_setup_req_t ctrl_req;       /**< Saved control request for EP0 OUT data phase. */
 
 	/* MAC address and strings */
-	u8 mac[USBD_CDC_NCM_MAC_STR_LEN];    /**< Device MAC address (6 bytes). */
+	u8 mac[USB_CDC_MAC_LEN];    /**< Device MAC address (6 bytes). */
 	/**
 	 * @brief MAC address as the 12 uppercase hex characters the iMACAddress string reports.
 	 * @details Registered with the core by pointer, so it has to outlive enumeration rather
 	 *          than being formatted into a local buffer on each request.
 	 */
-	char mac_str[(USBD_CDC_NCM_MAC_STR_LEN * 2U) + 1U];
+	char mac_str[USB_CDC_MAC_STR_LEN + 1U];
 	u8 mac_str_idx;                 /**< iMACAddress string index from usbd_add_str(), 0 for none. */
 	u8 itf_str_idx;                 /**< Communication interface iInterface string index from usbd_add_str(), 0 for none. */
 

@@ -34,15 +34,12 @@ extern "C" {
 /* This define is used to trace transfer performance */
 #define USBH_TP_TRACE_DEBUG                 0U
 
-#define USBH_MAX_HUB_PORT                   7
-
-#define USBH_CLASS_ISR_SYNC_TIMEOUT_MS      10U    /**< Default @ref usbh_wait_isr_idle() bound for a class tearing down after its slot gate closed */
 #define USBH_TEARDOWN_WAIT_FIRST_LOG_MS     1000U  /**< A teardown wait that has no upper bound logs an ERROR once it has waited this long */
 #define USBH_TEARDOWN_WAIT_LOG_MS           5000U  /**< ... and repeats it at this period from then on */
 #define USBH_DESC_SUBTYPE_ANY               0xFFU  /**< @ref usbh_desc_find() subtype matching any descriptor of the type */
 
 /* USB Host interrupt enable flag*/
-#define USBH_SOF_INTR                       (BIT0) /**< Start of (micro)Frame GINTSTS.Sof. For host class driver to handle timing issues in SOF callback of @ref usbh_class_driver_t */
+#define USBH_SOF_INTR                       (BIT0) /**< Start of (micro)Frame GINTSTS.Sof, schedules the INTR and ISOC transfers */
 
 /**
  * @brief USBH_DEV_ID_MATCH_XX used in @ref usbh_dev_id_t to specify which fields to match when searching for a device or interface.
@@ -56,10 +53,14 @@ extern "C" {
 #define USBH_DEV_ID_MATCH_ITF_CLASS         (BIT5)
 #define USBH_DEV_ID_MATCH_ITF_SUBCLASS      (BIT6)
 #define USBH_DEV_ID_MATCH_ITF_PROTOCOL      (BIT7)
-#define USBH_DEV_ID_MATCH_DEV            (USBH_DEV_ID_MATCH_VID | USBH_DEV_ID_MATCH_PID)
+#define USBH_DEV_ID_MATCH_DEV               (USBH_DEV_ID_MATCH_VID | USBH_DEV_ID_MATCH_PID)
 #define USBH_DEV_ID_MATCH_DEV_INFO          (USBH_DEV_ID_MATCH_DEV_CLASS | USBH_DEV_ID_MATCH_DEV_SUBCLASS | USBH_DEV_ID_MATCH_DEV_PROTOCOL)
 #define USBH_DEV_ID_MATCH_ITF_INFO          (USBH_DEV_ID_MATCH_ITF_CLASS | USBH_DEV_ID_MATCH_ITF_SUBCLASS | USBH_DEV_ID_MATCH_ITF_PROTOCOL)
 /** @} */
+
+/* usbh_xfer_t flags */
+#define USBH_XFER_ZLP                       (BIT0) /**< End a BULK OUT of N*MPS bytes with a ZLP, Ref USB 2.0 5.8.3; a class protocol such as BOT forbids it */
+#define USBH_XFER_CB_IN_ISR                 (BIT1) /**< Call complete in the channel ISR, mandatory for ISOC and refused for BULK/INTR */
 
 /** @} End of Host_Core_Constants group */
 /** @} End of USB_Host_Constants group */
@@ -78,7 +79,7 @@ extern "C" {
  */
 typedef enum {
 	USBH_PIPE_XFER_IDLE = 0U,       /**< The endpoint is idle and ready for a new transfer. */
-	USBH_PIPE_XFER_WAIT_SOF,        /**< For periodic transfers, waiting for the correct SOF interval. Check interval in SOF callback. */
+	USBH_PIPE_XFER_WAIT_SOF,        /**< For periodic transfers, waiting for the (micro)frame it is due in. */
 	USBH_PIPE_XFER_START,           /**< A new transfer is starting. */
 	USBH_PIPE_XFER_BUSY,            /**< The endpoint is currently busy with a transfer. */
 	USBH_PIPE_XFER_ERROR,           /**< An error occurred during the last transfer. */
@@ -113,10 +114,8 @@ typedef enum {
  * @note An *application event* (@ref usbh_event_t, `USBH_EVENT_*`) is a
  *       notification code passed synchronously to the application's
  *       @ref usbh_cb_t event() callback and is never queued.
- *       A *driver message* (@ref usbh_drv_msg_t, usbh_drv_msg_type_t,
- *       `USBH_DRV_MSG_*`) is an item of the HCD message queue, consumed by the
- *       host main task and dispatched to class drivers.
- *       The two families are unrelated; do not mix them.
+ *       It is unrelated to the driver messages of the HCD queue (`USBH_DRV_MSG_*`),
+ *       which are private to the core.
  */
 typedef enum {
 	USBH_EVENT_SELECT_CONFIG = 0U,/**< Event requesting the application to select the configuration. */
@@ -149,7 +148,7 @@ typedef enum {
 	                                 usage requirements or when timing accuracy does not need to match SOF counting precision.*/
 	USBH_SOF_TICK,                /**< Use the SOF (Start-of-Frame) interrupt as the tick source. Since it needs to periodically respond to SOF interrupts,
 	                                 CPU usage is higher, but timing accuracy matches SOF counting precision. */
-	USBH_TICK_ERROR,              /**< Error state for tick source. */
+	USBH_TICK_SRC_MAX,            /**< Error state for tick source. */
 } usbh_tick_source_t;
 
 /* Forward declarations to resolve circular dependencies. */
@@ -187,16 +186,6 @@ typedef struct {
 	u8 iSerialNumber;             /**< Index of string descriptor for the serial number. */
 	u8 bNumConfigurations;        /**< Number of possible configurations. */
 } __PACKED usbh_dev_desc_t;
-
-/**
- * @brief USB standard Binary Device Object Store (BOS) descriptor structure.
- */
-typedef struct {
-	u8 bLength;                   /**< Size of this descriptor in bytes. */
-	u8 bDescriptorType;           /**< BOS Descriptor Type. */
-	u16 wTotalLength;             /**< Total length of the BOS descriptor and all its sub-descriptors. */
-	u8 bNumDeviceCaps;            /**< The number of device capability descriptors in the BOS. */
-} __PACKED usbh_dev_bos_t;
 
 /**
  * @brief USB standard endpoint descriptor structure.
@@ -240,7 +229,7 @@ typedef struct {
  *      Example: a composite device with 3 CDC-ACM produces three separate nodes (one per ACM ctrl interface) linked as:
  *        [itf1/ACM#1] -> [itf2/ACM#2] -> [itf3/ACM#3] -> NULL
  *
- *   usbh_itf_find() returns the head of the matching chain.
+ *   usbh_desc_find_itf() returns the head of the matching chain.
  *   The caller walks ->next to reach every interface of the same class.
  */
 typedef struct _usbh_itf_t {
@@ -277,29 +266,6 @@ typedef struct {
 } usbh_config_desc_t;
 
 /**
- * @brief USB standard hub descriptor structure. (USB 2.0 Spec, 11.23.2.1).
- */
-typedef struct {
-	u8 bDescLength;                      /**< Size of this descriptor in bytes. */
-	u8 bDescriptorType;                  /**< HUB Descriptor Type. */
-	u8 bNbrPorts;                        /**< Number of downstream ports that this hub supports. */
-	u16 wHubCharacteristics;             /**< Hub characteristics (power switching, over-current protection, etc.).
-                                             D1...D0: Logical Power Switching Mode
-                                             D2: Identifies a Compound Device
-                                             D4...D3: Over-current Protection Mode
-                                             D6...D5: TT Think Time
-                                             D7: Port Indicators Supported
-                                             D15...D8: Reserved*/
-	u8 bPwrOn2PwrGood;                   /**< Time (in 2ms intervals) from when power is turned on to when power is good. */
-	u8 bHubContrCurrent;                 /**< Maximum current requirements of the hub controller in mA. */
-	/* DeviceRemovable and PortPwrCtrlMask are variable-length bitmaps in the
-	 * wire format (one bit per port, size = ceil((bNbrPorts+1)/8) bytes each).
-	 * DeviceRemovable: not required for IoT host -- all ports treated as
-	 * removable.  PortPwrCtrlMask: obsolete since USB 2.0, all bits are 1.
-	 * Neither field is used by this driver; they are intentionally omitted. */
-} __PACKED usbh_hub_desc_t;
-
-/**
  * @brief Union for a standard USB setup request packet.
  */
 typedef union {
@@ -308,25 +274,11 @@ typedef union {
 } usbh_setup_req_t;
 
 /**
- * @brief Packed structure for an item of the HCD driver message queue.
- */
-typedef struct {
-	u32 data;                          /**< Message private data. For USBH_DRV_MSG_CLASS this carries the
-	                                        originating class driver's slot index (0..config.class_num-1);
-	                                        CLASS_READY dispatch uses it to index class_slot[] and route
-	                                        the message to exactly that driver, so per-class process()
-	                                        handlers no longer need an owner filter guard. */
-	u16 tick;                          /**< Tick count when the message was raised. */
-	u8 pipe_num;                       /**< Pipe number associated with the message. */
-	u8 type;                           /**< Driver message type, corresponds to `usbh_drv_msg_type_t`. */
-} usbh_drv_msg_t;
-
-/**
  * @brief USB host user configuration structure.
  */
 typedef struct {
 	u16 ext_intr_enable;              /**< Allows class drivers to enable optional interrupts,
-	                                     (e.g., @ref USBH_SOF_INTR is used for host class driver to handle timing issues in SOF callback). */
+	                                     (e.g., @ref USBH_SOF_INTR, needed by the INTR and ISOC transfers). */
 #ifndef CONFIG_SUPPORT_USB_SHARED_DFIFO
 	u16 rx_fifo_depth;                /**< RxFIFO depth in dwords (Dedicated FIFO only).
 	                                     Min value 16 and max value restricted by SoC hardware. */
@@ -343,7 +295,7 @@ typedef struct {
 	u8 xfer_retry_max_cnt;            /**< Maximum number of retries for a failed transfer. */
 	u8 class_num;                     /**< Maximum number of class drivers that can be registered. */
 	u8 tick_source : 3;               /**< Tick source for getting the usb host tick of USB host core driver, see @ref usbh_tick_source_t.
-	                                     Which is used to trigger periodic transfers based on the endpoint interval and to detect transfer timeouts.*/
+	                                     Used to time transfers; periodic transfers are scheduled on the frame number instead.*/
 	/**
 	 * @brief USB speed mode. See @ref usb_speed_type_t.
 	 * - `USB_SPEED_HIGH`: USB 2.0 High-Speed mode(for HS-capable SoCs).
@@ -363,7 +315,7 @@ typedef struct {
 	 * @note  Ignored and forced to 1 on an SMP build (RTOS_NUM_CORES > 1): the USB IRQ runs on
 	 *        another core than the task, which is only excluded from the ISR register and
 	 *        state updates if the ISR holds the USB lock as well. The rules above then always
-	 *        apply to the class sof()/completed() callbacks.
+	 *        apply to the ISOC completion callbacks.
 	 */
 	u8 isr_in_critical : 1;
 	u8 hub_support : 1;                   /**< Support 1-level HUB (0: Disable, 1: Enable). */
@@ -373,33 +325,124 @@ typedef struct {
 } usbh_config_t;
 
 /**
+ * @brief Core private state of a pipe: the transfer it carries, set by @ref usbh_xfer_submit().
+ * @note  Never read nor written by a class; see @ref usbh_pipe_is_idle().
+ */
+typedef struct {
+	u8 *xfer_buf;                     /**< Buffer of the transfer in flight. */
+	u32 xfer_len;                     /**< Length of the transfer in flight. */
+	u32 xfer_buf_len;                 /**< Capacity of xfer_buf, 0 to skip the check. */
+	u32 tick;                         /**< Host tick at the start of the transfer (based on SOF or timestamp). */
+	__IO u8 xfer_state;               /**< Transfer state, @ref usbh_pipe_xfer_state_t. */
+	u8 trx_zlp;                       /**< A ZLP follows, only for a BULK OUT transfer of N*mps. */
+	u8 retry_cnt;                     /**< Retries of the transfer. */
+} usbh_pipe_core_t;
+
+/**
  * @brief USB pipe structure for managing data transfers to/from an endpoint.
  */
 typedef struct {
-	u8 *xfer_buf;                     /**< Pointer to the transfer buffer. */
-	u32 xfer_len;                     /**< Total length of the data to transfer. */
-	u32 xfer_buf_len;                 /**< Capacity of xfer_buf in bytes, 0 to skip the check. An IN transfer reserves whole packets,
-	                                     so @ref usbh_xfer_submit() rejects one whose usb_get_dma_len(xfer_len, ep_mps) exceeds it. */
-	u32 tick;                         /**< Host tick count at the start of the transfer (based on SOF or timestamp). */
-	__IO u16 frame_num;               /**< Frame number for the transfer (from HFNUM register, max 0x3FFF). */
-	u16 max_timeout_tick;             /**< Maximum wait timeout in ticks for this transfer, a tick being 125 us at HS and 1 ms at FS/LS; 0 for 100 ms. */
+	usbh_pipe_core_t core;            /**< Core private: the transfer the pipe carries. */
+	u16 max_timeout_tick;             /**< Maximum wait timeout in ticks for this transfer, a tick being 125 us at HS and 1 ms at FS/LS; 0 for 100 ms.
+	                                     For INTR the poll period of a NAKed transfer when longer than bInterval. */
 	u16 ep_interval;                  /**< Endpoint polling interval in ticks. */
 
 	/* Endpoint information get from the endpoint descriptor */
 	u16 ep_mps;                       /**< Endpoint Maximum Packet Size in bytes.
 	                                     - FS: max 64 (CTRL/BULK/INTR), max 1023 (ISOC)
 	                                     - HS: max 64 (CTRL), max 512 (BULK), max 1024 (INTR/ISOC) */
-	__IO u8 xfer_state;               /**< Current transfer state. See @ref usbh_pipe_xfer_state_t. */
 	u8 ep_addr;                       /**< Endpoint address (including direction bit). */
 
 	u8 pipe_num;                      /**< Host pipe/channel number assigned to this endpoint. */
-	u8 trx_zlp;                       /**< Flag to indicate if a Zero-Length Packet is required, only for BULK xfer with xfer_len is N*mps. */
-	u8 retry_cnt;                     /**< Current retry count for the transfer. */
 
 	u8 ep_trans : 2;                  /**< trans = transaction: transactions per microframe (1-3, HS high-bandwidth ISOC/INTR), Ref USB 2.0 9.6.6. */
 	u8 ep_type : 2;                   /**< Endpoint type, `USB_CH_EP_TYPE_XXX` (Control, Bulk, Interrupt, Isochronous). */
 	u8 ep_is_in : 1;                  /**< Endpoint direction: 1 for IN, 0 for OUT. */
 } usbh_pipe_t;
+
+struct _usbh_xfer_t;
+
+/**
+ * @brief Completion callback of a @ref usbh_xfer_t.
+ * @note  Called once per @ref usbh_xfer_submit(), when the transfer reached its final state. It may
+ *        submit the xfer again, which is how a class keeps a pipe busy.
+ *        - BULK/INTR: runs in the host task. It shall not block for long nor deinit the class.
+ *        - ISOC (USBH_XFER_CB_IN_ISR): runs in the channel ISR, inside the USB critical section, as
+ *          any ISR does: no blocking, allocation, logging or EP0 request,
+ *          and on SMP it may run on another core than the class task.
+ */
+typedef void (*usbh_xfer_cb_t)(struct _usb_host_t *host, struct _usbh_xfer_t *xfer);
+
+/**
+ * @brief One data transfer on a BULK, INTR or ISOC pipe, driven by the core up to its completion.
+ * @details The core submits it, resumes it after a NAK timeout or a ZLP, and calls complete once
+ *          with the result. A pipe
+ *          carries at most one xfer at a time; the xfer and buf shall stay valid until complete
+ *          runs or the pipe is closed.
+ *          An ISOC xfer is one service interval: up to ep_trans packets of a HS high-bandwidth
+ *          endpoint in one microframe, one packet otherwise, Ref USB 2.0 5.6.3. The core issues it
+ *          in the (micro)frame its schedule is due, bInterval after the previous one.
+ */
+typedef struct _usbh_xfer_t {
+	/* Request, set by the submitter */
+	usbh_pipe_t *pipe;                /**< Open BULK, INTR or ISOC pipe the transfer runs on. */
+	u8 *buf;                          /**< Data buffer, DMA aligned. */
+	u32 len;                          /**< Requested length in bytes. */
+	u32 buf_len;                      /**< Capacity of buf, 0 to skip the check. An IN transfer reserves whole packets,
+	                                     so a submit whose usb_get_dma_len(len, ep_mps) exceeds it is rejected. */
+	u32 timeout_ms;                   /**< Time after which the transfer ends with -RTK_ERR_TIMEOUT, 0 for no limit.
+	                                     A NAKed INTR IN is polled until then. Unused for ISOC, which is never retried. */
+	usbh_xfer_cb_t complete;          /**< Completion callback, mandatory. */
+	void *priv;                       /**< Owner context, untouched by the core. */
+
+	/* Result, set by the core before complete is called */
+	u32 actual_len;                   /**< [out] Bytes transferred, all packets of the service interval for ISOC. */
+	int status;                       /**< [out] RTK_SUCCESS, -RTK_ERR_USB_STALL, -RTK_ERR_IO or -RTK_ERR_TIMEOUT. An ISOC
+	                                     interval the device left empty is RTK_SUCCESS with actual_len 0. */
+
+	/* Core private */
+	u32 start_ms;                     /**< Core private: when the transfer was submitted. */
+
+	/* Narrow members last, to keep the layout tight */
+	u16 frame;                        /**< [out] INTR/ISOC: (micro)frame number of the token that ended the transfer, from
+	                                     HFNUM, within one (micro)frame; 0 for BULK. */
+	u8 flags;                         /**< USBH_XFER_XXX flags, set by the submitter. */
+} usbh_xfer_t;
+
+struct _usbh_ctrl_xfer_t;
+
+/**
+ * @brief Completion callback of a @ref usbh_ctrl_xfer_t.
+ * @note  Called once per @ref usbh_ctrl_submit(), in the host task, when the request reached its final
+ *        state. It may submit the next request. It shall not block for long nor deinit the class.
+ *        Not called for a request of a class slot being released.
+ */
+typedef void (*usbh_ctrl_xfer_cb_t)(struct _usb_host_t *host, struct _usbh_ctrl_xfer_t *xfer);
+
+/**
+ * @brief One control transfer on EP0, queued by the core and run one at a time.
+ * @details The core runs the requests of every class and of the enumeration in submission order, so EP0
+ *          is never reported busy. The xfer and buf shall stay valid until complete runs.
+ */
+typedef struct _usbh_ctrl_xfer_t {
+	/* Request, set by the submitter */
+	usbh_setup_req_t setup;           /**< SETUP packet, copied by the core when the request starts. */
+	u8 *buf;                          /**< Data stage buffer, DMA aligned, NULL when wLength is 0. A D2H request
+	                                     reserves whole EP0 packets: usb_get_dma_len(wLength, USB_MAX_EP0_SIZE) bytes. */
+	u32 timeout_ms;                   /**< Bound of the request from its SETUP, 0 for USBH_CTRL_XFER_TIMEOUT_MS.
+	                                     The time spent queued is not counted. */
+	usbh_ctrl_xfer_cb_t complete;     /**< Completion callback, mandatory. */
+	void *priv;                       /**< Owner context, untouched by the core. */
+
+	/* Result, set by the core before complete is called */
+	u32 actual_len;                   /**< [out] Data stage bytes moved, at most wLength. */
+	int status;                       /**< [out] RTK_SUCCESS, -RTK_ERR_USB_STALL, -RTK_ERR_IO or -RTK_ERR_TIMEOUT. */
+
+	/* Core private */
+	struct _usbh_ctrl_xfer_t *next;   /**< Core private: queue link. */
+	u8 owner_slot;                    /**< Core private: class slot that submitted it, for the release of the slot. */
+	__IO u8 state;                    /**< Core private: queued, running or done. */
+} usbh_ctrl_xfer_t;
 
 /**
  * @brief Structure for defining device/interface properties to match against.
@@ -445,65 +488,26 @@ typedef struct {
 	/**
 	* @brief Called after attach to handle class-specific standard control requests.
 	*
-	* @details Invoked repeatedly by the host core from USBH_CLASS_REQUEST and must be
-	*          implemented as a non-blocking state machine: each call advances the class
-	*          initialisation by at most one control transfer and returns immediately.
-	*          Classes are set up strictly in registration order, so the returned status
-	*          gates the progress of every later class of a composite device.
+	* @details Called once by the host core from USBH_CLASS_REQUEST, in the host task. It runs
+	*          the class initialisation as sequential code: its control requests go through
+	*          @ref usbh_ctrl_xfer(), which runs EP0 in place in the host task. Classes are set up
+	*          strictly in registration order, one setup() per pass of the host task.
 	*
-	*          The status is interpreted in exactly three ways, and a class must not
-	*          conflate them:
-	*          RTK_SUCCESS: this class is fully set up. The core advances to the next
-	*            class and, once all are done, enters CLASS_READY.
-	*          -RTK_ERR_BUSY: still in progress, call me again. This is the only status
-	*            that requests a retry, and it must be returned whenever the class
-	*            intends to make further attempts - including when an optional request
-	*            failed but the sequence continues to its next step. A class that stays
-	*            BUSY without advancing for longer than USBH_CLASS_SETUP_TIMEOUT_MS
-	*            is detached and skipped by the core's progress watchdog.
-	*          - any other status: terminal failure. The core calls this class's detach(),
-	*            drops it and continues with the remaining classes; if no class is left,
-	*            the device is failed with @ref USBH_EVENT_ATTACH_FAIL. Return an error only
-	*            when retrying genuinely cannot help - e.g. the device STALLed a request
-	*            the class requires, since a STALL means "will not do" rather than
-	*            "retry later" (USB 2.0 8.5.3.4). When a refused request is optional,
-	*            fall back to a default and keep going instead of failing the class.
+	*          RTK_SUCCESS: this class is fully set up. The core advances to the next class and,
+	*            once all are done, enters CLASS_READY.
+	*          Any other status: terminal failure. The core calls this class's detach(), drops it
+	*            and continues with the remaining classes; if no class is left, the device is
+	*            failed with @ref USBH_EVENT_ATTACH_FAIL. Return an error only for a request the
+	*            class requires, e.g. one the device STALLed (USB 2.0 8.5.3.4). When a refused
+	*            request is optional, fall back to a default and keep going instead.
 	*
+	* @note   It holds the host task for its whole length, each control request bounded by
+	*         USBH_CTRL_XFER_TIMEOUT_MS: keep the sequence short, a transfer of a later class
+	*         or a disconnect is served only once it has returned.
 	* @param[in] host: USB host.
-	* @return RTK_SUCCESS when setup is complete, -RTK_ERR_BUSY while in progress,
-	*         another status to abandon this class.
+	* @return RTK_SUCCESS when setup is complete, another status to abandon this class.
 	*/
 	int (*setup)(struct _usb_host_t *host);
-
-	/**
-	* @brief Main processing loop for the class driver after class setup to process class-specific transfers.
-	* @details The core dispatches each driver message to exactly one class driver (by class slot for
-	*          USBH_DRV_MSG_CLASS, by the pipe's owning driver otherwise), so a driver never
-	*          sees a foreign message and has no result to report back to the core.
-	* @param[in] host: USB host.
-	* @param[in] msg: @ref usbh_drv_msg_t.
-	*/
-	void (*process)(struct _usb_host_t *host, usbh_drv_msg_t *msg);
-
-	/**
-	* @brief Called at each Start-of-Frame (SOF) interrupt for class-specific timing process.
-	* @note  This callback is called within an interrupt service routine (ISR) context;
-	*        time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-	* @param[in] host: USB host.
-	*/
-	void (*sof)(struct _usb_host_t *host);
-
-	/**
-	* @brief Called when a transfer on a specific pipe completes.
-	* @note  This callback is called within an interrupt service routine (ISR) context;
-	*        time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-	* @note  The core routes the completion to the pipe's owning driver only (recorded from the
-	*        `owner` passed to @ref usbh_pipe_open), so this callback is never invoked for a
-	*        foreign pipe and has no result to report back to the core.
-	* @param[in] host: USB host.
-	* @param[in] pipe: Pipe number.
-	*/
-	void (*completed)(struct _usb_host_t *host, u8 pipe);
 } usbh_class_driver_t;
 
 /**
@@ -568,7 +572,6 @@ typedef struct _usb_host_t {
 	__IO u64 isr_process_time_max;      /**< [Debug] The maximum time recorded for a complete interrupt handler processing */
 	/** @} */
 #endif
-	const usbh_dev_id_t *dev_id;        /**< Pointer to the active device ID. */
 	usbh_dev_desc_t *dev_desc;          /**< Pointer to the device's descriptor. */
 	const usbh_cb_t *cb;           /**< Pointer to the user-provided callbacks. */
 	void *hcd;                          /**< Pointer to the HCD handle. */
@@ -603,41 +606,39 @@ typedef struct _usb_host_t {
 int usbh_init(const usbh_config_t *cfg, const usbh_cb_t *cb);
 
 /**
+ * @brief Start USB host TRX: drive VBUS and enable global interrupts.
+ * @details Must be invoked ONCE after usbh_init() and after every class
+ *          driver you need has been registered via its *_init() (which
+ *          internally calls usbh_class_register()). Enumeration for an
+ *          already-plugged device begins the moment this returns, and
+ *          Phase-1 driver match iterates over class_slot[].driver as it is
+ *          at that instant - classes registered later can still bind on
+ *          subsequent hot-plugs, but will miss the initial device.
+ *          Idempotent for the controller (guarded by hcd->started), but
+ *          @ref usbh_cb_t::set_vbus is called with 1 on every invocation,
+ *          except while a power cycle drives VBUS itself.
+ * @return 0 on success, -RTK_ERR_BADARG if not initialized, or the error
+ *         returned by set_vbus(1).
+ */
+int usbh_start(void);
+
+/**
+ * @brief Stop USB host TRX: disable global interrupts.
+ * @details Symmetric counterpart of usbh_start() - the interrupt half it
+ *          enabled. Halts USB ISR-driven TRX. VBUS is not dropped here; that
+ *          is done by usbh_deinit(). Does not remove class drivers
+ *          (usbh_class_unregister()). Safe to call when already stopped or
+ *          when the core was never initialized.
+ */
+void usbh_stop(void);
+
+/**
  * @brief Deinitialize USB host core driver.
+ * @note  Blocking: task context only, not from a class or host callback. Bounded by the exit of the host task.
  * @note  SMP: call from a task pinned to core 0, the core the USB IRQ is routed to, so no USB ISR
  *        is still running on another core once the IRQ is disabled.
  */
 void usbh_deinit(void);
-
-/**
- * @brief Request a reset and a fresh enumeration of the attached device.
- * @details The host task detaches every class driver, reports @ref USBH_EVENT_RESET to the
- *          application, resets the root port and enumerates the device again from address 0,
- *          so the same class drivers re-bind to a device in its power-on state. Typical uses
- *          are the last recovery step of a class whose own recovery failed (e.g. MSC after a
- *          failed BOT Reset Recovery, as Linux usb_reset_device() is for its class drivers),
- *          and picking up a device that changed its descriptors on the fly (e.g. a DFU
- *          run-time -> DFU-mode switch on a device that does not detach itself).
- *          A hub on the root port is reset with the device behind it.
- * @note  Asynchronous: only records the request and wakes the host task, so it may be called
- *        from any context, including a class process() or ISR-context callback. After it
- *        returns RTK_SUCCESS a class must not use its pipes; its detach() runs from the host task.
- * @note  At most USBH_REENUMERATE_MAX_CNT resets are allowed. Once they are spent the request is
- *        escalated to @ref usbh_dev_power_cycle() if @ref usbh_cb_t::set_vbus is registered,
- *        as the Linux hub driver power cycles a port whose resets fail. Otherwise, or once the
- *        power cycles are spent as well, the request is refused: @ref USBH_EVENT_ERROR is
- *        reported, every class is detached and the device is left alone until it is replugged.
- *        A real unplug renews the budgets, and so does a device that has stayed set up for
- *        USBH_RESET_BUDGET_RENEW_MS.
- * @warning Requires an initialized core: call only after a successful
- *          @ref usbh_init(), and never after @ref usbh_deinit().
- * @return RTK_SUCCESS if the reset was scheduled, -RTK_ERR_BUSY if one is already pending or running,
- *         -RTK_ERR_BADARG if no device is attached, -RTK_ERR_IO if the request is refused
- *         (@ref USBH_EVENT_ERROR follows). RTK_SUCCESS is also returned when the resets are spent
- *         and the request is escalated to a power cycle (@ref USBH_EVENT_POWER_CYCLE is reported
- *         instead of @ref USBH_EVENT_RESET), so it does not always mean a port reset.
- */
-int usbh_dev_reset(void);
 
 /**
  * @brief Request a VBUS power cycle of the attached device, skipping the port resets.
@@ -665,27 +666,111 @@ int usbh_dev_reset(void);
 int usbh_dev_power_cycle(void);
 
 /**
- * @brief Wait until no class sof()/completed() callback runs on any core.
- * @details The core enters a class ISR callback only while its slot is attached, but a
- *          callback another core entered just before a gate closed may still be running.
- *          The core already waits this way whenever it closes a slot gate itself: before a
- *          class detach() and inside @ref usbh_class_unregister(), so a class deinit() that
- *          unregisters before freeing needs no call. A class that tears down ISR data under
- *          its own gate while still attached (e.g. on an alt setting change) closes that gate,
- *          then calls this, then frees: any callback entered after the gate closed sees it
- *          closed. A full barrier here and one in the IRQ handler between its counter increment
- *          and its gate reads make the handshake hold on weak-order SMP, so a plain store is
- *          enough for the gate.
- * @note  Task context only, it sleeps between polls. Returns at once in the usual case, and
- *        never while a callback still runs: the caller frees right after, so an early return
- *        would be the use after free this guards against. An IRQ handler that does not end is
- *        a fault, reported with an ERROR log every USBH_TEARDOWN_WAIT_LOG_MS, but waited out.
- * @param[in] timeout_ms: Wait after which an ERROR is logged; the wait itself goes on until the
- *        callback leaves. A callback normally ends within microseconds.
- * @return RTK_SUCCESS if no callback ran past timeout_ms, -RTK_ERR_TIMEOUT if one did (it has left all the
- *         same), -RTK_ERR_BADARG in ISR context or without an initialized core.
+ * @brief  USB Host enter suspend.
+ * @note   Blocking: task context only, not from a class or host callback. Bounded by the end of the
+ *         periodic transfers in flight, a (micro)frame.
+ * @note   No-op, with an error log, if the host is not initialized.
  */
-int usbh_wait_isr_idle(u32 timeout_ms);
+void usbh_suspend(void);
+
+/**
+ * @brief  USB Host exit suspend.
+ * @note   No-op, with an error log, if the host is not initialized.
+ */
+void usbh_resume(void);
+
+/**
+ * @brief Register the sleep callbacks for USB host Clock Gating (CG).
+ * @details Registers the PMU sleep callbacks so the USB host can be suspended/resumed
+ *          when the AP enters/exits the low-power clock gated state.
+ *          Wakelock operations and wake event configuration are handled by the caller,
+ *          not inside this function.
+ */
+void usbh_pm_enable(void);
+
+/**
+ * @brief Unregister the sleep callbacks for USB host Clock Gating (CG).
+ * @note  Wakelock operations are handled by the caller, not inside this function.
+ */
+void usbh_pm_disable(void);
+
+/**
+ * @brief  USB Host Port Test Control, for CTS test.
+ * @param[in] mode: Test mode.
+ * @return 0 on success, -RTK_ERR_BADARG on a bad mode or if the host is not initialized.
+ */
+int usbh_set_test_mode(u8 mode);
+
+/** @} End of Host_Core_Functions_For_Applications group */
+
+/** @addtogroup Host_Core_Functions_For_Classes Host Core Functions For Classes
+ * @{
+ */
+
+/**
+ * @brief Register a host class driver, called in class initialization function.
+ *        Only records the driver in class_slot[].driver; USB TRX is NOT started
+ *        here. Call usbh_start() once after all class drivers are registered.
+ * @param[in] driver: USB class driver.
+ * @return 0 on success, non-zero on failure.
+ */
+int usbh_class_register(const usbh_class_driver_t *driver);
+
+/**
+ * @brief Un-register a class, called in class de-initialization function.
+ *        Removes ONLY the matching driver from class_slot[].driver; does not stop
+ *        hardware (usbh_stop()) or release core resources (usbh_deinit()).
+ *        A driver that was never registered is silently ignored.
+ * @details The slot is released by the host task between two driver messages, so on a
+ *          RTK_SUCCESS return none of attach(), setup(), detach() or a completion of this driver runs,
+ *          none will run again, and an EP0 request it left in flight is halted with its
+ *          buffer dropped. Its ISOC completions are waited out as well.
+ *          So a class deinit() calls this first and may then free everything those callbacks
+ *          touch. A class data pipe is not covered: close it with @ref usbh_pipe_close().
+ * @note  Blocking: task context only, not from a class or host callback. No upper bound, see below.
+ *        Not from the host task: no class callback and no
+ *        @ref usbh_cb_t event() may deinit a class, as the release waits for the host
+ *        task, which is the caller then. The wait has no upper bound, since freeing before
+ *        the host task is out of the driver is a use after free; a wait past
+ *        USBH_TEARDOWN_WAIT_LOG_MS is reported with an ERROR log at that period. The caller
+ *        must therefore not hold a lock that a callback of any class takes.
+ * @param[in] driver: USB class driver.
+ * @return RTK_SUCCESS once the driver is out (also when it was not registered or the core is not
+ *         initialized), -RTK_ERR_BADARG in ISR context or on the host task, where nothing was
+ *         released and the caller must not free anything.
+ */
+int usbh_class_unregister(const usbh_class_driver_t *driver);
+
+/* Device operations */
+/**
+ * @brief Request a reset and a fresh enumeration of the attached device.
+ * @details The host task detaches every class driver, reports @ref USBH_EVENT_RESET to the
+ *          application, resets the root port and enumerates the device again from address 0,
+ *          so the same class drivers re-bind to a device in its power-on state. Typical uses
+ *          are the last recovery step of a class whose own recovery failed (e.g. MSC after a
+ *          failed BOT Reset Recovery, as Linux usb_reset_device() is for its class drivers),
+ *          and picking up a device that changed its descriptors on the fly (e.g. a DFU
+ *          run-time -> DFU-mode switch on a device that does not detach itself).
+ *          A hub on the root port is reset with the device behind it.
+ * @note  Asynchronous: only records the request and wakes the host task, so it may be called
+ *        from any context, including a class callback in the host task or the ISR. After it
+ *        returns RTK_SUCCESS a class must not use its pipes; its detach() runs from the host task.
+ * @note  At most USBH_REENUMERATE_MAX_CNT resets are allowed. Once they are spent the request is
+ *        escalated to @ref usbh_dev_power_cycle() if @ref usbh_cb_t::set_vbus is registered,
+ *        as the Linux hub driver power cycles a port whose resets fail. Otherwise, or once the
+ *        power cycles are spent as well, the request is refused: @ref USBH_EVENT_ERROR is
+ *        reported, every class is detached and the device is left alone until it is replugged.
+ *        A real unplug renews the budgets, and so does a device that has stayed set up for
+ *        USBH_RESET_BUDGET_RENEW_MS.
+ * @warning Requires an initialized core: call only after a successful
+ *          @ref usbh_init(), and never after @ref usbh_deinit().
+ * @return RTK_SUCCESS if the reset was scheduled, -RTK_ERR_BUSY if one is already pending or running,
+ *         -RTK_ERR_BADARG if no device is attached, -RTK_ERR_IO if the request is refused
+ *         (@ref USBH_EVENT_ERROR follows). RTK_SUCCESS is also returned when the resets are spent
+ *         and the request is escalated to a power cycle (@ref USBH_EVENT_POWER_CYCLE is reported
+ *         instead of @ref USBH_EVENT_RESET), so it does not always mean a port reset.
+ */
+int usbh_dev_reset(void);
 
 /**
  * @brief  Check whether the attached device is enumerated and set up, so the classes may use it.
@@ -729,106 +814,6 @@ u8 usbh_dev_get_address(const usb_host_t *host);
  */
 const usbh_dev_desc_t *usbh_dev_get_desc(const usb_host_t *host);
 
-/**
- * @brief  USB Host enter suspend.
- * @note   No-op, with an error log, if the host is not initialized.
- */
-void usbh_suspend(void);
-
-/**
- * @brief  USB Host exit suspend.
- * @note   No-op, with an error log, if the host is not initialized.
- */
-void usbh_resume(void);
-
-/**
- * @brief Register the sleep callbacks for USB host Clock Gating (CG).
- * @details Registers the PMU sleep callbacks so the USB host can be suspended/resumed
- *          when the AP enters/exits the low-power clock gated state.
- *          Wakelock operations and wake event configuration are handled by the caller,
- *          not inside this function.
- */
-void usbh_pm_enable(void);
-
-/**
- * @brief Unregister the sleep callbacks for USB host Clock Gating (CG).
- * @note  Wakelock operations are handled by the caller, not inside this function.
- */
-void usbh_pm_disable(void);
-
-/**
- * @brief  USB Host Port Test Control, for CTS test.
- * @param[in] mode: Test mode.
- * @return 0 on success, -RTK_ERR_BADARG on a bad mode or if the host is not initialized.
- */
-int usbh_set_test_mode(u8 mode);
-
-/** @} End of Host_Core_Functions_For_Applications group */
-
-/** @addtogroup Host_Core_Functions_For_Classes Host Core Functions For Classes
- * @{
- */
-
-/**
- * @brief Register a host class driver, called in class initialization function.
- *        Only records the driver in class_driver[]; USB TRX is NOT started
- *        here. Call usbh_start() once after all class drivers are registered.
- * @param[in] driver: USB class driver.
- * @return 0 on success, non-zero on failure.
- */
-int usbh_class_register(const usbh_class_driver_t *driver);
-
-/**
- * @brief Un-register a class, called in class de-initialization function.
- *        Removes ONLY the matching driver from class_driver[]; does not stop
- *        hardware (usbh_stop()) or release core resources (usbh_deinit()).
- *        A driver that was never registered is silently ignored.
- * @details The slot is released by the host task between two driver messages, so on a
- *          RTK_SUCCESS return none of attach(), setup(), process() or detach() of this driver runs,
- *          none will run again, and an EP0 request it left in flight is halted with its
- *          buffer dropped. Its sof()/completed() are waited out as well (@ref usbh_wait_isr_idle()).
- *          So a class deinit() calls this first and may then free everything those callbacks
- *          touch. A class data pipe is not covered: close it with @ref usbh_pipe_close().
- * @note  Task context only, and not from the host task: no class callback and no
- *        @ref usbh_cb_t event() may deinit a class, as the release waits for the host
- *        task, which is the caller then. The wait has no upper bound, since freeing before
- *        the host task is out of the driver is a use after free; a wait past
- *        USBH_TEARDOWN_WAIT_LOG_MS is reported with an ERROR log at that period. The caller
- *        must therefore not hold a lock that a callback of any class takes.
- * @param[in] driver: USB class driver.
- * @return RTK_SUCCESS once the driver is out (also when it was not registered or the core is not
- *         initialized), -RTK_ERR_BADARG in ISR context or on the host task, where nothing was
- *         released and the caller must not free anything.
- */
-int usbh_class_unregister(const usbh_class_driver_t *driver);
-
-/**
- * @brief Start USB host TRX: drive VBUS and enable global interrupts.
- * @details Must be invoked ONCE after usbh_init() and after every class
- *          driver you need has been registered via its *_init() (which
- *          internally calls usbh_class_register()). Enumeration for an
- *          already-plugged device begins the moment this returns, and
- *          Phase-1 driver match iterates over class_driver[] as it is
- *          at that instant - classes registered later can still bind on
- *          subsequent hot-plugs, but will miss the initial device.
- *          Idempotent for the controller (guarded by hcd->started), but
- *          @ref usbh_cb_t::set_vbus is called with 1 on every invocation,
- *          except while a power cycle drives VBUS itself.
- * @return 0 on success, -RTK_ERR_BADARG if not initialized, or the error
- *         returned by set_vbus(1).
- */
-int usbh_start(void);
-
-/**
- * @brief Stop USB host TRX: disable global interrupts.
- * @details Symmetric counterpart of usbh_start() - the interrupt half it
- *          enabled. Halts USB ISR-driven TRX. VBUS is not dropped here; that
- *          is done by usbh_deinit(). Does not remove class drivers
- *          (usbh_class_unregister()). Safe to call when already stopped or
- *          when the core was never initialized.
- */
-void usbh_stop(void);
-
 /* Pipe operations */
 /**
  * @brief  Open a pipe.
@@ -845,11 +830,20 @@ int usbh_pipe_open(usb_host_t *host, usbh_pipe_t *pipe, usbh_ep_desc_t *ep_desc,
  * @details Halts the channel, drops its transfer buffer and waits out a completion ISR another
  *          core entered before, so on return neither the controller nor the ISR touches the
  *          buffer of the last transfer and the caller may free it.
- * @note   Task context only.
+ * @note   Blocking: task context, the host task included. Bounded by the channel halt and the end of a
+ *         completion ISR.
  * @param[in] host: Host Handle.
  * @param[in] pipe: Pipe struct handle.
  */
 void usbh_pipe_close(usb_host_t *host, usbh_pipe_t *pipe);
+
+/**
+ * @brief  Tell whether a pipe carries no transfer.
+ * @note   Any context. A pipe is idle once the completion of its transfer runs, or once it was cancelled.
+ * @param[in] pipe: Pipe struct handle.
+ * @return true if idle.
+ */
+bool usbh_pipe_is_idle(const usbh_pipe_t *pipe);
 
 /* Config operations, choose the config index while bNumConfigurations > 1 */
 /**
@@ -876,7 +870,7 @@ int usbh_config_select(usb_host_t *host, u8 cfg);
  * @note NULL means interface not found. Searches the active configuration once SET_CONFIGURATION is done,
  *       every configuration during enumeration (e.g. from @ref usbh_cb_t::validate).
  */
-usbh_itf_t *usbh_itf_find(usb_host_t *host, usbh_dev_id_t *id);
+usbh_itf_t *usbh_desc_find_itf(usb_host_t *host, usbh_dev_id_t *id);
 
 /**
  * @brief  Step to the next descriptor of a buffer read from the device.
@@ -901,149 +895,120 @@ const u8 *usbh_desc_next(const u8 *desc, const u8 *end);
 const u8 *usbh_desc_find(const u8 *desc, const u8 *end, u8 type, u8 subtype);
 
 /**
- * @brief  Get the current time ticks.
- * @param[in] host: Host Handle.
- * @return  tick count.
+ * @brief  Find a class-specific interface descriptor (bDescriptorType CS_INTERFACE, 0x24) of one subtype in an interface.
+ * @details Walks itf->raw_data with @ref usbh_desc_find, skipping a match shorter than min_len with a warning.
+ *          A field naming an interface (e.g. CDC Union bControlInterface) is not checked: the class does.
+ * @param[in] itf: Interface, as returned by @ref usbh_desc_find_itf.
+ * @param[in] subtype: bDescriptorSubtype to look for.
+ * @param[in] min_len: Smallest bLength the caller reads.
+ * @return The descriptor, NULL if absent or every match is shorter than min_len.
  */
-u32 usbh_tick_get(usb_host_t *host);
+const u8 *usbh_desc_find_cs_itf(const usbh_itf_t *itf, u8 subtype, u8 min_len);
+
+/* Control transfer operations, every usbh_ctrl_* request runs on EP0 through the core queue */
+/**
+ * @brief  Queue a control request, complete is called once in the host task.
+ * @details Requests of every class run on EP0 one at a time in submission order, after those queued
+ *          before. Callable from a task or an ISR. A request submitted from a class callback in the
+ *          host task belongs to that class: it is withdrawn without its completion when the class is
+ *          unregistered. Every request ends with -RTK_ERR_IO when the device leaves or is reset.
+ * @param[in] host: Host Handle.
+ * @param[in] xfer: Request, setup, buf (when wLength is not 0) and complete set.
+ * @return RTK_SUCCESS when queued; -RTK_ERR_BADARG for a bad argument or an xfer still queued; -RTK_ERR_IO
+ *         when no device is set up to take it, i.e. before its classes are attached or once it left.
+ *         No completion follows a failed submit.
+ */
+int usbh_ctrl_submit(usb_host_t *host, usbh_ctrl_xfer_t *xfer);
 
 /**
- * @brief  Get the elapse ticks.
+ * @brief  Run a control request and wait for its end.
+ * @details From an application or class thread the caller blocks until the request ends. From the host
+ *          task itself (setup(), a completion callback) the core runs EP0 in place while it
+ *          waits, the other host task work being deferred until it returns, so it does not lock itself.
+ * @note   Blocking: task context, the host task included (EP0 runs inline). Bounded by the requests queued
+ *         before it, then timeout_ms.
  * @param[in] host: Host Handle.
- * @param[in] start_tick: Start tick count.
- * @return  Tick count.
+ * @param[in] setup: SETUP packet.
+ * @param[in] buf: Data stage buffer, see @ref usbh_ctrl_xfer_t::buf; NULL when wLength is 0.
+ * @param[out] actual_len: Data stage bytes moved, NULL if not needed.
+ * @param[in] timeout_ms: Bound of the request from its SETUP, 0 for USBH_CTRL_XFER_TIMEOUT_MS.
+ * @return RTK_SUCCESS, -RTK_ERR_USB_STALL, -RTK_ERR_IO (transfer error, no device or device left),
+ *         -RTK_ERR_TIMEOUT (no answer, or still queued after timeout_ms), -RTK_ERR_BADARG for a bad argument or ISR context.
  */
-u32 usbh_tick_elapsed(usb_host_t *host, u32 start_tick);
+int usbh_ctrl_xfer(usb_host_t *host, const usbh_setup_req_t *setup, u8 *buf, u32 *actual_len, u32 timeout_ms);
 
-/**
- * @brief  Get current frame number.
- * @param[in] host: Host Handle.
- * @return Current frame number.
- */
-u32 usbh_frame_get(usb_host_t *host);
-
-/**
- * @brief  Get the elapse frame number.
- * @param[in] host: Host Handle.
- * @param[in] start_frame: Start frame number.
- * @return Tick count.
- */
-u32 usbh_frame_elapsed(usb_host_t *host, u32 start_frame);
-
-/**
- * @brief  Get the URB state.
- * @param[in] host: Host handle.
- * @param[in] pipe: Pipe struct handle.
- * @return URB state, one of @ref usbh_urb_state_t.
- */
-u8 usbh_get_urb_state(usb_host_t *host, usbh_pipe_t *pipe);
-
-/**
- * @brief  Post a USBH_DRV_MSG_CLASS message to schedule the caller's process().
- *
- * Called by a class driver when it wants its own process() invoked (e.g. after
- * setup, on a state transition, or after handling a pipe completion in its ISR
- * callback). The message is routed by `owner` (resolved to its class_slot index),
- * NOT by `pipe_num` - many callers pass pipe_num=0 for non-pipe-bound state
- * changes, and pipe 0 (control EP0) has no class owner anyway. See
- * usbh_notify() in usbh.c for the full routing rationale.
- *
- * Note: pipe completion / state-changed messages posted from the ISR use a
- * separate routing path (hc[pipe_num].driver_idx), so this API is only for
- * class-originated USBH_DRV_MSG_CLASS messages.
- *
- * @param[in] host: Host Handle.
- * @param[in] pipe_num: Optional context, carried through to msg.pipe_num;
- *                      0 when the message is not tied to a specific pipe.
- *                      Not used for routing.
- * @param[in] owner: Originating class driver. Required for routing. NULL falls
- *                   back defensively to slot 0.
- * @note The only failure mode is a full message queue, which the core counts for
- *       the main task to report and the caller cannot recover from, so no status
- *       is returned.
- */
-void usbh_notify(usb_host_t *host, u8 pipe_num, const usbh_class_driver_t *owner);
-
-/* Transfer operations */
 /**
  * @brief  Send `SET_INTERFACE` standard request to device.
  * @param[in] host: Host Handle.
  * @param[in] itf_num: Interface number.
  * @param[in] alt_setting: Interface alternate setting number.
- * @return -RTK_ERR_BUSY while in progress, the owner is driven again; RTK_SUCCESS on success; -RTK_ERR_BADARG on
- *         STALL or a torn down host; RTK_FAIL once the retry budget or the control
- *         timeout is spent. A failure is reported only by this value, never by a USBH_EVENT_*.
+ * @note   Blocking: task context, the host task included (EP0 runs inline). Bounded by the requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS, see @ref usbh_ctrl_xfer().
+ * @return The @ref usbh_ctrl_xfer() status. A failure is reported only by this value, never by a USBH_EVENT_*.
  */
-int usbh_itf_set_alt(usb_host_t *host, u8 itf_num, u8 alt_setting);
+int usbh_ctrl_set_itf_alt(usb_host_t *host, u8 itf_num, u8 alt_setting);
 
 /**
  * @brief  Send `CLEAR_FEATURE(ENDPOINT_HALT)` standard request to device.
  * @param[in] host: Host Handle.
  * @param[in] ep_addr: Endpoint address, direction bit included (e.g. 0x81 for EP1 IN).
- * @return -RTK_ERR_BUSY while in progress, the owner is driven again; RTK_SUCCESS on success; -RTK_ERR_BADARG on
- *         STALL or a torn down host; RTK_FAIL once the retry budget or the control
- *         timeout is spent. A failure is reported only by this value, never by a USBH_EVENT_*.
+ * @note   Blocking: task context, the host task included (EP0 runs inline). Bounded by the requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS, see @ref usbh_ctrl_xfer().
+ * @return The @ref usbh_ctrl_xfer() status, -RTK_ERR_BADARG for a reserved bit set in ep_addr. A failure is
+ *         reported only by this value, never by a USBH_EVENT_*.
  */
-int usbh_pipe_clear_halt(usb_host_t *host, u8 ep_addr);
+int usbh_ctrl_clear_halt(usb_host_t *host, u8 ep_addr);
 
 /**
- * @brief  Send control request to device.
- * @note   For a D2H request the controller reserves whole EP0 packets, so buf shall hold
- *         usb_get_dma_len(wLength, USB_MAX_EP0_SIZE) bytes, i.e. wLength rounded up to 64,
- *         even though no more than wLength is ever reported as received.
+ * @brief  Send `GET_DESCRIPTOR(STRING)` standard request to device, wIndex being the LANGID of the attached device.
  * @param[in] host: Host Handle.
- * @param[in] req: Control request.
- * @param[in] buf: Data buffer.
- * @return -RTK_ERR_BUSY while in progress, the owner is driven again; RTK_SUCCESS on success; -RTK_ERR_BADARG on
- *         STALL or a torn down host; RTK_FAIL once the retry budget or the control
- *         timeout is spent. A failure is reported only by this value, never by a USBH_EVENT_*.
+ * @param[in] str_idx: String descriptor index, not 0 (the LANGID table).
+ * @param[out] buf: Data stage buffer, DMA aligned, usb_get_dma_len(len, USB_MAX_EP0_SIZE) bytes.
+ * @param[in] len: wLength.
+ * @param[out] rx_len: Bytes received, NULL if not needed.
+ * @note   Blocking: task context, the host task included (EP0 runs inline). Bounded by the requests queued
+ *         before it, then USBH_CTRL_XFER_TIMEOUT_MS, see @ref usbh_ctrl_xfer().
+ * @return The @ref usbh_ctrl_xfer() status.
  */
-int usbh_ctrl_request(usb_host_t *host, usbh_setup_req_t *req, u8 *buf);
+int usbh_ctrl_get_str(usb_host_t *host, u8 str_idx, u8 *buf, u16 len, u32 *rx_len);
+
+/* Transfer operations */
 
 /**
- * @brief  Start one data transfer.
- * @note   An IN transfer reserves whole packets of ep_mps bytes, each adjusted to the DWORD
- *         boundary, so the device may fill up to usb_get_dma_len(xfer_len, ep_mps) bytes of
- *         xfer_buf; the received length may exceed xfer_len by the tail of the last packet.
- *         Set xfer_buf_len to have such a request rejected when the buffer cannot hold it.
+ * @brief  Submit a transfer the core drives up to its completion callback.
+ * @details BULK/INTR: the transfer is started from the host task. A NAK timeout, a retry and the trailing
+ *          ZLP of an N*MPS BULK OUT asked for by USBH_XFER_ZLP are handled by the core; xfer->complete is called
+ *          once with xfer->status and xfer->actual_len.
+ *          INTR: scheduled against the (micro)frame number like ISOC. Submitted from complete, the transfer
+ *          goes out bInterval after the token of the previous one; a NAKed transfer is polled again every
+ *          bInterval, or every pipe max_timeout_tick when longer, until the device answers, or until
+ *          xfer->timeout_ms went by when set. xfer->frame gives the (micro)frame that ended it.
+ *          ISOC: xfer->flags shall carry USBH_XFER_CB_IN_ISR and xfer->len shall not exceed ep_mps * ep_trans.
+ *          Submitted from complete, the transfer keeps the schedule and goes out bInterval after the
+ *          previous one; a submit after a pause, or one that missed its (micro)frame, goes out in the
+ *          next one. INTR and ISOC need the SOF interrupt, see USBH_SOF_INTR.
+ * @note   Task context; ISOC also from its completion or another ISR.
  * @param[in] host: Host Handle.
- * @param[in] pipe: Pipe struct handle.
- * @return 0 on success, non-zero on failure.
+ * @param[in] xfer: Transfer, pipe, buf, len and complete set.
+ * @return RTK_SUCCESS when queued; -RTK_ERR_BUSY while the pipe still carries a transfer;
+ *         -RTK_ERR_BADARG for a bad argument, an unopened or CTRL pipe, a wrong USBH_XFER_CB_IN_ISR, a buffer
+ *         too small or an ISOC length above one service interval; the channel submit error when an ISOC
+ *         transfer due at once can not be issued. No completion follows a failed submit.
  */
-int usbh_xfer_submit(usb_host_t *host, usbh_pipe_t *pipe);
+int usbh_xfer_submit(usb_host_t *host, usbh_xfer_t *xfer);
 
 /**
- * @brief Get the number of bytes actually received by the last IN transfer of a pipe.
- * @note  IN pipes only; not the requested length @ref usbh_pipe_t::xfer_len.
+ * @brief  Withdraw the transfer of a pipe without calling its completion.
+ * @details Synchronous with the completion: on return from task context complete() of this xfer is not
+ *          running and will not run again, so the caller may reset what it touches. The ISR, which calls
+ *          the ISOC completions, runs inside the USB critical section this takes, on SMP as well.
+ * @note   Task context or ISR, never blocks. The channel is not halted: close the pipe before freeing buf.
+ *         Closing the pipe withdraws the transfer as well.
  * @param[in] host: Host Handle.
- * @param[in] pipe: Pipe struct handle.
- * @return Bytes received; 0 if a ZLP was received.
+ * @param[in] xfer: Transfer to withdraw.
+ * @return None
  */
-u32 usbh_pipe_get_xfer_len(usb_host_t *host, usbh_pipe_t *pipe);
-
-/**
- * @brief  Get the number of bytes actually received by the last IN control transfer (EP0 IN data phase).
- * @param[in] host: Host Handle.
- * @return Bytes received; 0 if a ZLP was received.
- */
-u32 usbh_ctrl_get_xfer_len(usb_host_t *host);
-
-/**
- * @brief  Get the LANGID to use as wIndex of a GET_DESCRIPTOR(STRING) request.
- * @details Learned from string descriptor 0 of the attached device during enumeration,
- *          US English (0x0409) when listed or when the device reports none. Ref USB 2.0 9.6.7.
- * @param[in] host: Host Handle.
- * @return LANGID of the attached device.
- */
-u16 usbh_dev_get_lang_id(usb_host_t *host);
-
-/**
- * @brief  Start one transfer and handle result.
- * @param[in] host: Host Handle.
- * @param[in] pipe: Pipe struct handle.
- * @return 0 on success, non-zero on failure.
- */
-int usbh_xfer_process(usb_host_t *host, usbh_pipe_t *pipe);
+void usbh_xfer_cancel(usb_host_t *host, usbh_xfer_t *xfer);
 
 /** @} End of Host_Core_Functions_For_Classes group */
 /** @} End of USB_Host_Functions group */

@@ -3,9 +3,28 @@
 set(USBD_CLASS_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 ameba_list_append(private_includes
-    ${USBD_CLASS_DIR}/../common
+    ${USBD_CLASS_DIR}/../common/core
+    ${USBD_CLASS_DIR}/../common/class
     ${USBD_CLASS_DIR}/core
 )
+
+# Ring buffer shared by the classes that queue frames between the ISR and a task. The path is spelled from
+# c_CMPT_USB_DIR on both sides, so a DRD build that includes device and host class.cmake drops the duplicate
+if(CONFIG_USBD_CDC_ECM OR CONFIG_USBD_CDC_NCM OR CONFIG_USBD_RNDIS OR CONFIG_USBD_UAC OR CONFIG_USBD_UVC)
+    ameba_list_append(private_sources
+        ${c_CMPT_USB_DIR}/common/class/usb_ring_buf.c
+    )
+endif()
+
+# Helpers shared by the Ethernet-carrying CDC classes
+if(CONFIG_USBD_CDC_ECM OR CONFIG_USBD_CDC_NCM)
+    ameba_list_append(private_includes
+        ${USBD_CLASS_DIR}/common/cdc
+    )
+    ameba_list_append(private_sources
+        ${USBD_CLASS_DIR}/common/cdc/usbd_cdc.c
+    )
+endif()
 
 if(CONFIG_USBD_CDC_ACM)
     ameba_list_append(private_includes
@@ -44,7 +63,7 @@ if(CONFIG_USBD_RNDIS)
 endif()
 
 ameba_list_append_if(CONFIG_USBD_COMPOSITE private_includes
-    ${USBD_CLASS_DIR}/composite
+    ${USBD_CLASS_DIR}/common/composite
 )
 
 if(CONFIG_USBD_HID)
@@ -121,11 +140,10 @@ if(CONFIG_USBD_DFU)
     )
 endif()
 
-# New V6 composite framework: always built when CONFIG_USBD_COMPOSITE is enabled
 # Sub-function class drivers (CDC ACM, HID, MSC, UAC, etc.) are each enabled
 # by their own CONFIG_USBD_xxx and linked independently.
 ameba_list_append_if(CONFIG_USBD_COMPOSITE private_sources
-    ${USBD_CLASS_DIR}/composite/usbd_composite.c
+    ${USBD_CLASS_DIR}/common/composite/usbd_composite.c
 )
 
 if(CONFIG_USBD_UVC)

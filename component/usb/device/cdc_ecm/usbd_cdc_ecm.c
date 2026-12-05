@@ -95,8 +95,6 @@ static int usbd_cdc_ecm_data_alt_start(usb_dev_t *dev);
 static void usbd_cdc_ecm_data_alt_stop(usb_dev_t *dev);
 static int usbd_cdc_ecm_intr_in_send(void *data, u16 len);
 static int usbd_cdc_ecm_send_notification(void);
-static inline char usbd_cdc_ecm_char_to_hex(u8 value);
-static void usbd_cdc_ecm_mac_to_str(const u8 *mac, char *mac_str);
 static void usbd_cdc_ecm_set_mac(const u8 *mac);
 static int usbd_cdc_ecm_bulk_send(u8 *buf, u32 len);
 static int usbd_cdc_ecm_tx_enqueue(const u8 *buf, u32 len, u8 block);
@@ -108,7 +106,8 @@ static void usbd_cdc_ecm_trace_task_deinit(void);
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "ECM";
-static const u8 usbd_cdc_ecm_default_mac[6] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};  /**< MAC address */
+/* Locally administered unicast (Ref IEEE 802 9.2): I/G bit 0, U/L bit 1 */
+static const u8 usbd_cdc_ecm_default_mac[USB_CDC_MAC_LEN] = {0x8A, 0x88, 0x88, 0x88, 0x88, 0x88};
 
 /* USB Standard Device Descriptor */
 static const u8 usbd_cdc_ecm_dev_desc[USB_LEN_DEV_DESC] = {
@@ -277,41 +276,6 @@ static usbd_cdc_ecm_dev_t usbd_cdc_ecm_dev;
 /* Private functions ---------------------------------------------------------*/
 
 /**
- * @brief Convert a nibble (0-15) to its ASCII hex character.
- * @param value: Nibble value (0x0-0xF), both callers mask it with 0x0F.
- * @retval ASCII character '0'-'9' or 'A'-'F'.
- */
-static inline char usbd_cdc_ecm_char_to_hex(u8 value)
-{
-	if (value <= 0x9U) {
-		return (char)('0' + value);
-	}
-
-	return (char)('A' + (value - 0xAU));
-}
-
-/**
- * @brief Convert a 6-byte MAC address to a 12-character uppercase hex string.
- * @param mac:     Input MAC address buffer (6 bytes).
- * @param mac_str: Output null-terminated string (must be at least 13 bytes).
- */
-static void usbd_cdc_ecm_mac_to_str(const u8 *mac, char *mac_str)
-{
-	u8 str_index = 0;
-	u8 i;
-
-	for (i = 0; i < 6; i++) {
-		/* high 4 bits */
-		mac_str[str_index++] = usbd_cdc_ecm_char_to_hex((u8)((mac[i] >> 4) & 0x0FU));
-
-		/* low 4 bits */
-		mac_str[str_index++] = usbd_cdc_ecm_char_to_hex((u8)(mac[i] & 0x0FU));
-	}
-
-	mac_str[str_index] = '\0';
-}
-
-/**
  * @brief Set the device MAC address from an external source.
  * @param mac: Pointer to a 6-byte MAC address buffer, never NULL: the only caller falls back
  *             to the default MAC.
@@ -320,11 +284,11 @@ static void usbd_cdc_ecm_set_mac(const u8 *mac)
 {
 	usbd_cdc_ecm_dev_t *ecm = &usbd_cdc_ecm_dev;
 
-	usb_os_memcpy((void *) & (ecm->mac[0]), (const void *)mac, USBD_CDC_ECM_MAC_STR_LEN);
+	usb_os_memcpy((void *) & (ecm->mac[0]), (const void *)mac, USB_CDC_MAC_LEN);
 
 	/* Keep the string form in step: the core holds it by pointer for the iMACAddress
 	   string descriptor, so it is formatted here rather than on each request */
-	usbd_cdc_ecm_mac_to_str(ecm->mac, ecm->mac_str);
+	usbd_cdc_mac_to_str(ecm->mac, ecm->mac_str);
 }
 
 /**
@@ -333,7 +297,7 @@ static void usbd_cdc_ecm_set_mac(const u8 *mac)
  *        (SOF and BULK IN completion), which never run concurrently, so it is the single
  *        consumer of the TX ring buffer and needs no lock even on SMP.
  *        The head frame is copied out of the ring buffer into ecm->bulk_tx_dma_buf
- *        via the public usb_ringbuf_remove_head() API, which also advances the head
+ *        via the public usb_ring_buf_remove_head() API, which also advances the head
  *        and frees the slot.  The DMA then runs from bulk_tx_dma_buf, so it never
  *        references ring buffer node memory and we touch no ring buffer internals.
  *        Because the slot is released here (not in usbd_cdc_ecm_handle_ep_data_in), the
@@ -342,19 +306,19 @@ static void usbd_cdc_ecm_set_mac(const u8 *mac)
 static void usbd_cdc_ecm_bulk_tx_start_from_rb(void)
 {
 	usbd_cdc_ecm_dev_t *ecm = &usbd_cdc_ecm_dev;
-	usb_ringbuf_manager_t *rb = &ecm->bulk_tx_rb;
+	usb_ring_buf_t *rb = &ecm->bulk_tx_rb;
 	u32 frame_len;
 	int ret;
 
-	if (usb_ringbuf_is_empty(rb)) {
+	if (usb_ring_buf_is_empty(rb)) {
 		return;
 	}
 
 	/* Copy the head frame into our private DMA buffer and dequeue it.  This
 	 * advances the ring buffer head, so the slot is immediately reusable by the
 	 * producer; the DMA below reads only bulk_tx_dma_buf, never node memory. */
-	frame_len = usb_ringbuf_remove_head(rb, ecm->bulk_tx_dma_buf,
-										USBD_CDC_ECM_BULK_BUF_MAX_SIZE, NULL);
+	frame_len = usb_ring_buf_remove_head(rb, ecm->bulk_tx_dma_buf,
+										 USBD_CDC_ECM_BULK_BUF_MAX_SIZE, NULL);
 	if (frame_len == 0U) {
 		return;
 	}
@@ -470,7 +434,7 @@ static void usbd_cdc_ecm_data_alt_stop(usb_dev_t *dev)
 	/* Discard any queued frames and reset the endpoint state so the next
 	 * activation starts with a clean TX path.  Only the consumer index moves:
 	 * transmit() may be adding a frame on another core and owns the tail. */
-	usb_ringbuf_drop_all(&ecm->bulk_tx_rb);
+	usb_ring_buf_drop_all(&ecm->bulk_tx_rb);
 	ecm->ep_bulk_in.xfer_state = 0U;
 
 	/* Unblock any transmit() call that is waiting on a ring buffer slot. The semaphore lives
@@ -689,7 +653,7 @@ static int usbd_cdc_ecm_tx_enqueue(const u8 *buf, u32 len, u8 block)
 	if (block != 0U) {
 		tx_timeout_ms = (ecm->cfg->bulk_tx_timeout_ms != 0U) ? ecm->cfg->bulk_tx_timeout_ms : USBD_CDC_ECM_DEFAULT_BULK_TX_TIMEOUT_MS;
 		do {
-			ret = usb_ringbuf_add_tail(&ecm->bulk_tx_rb, buf, len, 1U);
+			ret = usb_ring_buf_add_tail(&ecm->bulk_tx_rb, buf, len, 1U);
 			if (ret == RTK_SUCCESS) {
 				break;
 			}
@@ -707,7 +671,7 @@ static int usbd_cdc_ecm_tx_enqueue(const u8 *buf, u32 len, u8 block)
 			}
 		} while (1);
 	} else {
-		ret = usb_ringbuf_add_tail(&ecm->bulk_tx_rb, buf, len, 1U);
+		ret = usb_ring_buf_add_tail(&ecm->bulk_tx_rb, buf, len, 1U);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "TX drop(%u)\n", len);
 			return -RTK_ERR_BUSY;
@@ -1224,7 +1188,7 @@ static void usbd_cdc_ecm_sof(usb_dev_t *dev)
 	/* TX consumer: start the head frame if BULK IN is idle.  Only the USB ISR starts a
 	 * BULK IN transfer - here and in the completion chain - so the ring buffer has a
 	 * single consumer and no lock is needed against usbd_cdc_ecm_transmit(). */
-	if ((ecm->ep_bulk_in.xfer_state == 0U) && (!usb_ringbuf_is_empty(&ecm->bulk_tx_rb))) {
+	if ((ecm->ep_bulk_in.xfer_state == 0U) && (!usb_ring_buf_is_empty(&ecm->bulk_tx_rb))) {
 		usbd_cdc_ecm_bulk_tx_start_from_rb();
 	}
 
@@ -1520,7 +1484,7 @@ static void usbd_cdc_ecm_trace_thread(void *param)
 					 ecm->notify_state, ecm->notify_retry, ecm->data_alt_setting,
 					 ep_bulk_in->xfer_state, ep_bulk_out->xfer_state, ep_intr_in->xfer_state,
 					 ecm->rx_buf_free, ecm->rx_pending_len, ecm->rx_xfer_idx,
-					 usb_ringbuf_get_count(&ecm->bulk_tx_rb));
+					 usb_ring_buf_get_count(&ecm->bulk_tx_rb));
 			/* Line 2 - monotonic per-path counters; a value frozen across intervals
 			 * pinpoints a wedged path:
 			 *   tx   = usbd_cdc_ecm_transmit() calls   in   = BULK IN  completion ISRs
@@ -1626,7 +1590,7 @@ static int usbd_cdc_ecm_private_init(const usbd_cdc_ecm_cb_t *cb, const usbd_cdc
 	   cleared it; kept explicit so the invariant is visible at init). */
 	ecm->ctrl_req_pending = 0U;
 	/* The core owns the string table, so the same call works in standalone and composite
-	   mode. mac_str is registered by pointer, so it may still be empty here: set_mac()
+	   mode. mac_str is registered by pointer, so it may still be empty here: usbd_cdc_ecm_set_mac()
 	   formats it below, before enumeration can request it. */
 	ecm->mac_str_idx = usbd_add_str(ecm->mac_str);
 	ecm->itf_str_idx = usbd_add_str(cfg->itf_str);
@@ -1634,8 +1598,8 @@ static int usbd_cdc_ecm_private_init(const usbd_cdc_ecm_cb_t *cb, const usbd_cdc
 	ecm->itf_base = 0;
 
 	tx_depth = (cfg->bulk_tx_queue_depth != 0U) ? cfg->bulk_tx_queue_depth : USBD_CDC_ECM_DEFAULT_BULK_TX_QUEUE_DEPTH;
-	if (usb_ringbuf_manager_init(&ecm->bulk_tx_rb, tx_depth,
-								 USBD_CDC_ECM_BULK_BUF_MAX_SIZE, 1) != RTK_SUCCESS) {
+	if (usb_ring_buf_mgr_init(&ecm->bulk_tx_rb, tx_depth,
+							  USBD_CDC_ECM_BULK_BUF_MAX_SIZE, 1) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Init bulk_tx ring buffer fail\n");
 		return -RTK_ERR_NOMEM;
 	}
@@ -1775,7 +1739,7 @@ cleanup_rx_buf0:
 exit:
 	usb_os_mfree((void *)ecm->bulk_tx_dma_buf);
 	ecm->bulk_tx_dma_buf = NULL;
-	usb_ringbuf_manager_deinit(&ecm->bulk_tx_rb);
+	usb_ring_buf_mgr_deinit(&ecm->bulk_tx_rb);
 
 	return ret;
 }
@@ -1888,7 +1852,7 @@ void usbd_cdc_ecm_deinit(void)
 
 	/* No more USB ISR runs against this class.  Free the TX ring buffer and the
 	 * private BULK IN DMA buffer. */
-	usb_ringbuf_manager_deinit(&ecm->bulk_tx_rb);
+	usb_ring_buf_mgr_deinit(&ecm->bulk_tx_rb);
 	usb_os_mfree((void *)ecm->bulk_tx_dma_buf);
 	ecm->bulk_tx_dma_buf = NULL;
 
@@ -1960,7 +1924,7 @@ int usbd_cdc_ecm_transmit(const u8 *buf, u32 len, u8 block)
 	}
 
 	/* Reject invalid frames up front.  A NULL buffer or zero length would be
-	 * accepted by usb_ringbuf_add_tail() but always rejected by usbd_cdc_ecm_bulk_send()
+	 * accepted by usb_ring_buf_add_tail() but always rejected by usbd_cdc_ecm_bulk_send()
 	 * (it returns on buf==NULL / len==0 without starting a transfer), leaving the
 	 * node stuck at the ring buffer head forever - head only advances on XFRC,
 	 * which never fires for an un-started transfer. */

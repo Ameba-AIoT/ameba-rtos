@@ -50,9 +50,10 @@ int usbh_uvc_stream_ctrl_set_video(usbh_uvc_stream_t *stream, u8 probe);
  * @param  stream: UVC streaming interface.
  * @param  probe: 1 to address the Probe control, 0 for the Commit control.
  * @param  request: Request code to issue.
+ * @param  rx_len: Bytes received in request_buf.
  * @return RTK_SUCCESS on success, a RTK error code otherwise.
  */
-int usbh_uvc_stream_ctrl_get_video(usbh_uvc_stream_t *stream, u8 probe, u16 request);
+int usbh_uvc_stream_ctrl_get_video(usbh_uvc_stream_t *stream, u8 probe, u16 request, u32 *rx_len);
 
 /**
  * @brief  Allocate and initialize all runtime resources of a UVC stream.
@@ -104,23 +105,6 @@ void usbh_uvc_stream_free_urb_buffer(usbh_uvc_stream_t *stream);
  * @return RTK_SUCCESS on success, a RTK error code otherwise.
  */
 int usbh_uvc_stream_alloc_urb_buffer(usbh_uvc_stream_t *stream);
-
-/**
- * @brief  Process a Start Of Frame event and resubmit the isochronous IN URBs.
- * @note   ISR context: must not block or allocate.
- * @param  host: Host handle.
- * @return None
- */
-void usbh_uvc_stream_process_sof(usb_host_t *host);
-
-/**
- * @brief  Process a completed isochronous IN transfer and assemble the frame payload.
- * @note   ISR context: must not block or allocate.
- * @param  host: Host handle.
- * @param  pipe_num: Pipe number that completed.
- * @return RTK_SUCCESS on success, a RTK error code otherwise.
- */
-int usbh_uvc_stream_process_completed(usb_host_t *host, u8 pipe_num);
 
 #endif /* USBH_UVC_USE_HW == 0 */
 

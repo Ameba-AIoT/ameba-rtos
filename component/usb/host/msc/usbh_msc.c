@@ -11,9 +11,13 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define MSC_XFER_MAX_TIMEOUT_TICK            100  //sof
+#define MSC_XFER_MAX_TIMEOUT_TICK            100     /**< BUSY budget of a bulk phase in host ticks, after which the core retries a NAKed one */
 #define MSC_CMD_TIMEOUT_PER_BLOCK_MS         10000U  /**< READ/WRITE budget per block before the caller abandons it */
-#define MSC_LUN_INIT_TIMEOUT_MS              10000U  /**< Bound of one LUN's INQUIRY / TEST UNIT READY / READ CAPACITY sequence */
+#define MSC_LUN_INIT_TIMEOUT_MS              10000U  /**< Bound of one LUN init command, and of the polling of a medium becoming ready */
+
+/* Work posted to the worker, usbh_msc_host_t::job */
+#define USBH_MSC_JOB_INIT                    0x01U   /**< Bring the LUNs of the attached device up */
+#define USBH_MSC_JOB_RECOVER                 0x02U   /**< Recover the device from an abandoned READ/WRITE */
 
 /* Private types -------------------------------------------------------------*/
 
@@ -23,21 +27,31 @@
 
 static int usbh_msc_attach(usb_host_t *host);
 static void usbh_msc_detach(usb_host_t *host);
-static void usbh_msc_process(usb_host_t *host, usbh_drv_msg_t *msg);
 static int usbh_msc_setup(usb_host_t *host);
-static void usbh_msc_sof(usb_host_t *host);
-static void usbh_msc_recover_init(usb_host_t *host, usbh_msc_host_t *msc, usbh_msc_lun_t *unit);
-static void usbh_msc_init_failed(usb_host_t *host, usbh_msc_host_t *msc, usbh_msc_lun_t *unit);
-static int usbh_msc_process_rw(u8 lun);
-static u32 usbh_msc_chunk_blocks(const usbh_msc_host_t *msc, u8 lun);
-static void usbh_msc_reopen_pipe(usb_host_t *host, usbh_pipe_t *pipe);
-static void usbh_msc_finish_cmd(usbh_msc_host_t *msc, int result);
-static u32 usbh_msc_fsm_snapshot(const usbh_msc_host_t *msc);
-static void usbh_msc_process_abort(usb_host_t *host, usbh_msc_host_t *msc);
-static int usbh_msc_clear_halt_failed(usbh_msc_host_t *msc);
-static int usbh_msc_clear_halt(usb_host_t *host, u8 ep_addr);
-static void usbh_msc_start_failed(usb_host_t *host, usbh_msc_host_t *msc, const usbh_pipe_t *pipe);
-static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 length, u8 cmd);
+static bool usbh_msc_owns(const usbh_msc_host_t *msc);
+static void usbh_msc_post_job(usbh_msc_host_t *msc, u8 job, u32 gen);
+static void usbh_msc_bulk_done(usb_host_t *host, usbh_xfer_t *xfer);
+static int usbh_msc_bot_submit(usb_host_t *host, usbh_xfer_t *xfer, u8 *buf, u32 len, u32 buf_len);
+static int usbh_msc_bot_submit_csw(usb_host_t *host, usbh_msc_host_t *msc);
+static int usbh_msc_bot_submit_data(usb_host_t *host, usbh_msc_host_t *msc);
+static void usbh_msc_bot_end(usbh_msc_host_t *msc, u8 phase, int status);
+static void usbh_msc_bot_abort(usbh_msc_host_t *msc);
+static void usbh_msc_reopen_pipe(usbh_msc_host_t *msc, usbh_pipe_t *pipe);
+static int usbh_msc_clear_halt(usbh_msc_host_t *msc, usbh_pipe_t *pipe);
+static int usbh_msc_bot_recover(usbh_msc_host_t *msc, u8 halt);
+static usb_msc_bot_csw_state_t usbh_msc_decode_csw(void);
+static int usbh_msc_bot_wait(usbh_msc_host_t *msc, u32 end_ms);
+static int usbh_msc_bot_start(usbh_msc_host_t *msc, u8 csw);
+static bool usbh_msc_worker_own(usbh_msc_host_t *msc, u32 gen);
+static int usbh_msc_recover_init(usbh_msc_host_t *msc, usbh_msc_lun_t *unit);
+static int usbh_msc_lun_init(usbh_msc_host_t *msc, u8 lun);
+static bool usbh_msc_init_luns(usbh_msc_host_t *msc);
+static void usbh_msc_recover_cmd(usbh_msc_host_t *msc);
+static void usbh_msc_worker_thread(void *param);
+static u32 usbh_msc_chunk_blocks(const usbh_msc_host_t *msc, u8 lun, u32 remain);
+static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 length);
+static void usbh_msc_free(usbh_msc_host_t *msc);
+static void usbh_msc_worker_stop(usbh_msc_host_t *msc);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -57,14 +71,13 @@ static const usbh_dev_id_t msc_devs[] = {
 	},
 };
 
-/* USB Host MSC class driver */
+/* USB Host MSC class driver. The BOT phases are chained by the bulk completions, the commands run in
+ * the calling thread or the worker. */
 static const usbh_class_driver_t usbh_msc_driver = {
 	.id_table = msc_devs,
 	.attach = usbh_msc_attach,
 	.detach = usbh_msc_detach,
 	.setup = usbh_msc_setup,
-	.process = usbh_msc_process,
-	.sof = usbh_msc_sof,
 };
 
 static usbh_msc_host_t usbh_msc_host;
@@ -84,7 +97,6 @@ static int usbh_msc_attach(usb_host_t *host)
 	usbh_itf_t *itf_data;
 	usbh_ep_desc_t *ep_desc;
 	usbh_msc_host_t *msc = &usbh_msc_host;
-	usb_msc_bot_cbw_t *cbw = msc->hbot.cbw;
 	usbh_itf_desc_t *msc_itf_desc;
 	usbh_pipe_t *bulk_out = &msc->bulk_out;
 	usbh_pipe_t *bulk_in = &msc->bulk_in;
@@ -94,13 +106,21 @@ static int usbh_msc_attach(usb_host_t *host)
 	dev_id.bInterfaceSubClass = USBH_MSC_TRANSPARENT;
 	dev_id.bInterfaceProtocol = USBH_MSC_BOT;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_INFO;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 
 	if (itf_data == NULL) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get itf desc fail\n");
 	} else {
 		msc_itf_desc = itf_data->itf_desc_array;
+		/* A command owner of the previous device may still reopen a pipe: it leaves them alone once
+		   gen moved, which pipe_lock orders against the opens below */
+		usb_os_lock(msc->hbot.pipe_lock);
+		usb_os_enter_critical();
+		msc->gen++;
+		msc->state = MSC_INIT;
+		msc->job = 0U;
 		msc->host = host;
+		usb_os_exit_critical();
 
 		/* Set data in/out endpoints. ep_desc_array holds exactly bNumEndpoints
 		   entries, so bound the loop by bNumEndpoints to avoid an out-of-bounds read.
@@ -136,23 +156,11 @@ static int usbh_msc_attach(usb_host_t *host)
 			goto open_fail;
 		}
 
+		usb_os_unlock(msc->hbot.pipe_lock);
 		msc->itf_num = msc_itf_desc->bInterfaceNumber;
-		msc->current_lun = 0U;
-		msc->state = MSC_INIT;
-		msc->sof_tick = usbh_tick_get(host);
-		msc->lun_ms = usb_os_get_timestamp_ms();
-		msc->init_recovery = 0U;
-		msc->req_state = MSC_REQ_IDLE;
 
-		cbw->field.dCBWSignature = USB_MSC_CBW_SIGN;
-		msc->hbot.tag_counter = USB_BOT_CBW_TAG;
-		cbw->field.dCBWTag = msc->hbot.tag_counter;
-		msc->hbot.state = BOT_SEND_CBW;
-		msc->bulk_out.xfer_state = USBH_PIPE_XFER_START;
-		msc->hbot.cmd_state = BOT_CMD_SEND;
-		msc->hbot.reset_recovery = 0U;
-
-		/* De-Initialize LUNs information */
+		/* De-Initialize LUNs information. A command of the previous device writes a unit only
+		   while its gen is current, see usbh_msc_owns(). */
 		usb_os_memset((void *)msc->unit, 0, sizeof(msc->unit));
 
 		if ((msc->cb != NULL) && (msc->cb->attached != NULL)) {
@@ -164,6 +172,7 @@ static int usbh_msc_attach(usb_host_t *host)
 	return status;
 
 open_fail:
+	usb_os_unlock(msc->hbot.pipe_lock);
 	/* Roll back any pipe already opened (guard with pipe_num: only close open pipes) */
 	if (bulk_in->pipe_num != 0U) {
 		usbh_pipe_close(host, bulk_in);
@@ -172,8 +181,7 @@ open_fail:
 		usbh_pipe_close(host, bulk_out);
 	}
 	/* No detach() follows a failed attach(): drop the host handle as detach() does, or
-	   usbh_msc_is_ready() and the LUN getters report the previous device on the setup of
-	   another class of this one */
+	   the LUN getters report the previous device on the setup of another class of this one */
 	usb_os_enter_critical();
 	msc->host = NULL;
 	usb_os_exit_critical();
@@ -182,538 +190,283 @@ open_fail:
 
 /**
   * @brief  Detach callback.
+  * @note   Host task. The command owner, a READ/WRITE caller or the worker, is woken and leaves with
+  *         -RTK_ERR_IO: its gen is stale from here on, so it touches neither the pipes nor the units.
+  *         Its EP0 requests were ended by the core before this callback.
   * @param  host: Host handle
   * @retval None
   */
 static void usbh_msc_detach(usb_host_t *host)
 {
 	usbh_msc_host_t *msc = &usbh_msc_host;
-	usbh_pipe_t *bulk_out = &msc->bulk_out;
-	usbh_pipe_t *bulk_in = &msc->bulk_in;
 
 	if ((msc->cb != NULL) && (msc->cb->detached != NULL)) {
 		msc->cb->detached();
 	}
 
-	if (bulk_in->pipe_num != 0U) {
-		usbh_pipe_close(host, bulk_in);
-	}
-
-	if (bulk_out->pipe_num != 0U) {
-		usbh_pipe_close(host, bulk_out);
-	}
-
-	/* The pipes are halted above, so no DMA still targets the bounce buffer, which is kept
-	   for the next attach. Dropping the host handle in the critical section that also guards
-	   publishing a READ/WRITE, see usbh_msc_xfer(), orders the two: a command published
-	   before is ended just below, a later one is refused, so none is left with no process()
-	   to run it. */
+	/* Under pipe_lock, so an owner already past its gen check ends its pipe operation first */
+	usb_os_lock(msc->hbot.pipe_lock);
 	usb_os_enter_critical();
+	msc->gen++;
 	msc->host = NULL;
+	msc->state = MSC_INIT;
+	msc->job = 0U;
+	/* Same task as the completions: none drives the command any more */
+	msc->hbot.phase = BOT_PHASE_ABORTED;
 	usb_os_exit_critical();
 
-	/* A READ/WRITE in flight will never complete now: end it so its caller returns at once
-	   instead of waiting out its whole timeout. detach() runs in the host task, the same
-	   context as process(), so it cannot race the command it ends. */
-	usbh_msc_finish_cmd(msc, -RTK_ERR_IO);
+	/* The pipes are halted, so no DMA still targets the bounce buffer, which is kept for the next attach */
+	if (msc->bulk_in.pipe_num != 0U) {
+		usbh_pipe_close(host, &msc->bulk_in);
+	}
+	if (msc->bulk_out.pipe_num != 0U) {
+		usbh_pipe_close(host, &msc->bulk_out);
+	}
+	usb_os_unlock(msc->hbot.pipe_lock);
+
+	usb_os_sema_give(msc->hbot.phase_sema);
 }
 
 /**
-  * @brief  Standard control requests handling callback
+  * @brief  Setup callback: GET MAX LUN, then hand the LUN init to the worker
+  * @note   Host task: the request is waited for in place. It is optional, Ref BOT 3.2: a device that
+  *         STALLs it, or fails it otherwise, is taken as having one logical unit.
   * @param  host: Host handle
-  * @retval Status
+  * @retval RTK_SUCCESS
   */
 static int usbh_msc_setup(usb_host_t *host)
 {
-	int status = -RTK_ERR_BUSY;
 	usbh_setup_req_t setup;
 	usbh_msc_host_t *msc = &usbh_msc_host;
+	u32 rx_len = 0U;
+	int ret;
 
-	/* Issue GetMaxLUN request */
-	setup.req.bmRequestType = USB_D2H | USB_REQ_TYPE_CLASS
-							  | USB_REQ_RECIPIENT_INTERFACE;
+	setup.req.bmRequestType = USB_D2H | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
 	setup.req.bRequest = USB_MSC_REQUEST_GET_MAX_LUN;
 	setup.req.wValue = 0U;
 	setup.req.wIndex = msc->itf_num;
 	setup.req.wLength = 1U;
-	status = usbh_ctrl_request(host, &setup, msc->max_lun_buf);
-	/* When devices do not support the GetMaxLun request, this should
-	   be considered as only one logical unit is supported. The request is optional
-	   (Ref BOT 3.2), so a timeout or a transfer error falls back the same way */
-	if ((status == -RTK_ERR_BADARG) || (status == RTK_FAIL)) {
-		if (status == RTK_FAIL) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "GetMaxLUN fail, 1 LUN\n");
+	ret = usbh_ctrl_xfer(host, &setup, msc->max_lun_buf, &rx_len, 0U);
+	if ((ret != RTK_SUCCESS) || (rx_len == 0U)) {
+		if (ret != -RTK_ERR_USB_STALL) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "GetMaxLUN fail %d, 1 LUN\n", ret);
 		}
 		msc->max_lun_buf[0] = 0U;
-		status = RTK_SUCCESS;
 	}
 
-	if (status == RTK_SUCCESS) {
-		msc->max_lun = *(msc->max_lun_buf);
-		/* GetMaxLUN returns the highest 0-based LUN index, so the LUN count is
-		   bMaxLUN + 1. Clamp the count to the unit[] capacity. Using >= is
-		   required: at bMaxLUN == USBH_MSC_MAX_LUN, bMaxLUN + 1 would overflow
-		   the array. This evaluates to min(bMaxLUN + 1, USBH_MSC_MAX_LUN). */
-		msc->max_lun = (msc->max_lun >= USBH_MSC_MAX_LUN) ? USBH_MSC_MAX_LUN : (msc->max_lun + 1U);
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Max lun %d\n", msc->max_lun);
-	}
+	/* GetMaxLUN returns the highest 0-based LUN index, so the LUN count is
+	   bMaxLUN + 1. Clamp the count to the unit[] capacity. Using >= is
+	   required: at bMaxLUN == USBH_MSC_MAX_LUN, bMaxLUN + 1 would overflow
+	   the array. This evaluates to min(bMaxLUN + 1, USBH_MSC_MAX_LUN). */
+	msc->max_lun = msc->max_lun_buf[0];
+	msc->max_lun = (msc->max_lun >= USBH_MSC_MAX_LUN) ? USBH_MSC_MAX_LUN : (msc->max_lun + 1U);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Max lun %d\n", msc->max_lun);
 
-	return status;
+	usbh_msc_post_job(msc, USBH_MSC_JOB_INIT, msc->gen);
+
+	return RTK_SUCCESS;
 }
 
 /**
-  * @brief  State machine handling callback
-  * @param  host: Host handle
-  * @param  msg: USB host driver message
+  * @brief  Whether the caller still owns the command of the device it started on
+  * @param  msc: Msc host handle
+  * @retval true while no detach, re-attach or deinit came in between
+  */
+static bool usbh_msc_owns(const usbh_msc_host_t *msc)
+{
+	return (msc->gen == msc->hbot.cmd_gen) && (msc->host != NULL);
+}
+
+/**
+  * @brief  Post work to the worker
+  * @param  msc: Msc host handle
+  * @param  job: USBH_MSC_JOB_xxx
+  * @param  gen: gen of the device the job is for
   * @retval None
   */
-static void usbh_msc_process(usb_host_t *host, usbh_drv_msg_t *msg)
+static void usbh_msc_post_job(usbh_msc_host_t *msc, u8 job, u32 gen)
 {
-	UNUSED(msg);
-
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	int scsi_status = -RTK_ERR_BUSY;
-	u32 snap;
-
-	switch (msc->state) {
-	case MSC_INIT:
-		if ((msc->current_lun < msc->max_lun) && ((msc->bulk_in.pipe_num == 0U) || (msc->bulk_out.pipe_num == 0U))) {
-			/* A failed reopen left no bulk pipe: pipe 0 is EP0, so no CBW may be sent. Retire
-			   this LUN as an exhausted recovery does, so the init still ends and setup() runs. */
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Lun %d no bulk pipe\n", msc->current_lun);
-			msc->unit[msc->current_lun].error = MSC_ERROR;
-			msc->unit[msc->current_lun].retired = 1U;
-			msc->unit[msc->current_lun].state = MSC_IDLE;
-			msc->current_lun++;
-			usbh_notify(host, 0, &usbh_msc_driver);
-		} else if (msc->current_lun < msc->max_lun) {
-			usbh_msc_lun_t *unit = &msc->unit[msc->current_lun];
-
-			/* A device that keeps NAKing or failing one of these commands must not hold the
-			   attach forever: escalate the recovery, see usbh_msc_recover_init(). */
-			if ((u32)(usb_os_get_timestamp_ms() - msc->lun_ms) > MSC_LUN_INIT_TIMEOUT_MS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "Lun %d init timeout, unit %d, bot %d/%d, in %d/%d, out %d/%d\n", msc->current_lun, unit->state,
-						 msc->hbot.state, msc->hbot.cmd_state, msc->bulk_in.xfer_state, usbh_get_urb_state(host, &msc->bulk_in),
-						 msc->bulk_out.xfer_state, usbh_get_urb_state(host, &msc->bulk_out));
-				usbh_msc_recover_init(host, msc, unit);
-				break;
-			}
-
-			snap = usbh_msc_fsm_snapshot(msc);
-			unit->error = MSC_NOT_READY;
-			/* Switch MSC REQ state machine */
-			switch (unit->state) {
-			case MSC_INIT:
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Lun %d\n", msc->current_lun);
-				unit->state = MSC_READ_INQUIRY;
-				break;
-
-			case MSC_READ_INQUIRY:
-				scsi_status = usbh_msc_scsi_inquiry(msc, (u8)msc->current_lun, &unit->inquiry);
-
-				if (scsi_status == RTK_SUCCESS) {
-					unit->state = MSC_TEST_UNIT_READY;
-				}
-				if (scsi_status == RTK_FAIL) {
-					unit->state = MSC_REQUEST_SENSE;
-				} else {
-					if (scsi_status == -RTK_ERR_IO) {
-						usbh_msc_init_failed(host, msc, unit);
-					}
-				}
-				break;
-
-			case MSC_TEST_UNIT_READY:
-				scsi_status = usbh_msc_scsi_test_unit_ready(msc, (u8)msc->current_lun);
-
-				if (scsi_status == RTK_SUCCESS) {
-					unit->state = MSC_READ_CAPACITY10;
-					unit->error = MSC_OK;
-				}
-				if (scsi_status == RTK_FAIL) {
-					/* Media not ready, so try to check again during 10s */
-					unit->state = MSC_REQUEST_SENSE;
-					unit->error = MSC_NOT_READY;
-				} else {
-					if (scsi_status == -RTK_ERR_IO) {
-						usbh_msc_init_failed(host, msc, unit);
-					}
-				}
-				break;
-
-			case MSC_READ_CAPACITY10:
-				scsi_status = usbh_msc_scsi_read_capacity(msc, (u8)msc->current_lun, &unit->capacity);
-
-				if (scsi_status == RTK_SUCCESS) {
-					unit->state = MSC_IDLE;
-					unit->error = MSC_OK;
-					msc->current_lun++;
-				} else if (scsi_status == RTK_FAIL) {
-					unit->state = MSC_REQUEST_SENSE;
-				} else if (scsi_status == -RTK_ERR_BADARG) {
-					/* The medium geometry is unusable, so no legal READ10/WRITE10 CBW can ever
-					   be built for this LUN. Retire it here, which keeps it out of
-					   usbh_msc_is_unit_ready(), instead of re-issuing the same command. */
-					unit->error = MSC_ERROR;
-					unit->state = MSC_UNRECOVERED_ERROR;
-				} else {
-					if (scsi_status == -RTK_ERR_IO) {
-						usbh_msc_init_failed(host, msc, unit);
-					}
-				}
-				break;
-
-			case MSC_REQUEST_SENSE:
-				scsi_status = usbh_msc_scsi_request_sense(msc, (u8)msc->current_lun, &unit->sense);
-
-				if (scsi_status == RTK_SUCCESS) {
-					if ((unit->sense.key == SCSI_SENSE_KEY_UNIT_ATTENTION) ||
-						(unit->sense.key == SCSI_SENSE_KEY_NOT_READY)) {
-
-						/* Keep polling a becoming-ready medium; the LUN budget above ends it. */
-						if ((u32)(usb_os_get_timestamp_ms() - msc->lun_ms) <= MSC_LUN_INIT_TIMEOUT_MS) {
-							unit->state = MSC_TEST_UNIT_READY;
-							break;
-						}
-					}
-
-					unit->state = MSC_IDLE;
-					msc->current_lun++;
-				}
-				if (scsi_status == RTK_FAIL) {
-					RTK_LOGS(TAG, RTK_LOG_WARN, "Device not ready\n");
-					unit->state = MSC_UNRECOVERED_ERROR;
-				} else {
-					if (scsi_status == -RTK_ERR_IO) {
-						usbh_msc_init_failed(host, msc, unit);
-					}
-				}
-				break;
-
-			case MSC_UNRECOVERED_ERROR:
-				msc->current_lun++;
-				break;
-
-			default:
-				break;
-			}
-
-			/* As for READ/WRITE, re-run only after a step moved the FSM: a BUSY step waiting on
-			   a transfer is woken by its completion or by the SOF tick, not by spinning here. */
-			if ((scsi_status != -RTK_ERR_BUSY) || (usbh_msc_fsm_snapshot(msc) != snap) || (msc->current_lun >= msc->max_lun)) {
-				if (msc->current_lun < msc->max_lun) {
-					/* A step that moved restarts the stall budget */
-					msc->lun_ms = usb_os_get_timestamp_ms();
-				}
-				usbh_notify(host, 0, &usbh_msc_driver);
-			}
-		} else {
-			msc->current_lun = 0U;
-			msc->state = MSC_IDLE;
-
-			usbh_notify(host, 0, &usbh_msc_driver);
-			if ((msc->cb != NULL) && (msc->cb->setup != NULL)) {
-				msc->cb->setup();
-			}
-		}
-		break;
-
-	case MSC_IDLE:
-		break;
-
-	case MSC_READ:
-	case MSC_WRITE:
-		/* The BOT FSM is advanced only here, in the host task: the bulk URB completions and
-		   the EP0 completions of the recovery requests are routed back to this driver, and
-		   only this context may issue an EP0 request once the class is ready. */
-		if ((msc->bulk_in.pipe_num == 0U) || (msc->bulk_out.pipe_num == 0U)) {
-			/* A failed reopen left no bulk pipe: pipe 0 is EP0, so nothing may be sent. */
-			usbh_msc_finish_cmd(msc, -RTK_ERR_IO);
-			break;
-		}
-		snap = usbh_msc_fsm_snapshot(msc);
-		scsi_status = usbh_msc_process_rw(msc->current_lun);
-		if (scsi_status != -RTK_ERR_BUSY) {
-			usbh_msc_finish_cmd(msc, scsi_status);
-		} else if (usbh_msc_fsm_snapshot(msc) != snap) {
-			/* Re-run only after a step really moved the FSM: an unchanged BUSY step is waiting
-			   for a completion, which notifies on its own, or for the SOF timeout tick. */
-			usbh_notify(host, 0, &usbh_msc_driver);
-		} else {
-			/* waiting for an event */
-		}
-		break;
-
-	case MSC_ABORT:
-		usbh_msc_process_abort(host, msc);
-		break;
-
-	default:
-		break;
-	}
+	usb_os_enter_critical();
+	msc->job |= job;
+	msc->job_gen = gen;
+	usb_os_exit_critical();
+	usb_os_sema_give(msc->worker_sema);
 }
 
 /**
-  * @brief  Escalate the recovery of a LUN init that ran out of its budget.
-  * @note   Ref BOT 5.3.4: first a Bulk-Only Mass Storage Reset with both halts cleared, after
-  *         which the SCSI layer re-issues the very command that stalled. If that does not help
-  *         either, the device is reset and enumerated again (usbh_dev_reset()), which brings
-  *         this driver back through detach() and attach(). Only when the core refuses that
-  *         too is the LUN retired, so usbh_msc_is_unit_ready() reports it unusable and setup()
-  *         still runs.
+  * @brief  Submit the transfer of a BOT phase
+  * @note   Host task from a completion, or the command owner. A refused submit fails the phase.
+  * @param  host: Host handle
+  * @param  xfer: bulk_in_xfer or bulk_out_xfer
+  * @param  buf: Phase buffer
+  * @param  len: Phase length
+  * @param  buf_len: Capacity of buf for an IN phase, 0 for an OUT one
+  * @retval usbh_xfer_submit() status
+  */
+static int usbh_msc_bot_submit(usb_host_t *host, usbh_xfer_t *xfer, u8 *buf, u32 len, u32 buf_len)
+{
+	xfer->buf = buf;
+	xfer->len = len;
+	xfer->buf_len = buf_len;
+	xfer->timeout_ms = 0U;
+	return usbh_xfer_submit(host, xfer);
+}
+
+/**
+  * @brief  Submit the CSW read of the current command
   * @param  host: Host handle
   * @param  msc: Msc host handle
-  * @param  unit: LUN whose init timed out
+  * @retval usbh_xfer_submit() status
+  */
+static int usbh_msc_bot_submit_csw(usb_host_t *host, usbh_msc_host_t *msc)
+{
+	return usbh_msc_bot_submit(host, &msc->bulk_in_xfer, msc->hbot.csw->data, USB_MSC_CSW_LEN, USBH_BOT_CSW_BUF_LENGTH);
+}
+
+/**
+  * @brief  Submit the data phase of the current command, or its CSW read when it has none
+  * @param  host: Host handle
+  * @param  msc: Msc host handle
+  * @retval usbh_xfer_submit() status
+  */
+static int usbh_msc_bot_submit_data(usb_host_t *host, usbh_msc_host_t *msc)
+{
+	usb_msc_bot_cbw_t *cbw = msc->hbot.cbw;
+	u32 len = cbw->field.dCBWDataTransferLength;
+
+	if (len == 0U) {
+		msc->hbot.phase = BOT_PHASE_CSW;
+		return usbh_msc_bot_submit_csw(host, msc);
+	}
+
+	msc->hbot.phase = BOT_PHASE_DATA;
+	if ((cbw->field.bmCBWFlags & USB_REQ_DIR_MASK) == USB_D2H) {
+		/* hbot.data serves the small commands; a READ(10) chunk is a whole number of blocks,
+		   so of packets, inside the bounce buffer */
+		return usbh_msc_bot_submit(host, &msc->bulk_in_xfer, msc->hbot.pbuf, len,
+								   (msc->hbot.pbuf == msc->hbot.data) ? USBH_BOT_DATA_LENGTH : msc->hbot.bounce_len);
+	}
+
+	return usbh_msc_bot_submit(host, &msc->bulk_out_xfer, msc->hbot.pbuf, len, 0U);
+}
+
+/**
+  * @brief  End the current phase for the command owner and wake it
+  * @param  msc: Msc host handle
+  * @param  phase: BOT_PHASE_DONE, BOT_PHASE_ERROR or BOT_PHASE_RESET
+  * @param  status: Transfer status of the failed phase
   * @retval None
   */
-static void usbh_msc_recover_init(usb_host_t *host, usbh_msc_host_t *msc, usbh_msc_lun_t *unit)
+static void usbh_msc_bot_end(usbh_msc_host_t *msc, u8 phase, int status)
 {
+	if (phase != BOT_PHASE_DONE) {
+		msc->hbot.err_phase = msc->hbot.phase;
+		msc->hbot.err_status = status;
+	}
+	msc->hbot.phase = phase;
+	usb_os_sema_give(msc->hbot.phase_sema);
+}
+
+/**
+  * @brief  BULK IN/OUT completion of a BOT phase: start the next phase, or wake the command owner
+  * @note   Host task. No blocking and no EP0 request here: a failed phase is resolved by the owner.
+  *         A command its owner abandoned or that belongs to a left device is not driven any more.
+  * @param  host: Host handle
+  * @param  xfer: Completed transfer
+  * @retval None
+  */
+static void usbh_msc_bulk_done(usb_host_t *host, usbh_xfer_t *xfer)
+{
+	usbh_msc_host_t *msc = &usbh_msc_host;
+	usb_msc_bot_cbw_t *cbw = msc->hbot.cbw;
+	u8 active;
+	u8 phase;
 	int ret;
 
-	/* Halt both bulk channels first, so no stale transfer of the stalled command completes
-	   into what follows. */
-	usbh_msc_reopen_pipe(host, &msc->bulk_in);
-	usbh_msc_reopen_pipe(host, &msc->bulk_out);
-	msc->lun_ms = usb_os_get_timestamp_ms();
-
-	if (msc->init_recovery == 0U) {
-		msc->init_recovery = 1U;
-		/* The SCSI step stays at BOT_CMD_BUSY, so it resumes from BOT_SEND_CBW with the
-		   same CBW once the recovery is over. */
-		msc->hbot.reset_recovery = 0U;
-		msc->hbot.state = BOT_UNRECOVERED_ERROR;
-		msc->hbot.cmd_state = BOT_CMD_BUSY;
-		usbh_notify(host, 0, &usbh_msc_driver);
+	/* Excludes usbh_msc_bot_abort(): either it sees ABORTED below, or the owner waits until it returned */
+	usb_os_lock(msc->hbot.cb_lock);
+	usb_os_enter_critical();
+	phase = msc->hbot.phase;
+	usb_os_exit_critical();
+	active = ((phase == BOT_PHASE_CBW) || (phase == BOT_PHASE_DATA) || (phase == BOT_PHASE_CSW)) ? 1U : 0U;
+	if (active == 0U) {
+		usb_os_unlock(msc->hbot.cb_lock);
 		return;
 	}
 
-	msc->hbot.reset_recovery = 0U;
-	msc->hbot.state = BOT_SEND_CBW;
-	msc->hbot.cmd_state = BOT_CMD_SEND;
-	msc->bulk_out.xfer_state = USBH_PIPE_XFER_START;
-
-	ret = usbh_dev_reset();
-	if ((ret == RTK_SUCCESS) || (ret == -RTK_ERR_BUSY)) {
-		/* detach() comes next from the host task; nothing is driven until then. */
-		msc->state = MSC_IDLE;
-		return;
-	}
-
-	unit->error = MSC_ERROR;
-	unit->retired = 1U;
-	unit->state = MSC_IDLE;
-	msc->current_lun++;
-	usbh_notify(host, 0, &usbh_msc_driver);
-}
-
-/**
-  * @brief  Handle a LUN init command that failed for good.
-  * @note   A SCSI step reports -RTK_ERR_IO only when BOT Reset Recovery itself failed, so that
-  *         step of usbh_msc_recover_init() is spent: go on to the next one at once instead of
-  *         parking the unit until the LUN budget runs out.
-  * @param  host: Host handle
-  * @param  msc: Msc host handle
-  * @param  unit: LUN whose init failed
-  * @retval None
-  */
-static void usbh_msc_init_failed(usb_host_t *host, usbh_msc_host_t *msc, usbh_msc_lun_t *unit)
-{
-	RTK_LOGS(TAG, RTK_LOG_ERROR, "Lun %d init fail, unit %d\n", msc->current_lun, unit->state);
-	msc->init_recovery = 1U;
-	usbh_msc_recover_init(host, msc, unit);
-}
-
-/**
-  * @brief  Pack the FSM fields one READ/WRITE step can change, to tell progress from waiting.
-  * @param  msc: Msc host handle
-  * @retval Snapshot value
-  */
-static u32 usbh_msc_fsm_snapshot(const usbh_msc_host_t *msc)
-{
-	/* LUN init steps current_lun past the last unit once it is done with it: there is no unit
-	   state to take then, and unit[] holds no more entries */
-	u32 unit_state = (msc->current_lun < msc->max_lun) ? (u32)msc->unit[msc->current_lun].state : 0U;
-
-	return ((u32)msc->hbot.state) | ((u32)msc->hbot.cmd_state << 8U) | (unit_state << 16U) |
-		   ((u32)msc->bulk_in.xfer_state << 24U) | ((u32)msc->bulk_out.xfer_state << 28U);
-}
-
-/**
-  * @brief  Abandon the in-flight READ/WRITE through BOT Reset Recovery.
-  * @note   Ref BOT 5.3.4: Bulk-Only Mass Storage Reset, then CLEAR_FEATURE(ENDPOINT_HALT) on
-  *         Bulk-In and then on Bulk-Out. The first pass halts both bulk channels, so no DMA is
-  *         left on the bounce buffer, and releases the caller at once: the recovery takes three EP0 requests, each
-  *         bounded only by USBH_CTRL_XFER_TIMEOUT_MS of the host core, so a device that keeps NAKing them must not
-  *         keep the caller waiting that long. The recovery then goes on in the background, with req_state = MSC_REQ_RESET
-  *         marking the caller as released and msc->state left at MSC_ABORT, so a new command is
-  *         refused until the device is back in a known state.
-  *         An EP0 request of the abandoned command may still be in flight, and EP0 carries one
-  *         request at a time, so that request is driven to its end first.
-  * @param  host: Host handle
-  * @param  msc: Msc host handle
-  * @retval None
-  */
-static void usbh_msc_process_abort(usb_host_t *host, usbh_msc_host_t *msc)
-{
-	u8 bot_state = msc->hbot.state;
-	u8 release = 0U;
-	int status;
-
-	if (msc->req_state != MSC_REQ_RESET) {
-		/* Halt both bulk channels: from here on no DMA can touch the bounce buffer, and no READ
-		   data is copied to the caller, so it may return. Their toggles are reset as well, which
-		   matches the device once the recovery below clears both halts. */
-		usbh_msc_reopen_pipe(host, &msc->bulk_in);
-		usbh_msc_reopen_pipe(host, &msc->bulk_out);
-
-		usb_os_enter_critical();
-		if (msc->state == MSC_ABORT) {
-			msc->hbot.cmd_result = -RTK_ERR_TIMEOUT;
-			msc->req_state = MSC_REQ_RESET;
-			release = 1U;
+	if (xfer->status != RTK_SUCCESS) {
+		usbh_msc_bot_end(msc, BOT_PHASE_ERROR, xfer->status);
+	} else if (phase == BOT_PHASE_CBW) {
+		ret = usbh_msc_bot_submit_data(host, msc);
+		if (ret != RTK_SUCCESS) {
+			usbh_msc_bot_end(msc, BOT_PHASE_RESET, ret);
 		}
-		usb_os_exit_critical();
-
-		if (release != 0U) {
-			usb_os_sema_give(msc->hbot.cmd_done_sema);
+	} else if (phase == BOT_PHASE_DATA) {
+		if (xfer == &msc->bulk_in_xfer) {
+			/* Captured here, the CSW read reuses this xfer. BOT 6.7 case 5 (Hi > Di) is legal */
+			msc->hbot.rx_data_len = xfer->actual_len;
 		}
-
-		/* No EP0 request of the abandoned command pending: start the full recovery now. */
-		if ((bot_state != BOT_ERROR_IN) && (bot_state != BOT_ERROR_OUT) && (bot_state != BOT_UNRECOVERED_ERROR)) {
-			msc->hbot.reset_recovery = 0U;
-			msc->hbot.state = BOT_UNRECOVERED_ERROR;
-		}
-		usbh_notify(host, 0, &usbh_msc_driver);
-		return;
-	}
-
-	status = usbh_msc_bot_process(host, msc->current_lun);
-
-	if (msc->hbot.state == BOT_SEND_CBW) {
-		/* Full recovery over: either both halts cleared, or the device refused it for good. */
-		RTK_LOGS(TAG, RTK_LOG_WARN, "Abort end %d\n", status);
-		msc->hbot.reset_recovery = 0U;
-		msc->hbot.cmd_state = BOT_CMD_SEND;
-		msc->bulk_out.xfer_state = USBH_PIPE_XFER_START;
-		usbh_msc_finish_cmd(msc, -RTK_ERR_TIMEOUT);
-		if (status == -RTK_ERR_IO) {
-			/* BOT 5.3.4 leaves no further recovery than a port reset: have the core reset and
-			   re-enumerate the device. Only if it refuses is the LUN retired, so every later
-			   command is refused rather than sent to a device in an unknown state. Re-attach
-			   clears it. */
-			status = usbh_dev_reset();
-			if ((status != RTK_SUCCESS) && (status != -RTK_ERR_BUSY)) {
-				msc->unit[msc->current_lun].error = MSC_ERROR;
-				msc->unit[msc->current_lun].retired = 1U;
+		if (msc->hbot.rx_data_len > cbw->field.dCBWDataTransferLength) {
+			/* BOT 6.7.2 case 7 (Hi < Di): more than asked for, a phase error. The data are not passed on. */
+			msc->hbot.rx_data_len = 0U;
+			usbh_msc_bot_end(msc, BOT_PHASE_RESET, -RTK_ERR_IO);
+		} else {
+			msc->hbot.phase = BOT_PHASE_CSW;
+			ret = usbh_msc_bot_submit_csw(host, msc);
+			if (ret != RTK_SUCCESS) {
+				usbh_msc_bot_end(msc, BOT_PHASE_RESET, ret);
 			}
 		}
-	} else if ((msc->hbot.state != BOT_ERROR_IN) && (msc->hbot.state != BOT_ERROR_OUT) &&
-			   (msc->hbot.state != BOT_UNRECOVERED_ERROR)) {
-		/* A partial recovery of the abandoned command ended (it reached the CSW phase): this
-		   abort still needs the full one. */
-		msc->hbot.reset_recovery = 0U;
-		msc->hbot.state = BOT_UNRECOVERED_ERROR;
-		usbh_notify(host, 0, &usbh_msc_driver);
-	} else if (msc->hbot.state != bot_state) {
-		usbh_notify(host, 0, &usbh_msc_driver);
 	} else {
-		/* EP0 request in flight: its completion, or the SOF tick, runs this again */
+		usbh_msc_bot_end(msc, BOT_PHASE_DONE, RTK_SUCCESS);
 	}
+
+	usb_os_unlock(msc->hbot.cb_lock);
 }
 
 /**
-  * @brief  SOF callback, the timeout source of an in-flight READ/WRITE.
-  * @note   Runs in ISR context. A device that keeps NAKing produces no completion event, and
-  *         the core watchdog does not reach class drivers, so without this wakeup nothing would
-  *         re-run the BOT FSM to retire the stuck transfer. It only ticks while a command is in
-  *         flight, once per bulk timeout period.
-  * @param  host: Host handle
-  * @retval None
-  */
-static void usbh_msc_sof(usb_host_t *host)
-{
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	u8 state = msc->state;
-
-	/* MSC_INIT too: LUN init now waits for events as READ/WRITE do, and needs the same tick
-	   to retire a NAK run and to reach its own timeout. sof_tick is private to this wakeup,
-	   so the LUN budget kept in msc->lun_ms is not moved by it. */
-	if ((state == MSC_INIT) || (state == MSC_READ) || (state == MSC_WRITE) || (state == MSC_ABORT)) {
-		if (usbh_tick_elapsed(host, msc->sof_tick) >= MSC_XFER_MAX_TIMEOUT_TICK) {
-			msc->sof_tick = usbh_tick_get(host);
-			usbh_notify(host, 0, &usbh_msc_driver);
-		}
-	}
-}
-
-/**
-  * @brief  End the in-flight READ/WRITE and wake its caller.
-  * @note   Runs in the host task. Only a command still owned by the BOT FSM is ended, so the
-  *         completion semaphore is given exactly once per command: not again for an abort whose
-  *         caller was already released (req_state == MSC_REQ_RESET). A command that completed
-  *         while its caller was abandoning it reports its real result, since its data was moved.
+  * @brief  Withdraw the bulk transfers of the current command
+  * @note   Command owner, holding no other lock than cmd_lock. cb_lock waits out a completion already inside
+  *         usbh_msc_bulk_done(), which never blocks and takes no other lock; once phase is ABORTED no completion
+  *         drives the command, so no submit follows. The channels are then halted by the caller's pipe reopen.
   * @param  msc: Msc host handle
-  * @param  result: Final RTK status of the command
   * @retval None
   */
-static void usbh_msc_finish_cmd(usbh_msc_host_t *msc, int result)
+static void usbh_msc_bot_abort(usbh_msc_host_t *msc)
 {
-	u8 pending = 0U;
+	usb_host_t *host = msc->hbot.cmd_host;
 
+	usb_os_lock(msc->hbot.cb_lock);
 	usb_os_enter_critical();
-	if ((msc->state == MSC_READ) || (msc->state == MSC_WRITE) || (msc->state == MSC_ABORT)) {
-		if ((msc->state != MSC_ABORT) || (msc->req_state != MSC_REQ_RESET)) {
-			msc->hbot.cmd_result = result;
-			pending = 1U;
-		}
-		/* The per-unit FSM may have parked in an error state; the next command starts afresh. */
-		msc->unit[msc->current_lun].state = MSC_IDLE;
-		msc->req_state = MSC_REQ_IDLE;
-		msc->state = MSC_IDLE;
-	}
+	msc->hbot.phase = BOT_PHASE_ABORTED;
 	usb_os_exit_critical();
-
-	if (pending != 0U) {
-		usb_os_sema_give(msc->hbot.cmd_done_sema);
-	}
-}
-
-/**
-  * @brief  Clear ENDPOINT_HALT of one bulk endpoint, Ref USB 2.0 9.4.1.
-  * @param  host: Host handle
-  * @param  ep_addr: Endpoint address
-  * @retval RTK_SUCCESS once cleared, -RTK_ERR_BUSY while in progress, an error otherwise
-  */
-static int usbh_msc_clear_halt(usb_host_t *host, u8 ep_addr)
-{
-	usbh_setup_req_t setup;
-
-	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_STANDARD | USB_REQ_RECIPIENT_ENDPOINT;
-	setup.req.bRequest = USB_REQ_CLEAR_FEATURE;
-	setup.req.wValue = USB_FEATURE_EP_HALT;
-	setup.req.wIndex = ep_addr;
-	setup.req.wLength = 0U;
-
-	return usbh_ctrl_request(host, &setup, NULL);
+	usbh_xfer_cancel(host, &msc->bulk_in_xfer);
+	usbh_xfer_cancel(host, &msc->bulk_out_xfer);
+	usb_os_unlock(msc->hbot.cb_lock);
 }
 
 /**
   * @brief  Close and reopen one bulk pipe.
-  * @note   Closing halts the channel, so no DMA is left targeting the bounce buffer. Reopening
+  * @note   Command owner, under pipe_lock and only for the device it started on, see usbh_msc_owns().
+  *         Closing halts the channel, so no DMA is left targeting the bounce buffer. Reopening
   *         resets the host-side data toggle to DATA0, which has to follow every
   *         CLEAR_FEATURE(ENDPOINT_HALT) of that endpoint, since the device resets its own toggle
   *         then (Ref USB 2.0 9.4.5). An endpoint that was not cleared must keep its toggle.
   *         If the reopen fails, pipe_num stays 0 and the next command is refused.
-  * @param  host: Host handle
+  * @param  msc: Msc host handle
   * @param  pipe: Bulk pipe to reopen
   * @retval None
   */
-static void usbh_msc_reopen_pipe(usb_host_t *host, usbh_pipe_t *pipe)
+static void usbh_msc_reopen_pipe(usbh_msc_host_t *msc, usbh_pipe_t *pipe)
 {
+	usb_host_t *host = msc->hbot.cmd_host;
 	usbh_ep_desc_t ep_desc = {0};
-	u8 old_pipe = pipe->pipe_num;
+	u8 old_pipe;
 
-	if (pipe->pipe_num == 0U) {
+	usb_os_lock(msc->hbot.pipe_lock);
+	old_pipe = pipe->pipe_num;
+	if ((!usbh_msc_owns(msc)) || (old_pipe == 0U)) {
+		usb_os_unlock(msc->hbot.pipe_lock);
 		return;
 	}
 
@@ -730,184 +483,85 @@ static void usbh_msc_reopen_pipe(usb_host_t *host, usbh_pipe_t *pipe)
 		pipe->max_timeout_tick = MSC_XFER_MAX_TIMEOUT_TICK;
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Reopen EP%02x ch%d->%d\n", ep_desc.bEndpointAddress, old_pipe, pipe->pipe_num);
 	}
+	usb_os_unlock(msc->hbot.pipe_lock);
 }
 
 /**
-  * @brief  Size of the next chunk of the in-flight READ/WRITE.
-  * @note   A READ/WRITE is moved as consecutive READ(10)/WRITE(10) commands of at most one
-  *         bounce buffer each, which also keeps the 16-bit TRANSFER LENGTH field and
-  *         dCBWDataTransferLength exact. A Reset Recovery retry re-issues the same chunk.
+  * @brief  Clear ENDPOINT_HALT of one bulk endpoint, Ref USB 2.0 9.4.1, then reopen its pipe.
+  * @note   Command owner. The reopen resets the host toggle to DATA0, as the device does on the
+  *         clear (Ref USB 2.0 9.4.5), see usbh_msc_reopen_pipe().
   * @param  msc: Msc host handle
-  * @param  lun: logical Unit Number
-  * @retval Blocks in the chunk, 0 for an unusable block size, which the SCSI layer refuses
+  * @param  pipe: bulk_in or bulk_out
+  * @retval The usbh_ctrl_clear_halt() status
   */
-static u32 usbh_msc_chunk_blocks(const usbh_msc_host_t *msc, u8 lun)
+static int usbh_msc_clear_halt(usbh_msc_host_t *msc, usbh_pipe_t *pipe)
 {
-	u32 block_size = msc->unit[lun].capacity.block_size;
-	u32 remain = msc->hbot.cmd_block_count - msc->hbot.cmd_done_count;
-	u32 max_blocks;
+	int ret;
 
-	if (block_size == 0U) {
-		return 0U;
+	/* Never sent to a device that came after the one of the command */
+	if (!usbh_msc_owns(msc)) {
+		return -RTK_ERR_IO;
+	}
+	ret = usbh_ctrl_clear_halt(msc->hbot.cmd_host, pipe->ep_addr);
+	if (ret == RTK_SUCCESS) {
+		usbh_msc_reopen_pipe(msc, pipe);
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt err %d\n", pipe->ep_addr, ret);
 	}
 
-	max_blocks = msc->hbot.bounce_len / block_size;
-	return (remain < max_blocks) ? remain : max_blocks;
+	return ret;
 }
 
 /**
-  * @brief  Transfer state machine handling
-  * @param  lun: logical Unit Number
-  * @retval Status
-*/
-static int usbh_msc_process_rw(u8 lun)
-{
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	usbh_msc_lun_t *unit = &msc->unit[lun];
-	int status = -RTK_ERR_BUSY;
-	int scsi_status = -RTK_ERR_BUSY;
-	u32 chunk = usbh_msc_chunk_blocks(msc, lun);
-	/* Below cmd_block_count * block_size, which usbh_msc_xfer() keeps in u32 */
-	u32 offset = msc->hbot.cmd_done_count * unit->capacity.block_size;
-
-	/* Switch MSC REQ state machine */
-	switch (unit->state) {
-
-	case MSC_READ:
-		/* BOT §6.3.3: Reset Recovery rewinds the BOT FSM to BOT_CMD_SEND, so this call may have
-		   to rebuild the very same CBW. Always pass the parameters of the current chunk so it is
-		   re-issued unchanged instead of degenerating into a zero-length one. */
-		scsi_status = usbh_msc_scsi_read(msc, lun, msc->hbot.cmd_address + msc->hbot.cmd_done_count, &msc->hbot.cmd_rx_buf[offset], chunk);
-
-		if (scsi_status == RTK_SUCCESS) {
-			msc->hbot.cmd_done_count += chunk;
-			if (msc->hbot.cmd_done_count >= msc->hbot.cmd_block_count) {
-				unit->state = MSC_IDLE;
-				unit->error = MSC_OK;
-				status = RTK_SUCCESS;
-			}
-			/* else the BOT FSM is back at BOT_CMD_SEND and the next call sends the next chunk */
-		} else if (scsi_status == RTK_FAIL) {
-			unit->state = MSC_REQUEST_SENSE;
-		} else if (scsi_status == -RTK_ERR_BADARG) {
-			/* Unusable block size, so dCBWDataTransferLength cannot be computed and no
-			   CBW was ever sent. BOT 6.7 has no case for a zero-length READ10, hence the
-			   host must reject it locally. Report the error instead of returning -RTK_ERR_BUSY
-			   forever, which would only stall the caller until its own timeout. */
-			unit->state = MSC_IDLE;
-			unit->error = MSC_ERROR;
-			status = RTK_FAIL;
-		} else {
-			if (scsi_status == -RTK_ERR_IO) {
-				unit->state = MSC_UNRECOVERED_ERROR;
-				status = RTK_FAIL;
-			}
-		}
-
-		break;
-
-	case MSC_WRITE:
-		/* Same chunking and Reset Recovery retry path as MSC_READ, see the comment above. */
-		scsi_status = usbh_msc_scsi_write(msc, lun, msc->hbot.cmd_address + msc->hbot.cmd_done_count, &msc->hbot.cmd_tx_buf[offset], chunk);
-
-		if (scsi_status == RTK_SUCCESS) {
-			msc->hbot.cmd_done_count += chunk;
-			if (msc->hbot.cmd_done_count >= msc->hbot.cmd_block_count) {
-				unit->state = MSC_IDLE;
-				unit->error = MSC_OK;
-				status = RTK_SUCCESS;
-			}
-		} else if (scsi_status == RTK_FAIL) {
-			unit->state = MSC_REQUEST_SENSE;
-		} else if (scsi_status == -RTK_ERR_BADARG) {
-			/* Unusable block size, so dCBWDataTransferLength cannot be computed and no
-			   CBW was ever sent. BOT 6.7 has no case for a zero-length WRITE10, hence the
-			   host must reject it locally. Report the error instead of returning -RTK_ERR_BUSY
-			   forever, which would only stall the caller until its own timeout. */
-			unit->state = MSC_IDLE;
-			unit->error = MSC_ERROR;
-			status = RTK_FAIL;
-		} else {
-			if (scsi_status == -RTK_ERR_IO) {
-				unit->state = MSC_UNRECOVERED_ERROR;
-				status = RTK_FAIL;
-			}
-		}
-
-		break;
-
-	case MSC_REQUEST_SENSE:
-		scsi_status = usbh_msc_scsi_request_sense(msc, lun, &unit->sense);
-
-		if (scsi_status == RTK_SUCCESS) {
-			unit->state = MSC_IDLE;
-			unit->error = MSC_ERROR;
-
-			status = RTK_FAIL;
-		}
-		if (scsi_status == RTK_FAIL) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Device not ready\n");
-		} else {
-			if (scsi_status == -RTK_ERR_IO) {
-				unit->state = MSC_UNRECOVERED_ERROR;
-				status = RTK_FAIL;
-			}
-		}
-
-		break;
-
-	default:
-		break;
-
-	}
-	return status;
-}
-
-/**
-  * @brief  Escalate a failed CLEAR_FEATURE(ENDPOINT_HALT).
-  * @note   The control engine reports a STALL or a spent retry budget, so re-issuing the same
-  *         request would not succeed. Outside Reset Recovery, escalate to it (BOT 5.3.4); inside
-  *         it, the device cannot be recovered, so end the command instead of looping.
+  * @brief  BOT Reset Recovery: Bulk-Only Mass Storage Reset, then CLEAR_FEATURE(ENDPOINT_HALT) on
+  *         Bulk-In and then on Bulk-Out, Ref BOT 5.3.4.
+  * @note   Command owner.
   * @param  msc: Msc host handle
-  * @retval -RTK_ERR_BUSY when Reset Recovery starts, -RTK_ERR_IO when the command is given up
+  * @param  halt: 1 to halt both bulk channels first, for a command abandoned in flight, so no stale
+  *         transfer of it completes into what follows
+  * @retval RTK_SUCCESS, the failed request status otherwise, -RTK_ERR_IO for a left device
   */
-static int usbh_msc_clear_halt_failed(usbh_msc_host_t *msc)
+static int usbh_msc_bot_recover(usbh_msc_host_t *msc, u8 halt)
 {
-	if (msc->hbot.reset_recovery == 0U) {
-		msc->hbot.state = BOT_UNRECOVERED_ERROR;
-		return -RTK_ERR_BUSY;
+	usbh_setup_req_t setup;
+	int ret;
+
+	if (halt != 0U) {
+		usbh_msc_reopen_pipe(msc, &msc->bulk_in);
+		usbh_msc_reopen_pipe(msc, &msc->bulk_out);
+	}
+	if (!usbh_msc_owns(msc)) {
+		return -RTK_ERR_IO;
 	}
 
-	RTK_LOGS(TAG, RTK_LOG_ERROR, "Reset recovery fail\n");
-	msc->hbot.reset_recovery = 0U;
-	msc->hbot.state = BOT_SEND_CBW;
-	msc->hbot.cmd_state = BOT_CMD_SEND;
-	return -RTK_ERR_IO;
-}
+	setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
+	setup.req.bRequest = USB_MSC_REQUEST_BOT_RESET;
+	setup.req.wValue = 0U;
+	setup.req.wIndex = msc->itf_num;
+	setup.req.wLength = 0U;
 
-/**
-  * @brief  Handle a bulk transfer of the BOT FSM that could not be started.
-  * @note   The core refuses it before any token is sent (e.g. buffer or channel unusable), so
-  *         waiting for its completion would only park the command until the SOF timeout. The
-  *         device may already hold the CBW, so the phases are resynchronized through Reset
-  *         Recovery (BOT 5.3.4), whose CLEAR_FEATURE steps also reopen both pipes.
-  * @param  host: Host handle
-  * @param  msc: Msc host handle
-  * @param  pipe: Bulk pipe whose transfer was refused
-  * @retval None
-  */
-static void usbh_msc_start_failed(usb_host_t *host, usbh_msc_host_t *msc, const usbh_pipe_t *pipe)
-{
-	RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x start fail, bot %d\n", pipe->ep_addr, msc->hbot.state);
-	msc->hbot.reset_recovery = 0U;
-	msc->hbot.state = BOT_UNRECOVERED_ERROR;
-	usbh_notify(host, 0, &usbh_msc_driver);
+	ret = usbh_ctrl_xfer(msc->hbot.cmd_host, &setup, NULL, NULL, 0U);
+	if (ret == RTK_SUCCESS) {
+		ret = usbh_msc_clear_halt(msc, &msc->bulk_in);
+		if (ret == RTK_SUCCESS) {
+			ret = usbh_msc_clear_halt(msc, &msc->bulk_out);
+		}
+	}
+
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Reset recovery fail %d\n", ret);
+	} else if (!usbh_msc_owns(msc)) {
+		ret = -RTK_ERR_IO;
+	} else {
+		/* Both halts cleared */
+	}
+
+	return ret;
 }
 
 /**
   * @brief  Decodes the CSW received by the device and updates the
   *         same to upper layer.
-  * @param  host: Host handle
   * @retval Status
   * @notes
   *     Refer to USB Mass-Storage Class : BOT (www.usb.org)
@@ -917,8 +571,7 @@ static void usbh_msc_start_failed(usb_host_t *host, usbh_msc_host_t *msc, const 
   *     2. the CSW is 13 (Dh) bytes in length,
   *     3. dCSWTag matches the dCBWTag from the corresponding CBW.
   */
-
-static usb_msc_bot_csw_state_t usbh_msc_decode_csw(usb_host_t *host)
+static usb_msc_bot_csw_state_t usbh_msc_decode_csw(void)
 {
 	usbh_msc_host_t *msc = &usbh_msc_host;
 	usb_msc_bot_csw_t *csw = msc->hbot.csw;
@@ -926,7 +579,7 @@ static usb_msc_bot_csw_state_t usbh_msc_decode_csw(usb_host_t *host)
 	usb_msc_bot_csw_state_t status = BOT_CSW_CMD_FAILED;
 
 	/*Checking if the transfer length is different than 13*/
-	if (usbh_pipe_get_xfer_len(host, &msc->bulk_in) != USB_MSC_CSW_LEN) {
+	if (msc->bulk_in_xfer.actual_len != USB_MSC_CSW_LEN) {
 		/*(4) Hi > Dn (Host expects to receive data from the device,
 		Device intends to transfer no data)
 		(5) Hi > Di (Host expects to receive data from the device,
@@ -1015,47 +668,417 @@ static usb_msc_bot_csw_state_t usbh_msc_decode_csw(usb_host_t *host)
 }
 
 /**
-  * @brief  Hand one READ10/WRITE10 to the host task and wait for its end.
-  * @note   The BOT FSM runs in the host task, which alone may issue the EP0 requests of
-  *         Reset Recovery, so this thread only publishes the command and blocks. On timeout
-  *         it marks the command abandoned and waits again without a limit: returning earlier
-  *         could let the host task copy READ data into a buffer the caller has already reused.
-  *         The wait stays short, since the host task releases the caller on its first pass over
-  *         the abort, before any device request (see usbh_msc_process_abort()), and the SOF tick
-  *         re-posts that pass if its message is lost.
+  * @brief  Wait for the end of the phases the completions chain
+  * @param  msc: Msc host handle
+  * @param  end_ms: OS time in ms the command is abandoned at
+  * @retval RTK_SUCCESS once DONE, ERROR or RESET, -RTK_ERR_TIMEOUT at end_ms, -RTK_ERR_IO for a left device
+  */
+static int usbh_msc_bot_wait(usbh_msc_host_t *msc, u32 end_ms)
+{
+	u32 now;
+	u8 phase;
+
+	for (;;) {
+		if (!usbh_msc_owns(msc)) {
+			return -RTK_ERR_IO;
+		}
+		phase = msc->hbot.phase;
+		if ((phase == BOT_PHASE_DONE) || (phase == BOT_PHASE_ERROR) || (phase == BOT_PHASE_RESET)) {
+			return RTK_SUCCESS;
+		}
+		now = usb_os_get_timestamp_ms();
+		if ((s32)(end_ms - now) <= 0) {
+			return -RTK_ERR_TIMEOUT;
+		}
+		/* A give left by an earlier phase, or a timeout, only makes the loop look again */
+		usb_os_sema_take(msc->hbot.phase_sema, end_ms - now);
+	}
+}
+
+/**
+  * @brief  Start the phases of the current command at its CBW or its CSW read
+  * @param  msc: Msc host handle
+  * @param  csw: 1 to read the CSW only, after a failed phase was cleared (BOT 6.7.2)
+  * @retval usbh_xfer_submit() status
+  */
+static int usbh_msc_bot_start(usbh_msc_host_t *msc, u8 csw)
+{
+	usb_host_t *host = msc->hbot.cmd_host;
+	int ret;
+
+	/* Owned again by this thread: no completion runs on the command, see usbh_msc_bot_abort() */
+	usb_os_sema_take(msc->hbot.phase_sema, 0U);
+	/* Under pipe_lock, so the pipes are those of the device of the command, see usbh_msc_attach() */
+	usb_os_lock(msc->hbot.pipe_lock);
+	if (!usbh_msc_owns(msc)) {
+		ret = -RTK_ERR_IO;
+	} else if (csw != 0U) {
+		msc->hbot.phase = BOT_PHASE_CSW;
+		ret = usbh_msc_bot_submit_csw(host, msc);
+	} else {
+		msc->hbot.phase = BOT_PHASE_CBW;
+		ret = usbh_msc_bot_submit(host, &msc->bulk_out_xfer, msc->hbot.cbw->data, USB_MSC_CBW_LEN, 0U);
+	}
+	usb_os_unlock(msc->hbot.pipe_lock);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BOT start fail %d\n", ret);
+		msc->hbot.phase = BOT_PHASE_ABORTED;
+	}
+
+	return ret;
+}
+
+
+/**
+  * @brief  Take the command ownership for the worker, for the device a job was posted for
+  * @param  msc: Msc host handle
+  * @param  gen: gen of the job
+  * @retval true if the device is still the one of the job, cmd_lock then held
+  */
+static bool usbh_msc_worker_own(usbh_msc_host_t *msc, u32 gen)
+{
+	bool ret = false;
+
+	usb_os_lock(msc->hbot.cmd_lock);
+	usb_os_enter_critical();
+	if ((msc->gen == gen) && (msc->host != NULL)) {
+		msc->hbot.cmd_gen = gen;
+		msc->hbot.cmd_host = msc->host;
+		ret = true;
+	}
+	usb_os_exit_critical();
+	if (!ret) {
+		usb_os_unlock(msc->hbot.cmd_lock);
+	}
+
+	return ret;
+}
+
+/**
+  * @brief  Recover the device from a LUN init command that timed out or failed for good
+  * @note   Worker. Escalates once per attach: BOT Reset Recovery, then a device reset, which brings
+  *         a detach and a new LUN init; only if the core refuses it is the LUN retired.
+  * @param  msc: Msc host handle
+  * @param  unit: LUN whose init failed
+  * @retval RTK_SUCCESS to retry the command, -RTK_ERR_BUSY once a device reset runs, RTK_FAIL for a retired LUN
+  */
+static int usbh_msc_recover_init(usbh_msc_host_t *msc, usbh_msc_lun_t *unit)
+{
+	int ret = -RTK_ERR_IO;
+
+	if (msc->init_recovery == 0U) {
+		msc->init_recovery = 1U;
+		ret = usbh_msc_bot_recover(msc, 1U);
+	}
+	if (ret == RTK_SUCCESS) {
+		return RTK_SUCCESS;
+	}
+	if (!usbh_msc_owns(msc)) {
+		return -RTK_ERR_BUSY;
+	}
+
+	ret = usbh_dev_reset();
+	if ((ret == RTK_SUCCESS) || (ret == -RTK_ERR_BUSY)) {
+		/* detach() comes next from the host task, then a new LUN init */
+		return -RTK_ERR_BUSY;
+	}
+
+	unit->error = MSC_ERROR;
+	unit->retired = 1U;
+	return RTK_FAIL;
+}
+
+/**
+  * @brief  Bring one LUN up: INQUIRY, TEST UNIT READY, READ CAPACITY(10), with REQUEST SENSE on a failure
+  * @note   Worker. A medium becoming ready is polled for MSC_LUN_INIT_TIMEOUT_MS; a command that makes
+  *         no progress for that long, or whose recovery failed, escalates, see usbh_msc_recover_init().
+  * @param  msc: Msc host handle
+  * @param  lun: logical Unit Number
+  * @retval RTK_SUCCESS once the LUN is done with, usable or not, -RTK_ERR_BUSY if the device left or is reset
+  */
+static int usbh_msc_lun_init(usbh_msc_host_t *msc, u8 lun)
+{
+	usbh_msc_lun_t *unit = &msc->unit[lun];
+	u32 start_ms = usb_os_get_timestamp_ms();
+	u8 step = SCSI_INQUIRY;
+	int ret;
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Lun %d\n", lun);
+	/* Also drops what an owner of a previous device may have left in it */
+	usb_os_memset((void *)unit, 0, sizeof(usbh_msc_lun_t));
+	unit->error = MSC_NOT_READY;
+
+	for (;;) {
+		if (!usbh_msc_owns(msc)) {
+			return -RTK_ERR_BUSY;
+		}
+		if ((msc->bulk_in.pipe_num == 0U) || (msc->bulk_out.pipe_num == 0U)) {
+			/* A failed reopen left no bulk pipe: pipe 0 is EP0, so no CBW may be sent */
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Lun %d no bulk pipe\n", lun);
+			unit->error = MSC_ERROR;
+			unit->retired = 1U;
+			return RTK_SUCCESS;
+		}
+
+		switch (step) {
+		case SCSI_INQUIRY:
+			ret = usbh_msc_scsi_inquiry(msc, lun, &unit->inquiry, usb_os_get_timestamp_ms() + MSC_LUN_INIT_TIMEOUT_MS);
+			break;
+		case SCSI_TEST_UNIT_READY:
+			ret = usbh_msc_scsi_test_unit_ready(msc, lun, usb_os_get_timestamp_ms() + MSC_LUN_INIT_TIMEOUT_MS);
+			break;
+		case SCSI_READ_CAPACITY10:
+			ret = usbh_msc_scsi_read_capacity(msc, lun, &unit->capacity, usb_os_get_timestamp_ms() + MSC_LUN_INIT_TIMEOUT_MS);
+			break;
+		default:
+			ret = usbh_msc_scsi_request_sense(msc, lun, &unit->sense, usb_os_get_timestamp_ms() + MSC_LUN_INIT_TIMEOUT_MS);
+			break;
+		}
+
+		if ((ret == -RTK_ERR_TIMEOUT) || (ret == -RTK_ERR_IO)) {
+			if (!usbh_msc_owns(msc)) {
+				return -RTK_ERR_BUSY;
+			}
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Lun %d init fail %d, step %02x\n", lun, ret, step);
+			if (ret == -RTK_ERR_IO) {
+				/* Reset Recovery itself failed in the command: that step is spent */
+				msc->init_recovery = 1U;
+			}
+			ret = usbh_msc_recover_init(msc, unit);
+			if (ret != RTK_SUCCESS) {
+				return (ret == -RTK_ERR_BUSY) ? -RTK_ERR_BUSY : RTK_SUCCESS;
+			}
+			/* Recovered: the same command again */
+			continue;
+		}
+
+		if (step == SCSI_INQUIRY) {
+			/* Only PERIPHERAL QUALIFIER 0 names a connected unit, and only a direct access block device
+			 * (type 0x00) is driven with READ(10)/WRITE(10) here, Ref SPC-3 6.4.2: an absent unit or a
+			 * CD-ROM function is left unusable rather than probed further */
+			if ((ret == RTK_SUCCESS) && ((unit->inquiry.peripheral_qualifier != 0U) || (unit->inquiry.dev_type != 0x00U))) {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Lun %d PQ %d type %02x unsupported\n", lun, unit->inquiry.peripheral_qualifier,
+						 unit->inquiry.dev_type);
+				unit->error = MSC_ERROR;
+				unit->retired = 1U;
+				return RTK_SUCCESS;
+			}
+			step = (ret == RTK_SUCCESS) ? SCSI_TEST_UNIT_READY : SCSI_REQUEST_SENSE;
+		} else if (step == SCSI_TEST_UNIT_READY) {
+			if (ret == RTK_SUCCESS) {
+				unit->error = MSC_OK;
+				step = SCSI_READ_CAPACITY10;
+			} else {
+				/* Media not ready, so try to check again during MSC_LUN_INIT_TIMEOUT_MS */
+				unit->error = MSC_NOT_READY;
+				step = SCSI_REQUEST_SENSE;
+			}
+		} else if (step == SCSI_READ_CAPACITY10) {
+			if (ret == RTK_SUCCESS) {
+				unit->error = MSC_OK;
+				return RTK_SUCCESS;
+			}
+			if (ret == -RTK_ERR_BADARG) {
+				/* The medium geometry is unusable, so no legal READ10/WRITE10 CBW can ever be built
+				   for this LUN, which keeps it out of usbh_msc_is_unit_ready() */
+				unit->error = MSC_ERROR;
+				return RTK_SUCCESS;
+			}
+			step = SCSI_REQUEST_SENSE;
+		} else {
+			if (ret != RTK_SUCCESS) {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "Device not ready\n");
+				return RTK_SUCCESS;
+			}
+			/* Keep polling a becoming-ready medium, up to MSC_LUN_INIT_TIMEOUT_MS */
+			if (((unit->sense.key != SCSI_SENSE_KEY_UNIT_ATTENTION) && (unit->sense.key != SCSI_SENSE_KEY_NOT_READY)) ||
+				((u32)(usb_os_get_timestamp_ms() - start_ms) > MSC_LUN_INIT_TIMEOUT_MS)) {
+				return RTK_SUCCESS;
+			}
+			step = SCSI_TEST_UNIT_READY;
+		}
+	}
+}
+
+/**
+  * @brief  Bring every LUN up, then report the device set up
+  * @note   Worker, command owner. Skipped once the device left or is being reset.
+  * @param  msc: Msc host handle
+  * @retval true once the device is set up, false if it left or is being reset
+  */
+static bool usbh_msc_init_luns(usbh_msc_host_t *msc)
+{
+	bool ready = false;
+	u8 lun;
+
+	msc->init_recovery = 0U;
+	for (lun = 0U; lun < msc->max_lun; lun++) {
+		if (usbh_msc_lun_init(msc, lun) != RTK_SUCCESS) {
+			return false;
+		}
+	}
+
+	usb_os_enter_critical();
+	if (usbh_msc_owns(msc) && (msc->state == MSC_INIT)) {
+		msc->state = MSC_IDLE;
+		ready = true;
+	}
+	usb_os_exit_critical();
+
+	return ready;
+}
+
+/**
+  * @brief  Recover the device from a READ/WRITE its caller abandoned
+  * @note   Worker, command owner. Ref BOT 5.3.4: the caller halted both bulk channels already. New
+  *         commands get -RTK_ERR_BUSY until the device is back in a known state.
+  * @param  msc: Msc host handle
+  * @retval None
+  */
+static void usbh_msc_recover_cmd(usbh_msc_host_t *msc)
+{
+	u8 lun = msc->current_lun;
+	int status;
+
+	status = usbh_msc_bot_recover(msc, 0U);
+	RTK_LOGS(TAG, RTK_LOG_WARN, "Abort end %d\n", status);
+
+	usb_os_enter_critical();
+	if (usbh_msc_owns(msc) && (msc->state == MSC_RECOVER)) {
+		msc->state = MSC_IDLE;
+	}
+	usb_os_exit_critical();
+
+	if ((status != RTK_SUCCESS) && usbh_msc_owns(msc)) {
+		/* BOT 5.3.4 leaves no further recovery than a port reset: have the core reset and
+		   re-enumerate the device. Only if it refuses is the LUN retired, so every later
+		   command is refused rather than sent to a device in an unknown state. Re-attach
+		   clears it. */
+		status = usbh_dev_reset();
+		if ((status != RTK_SUCCESS) && (status != -RTK_ERR_BUSY)) {
+			msc->unit[lun].error = MSC_ERROR;
+			msc->unit[lun].retired = 1U;
+		}
+	}
+}
+
+/**
+  * @brief  Worker thread: the LUN init of an attached device and the recovery of an abandoned command
+  * @note   Runs the long BOT sequences and their EP0 requests outside the host task, which they would
+  *         otherwise hold for seconds. Calls usbh_msc_cb_t::setup.
+  * @param  param: Unused
+  * @retval None
+  */
+static void usbh_msc_worker_thread(void *param)
+{
+	usbh_msc_host_t *msc = &usbh_msc_host;
+	const usbh_msc_cb_t *cb;
+	bool ready;
+	u32 gen;
+	u8 job;
+
+	UNUSED(param);
+
+	while (msc->worker_exit == 0U) {
+		usb_os_sema_take(msc->worker_sema, USB_OS_WAIT_FOREVER);
+
+		usb_os_enter_critical();
+		job = msc->job;
+		gen = msc->job_gen;
+		msc->job = 0U;
+		usb_os_exit_critical();
+		if ((job == 0U) || !usbh_msc_worker_own(msc, gen)) {
+			continue;
+		}
+
+		ready = false;
+		if ((job & USBH_MSC_JOB_INIT) != 0U) {
+			ready = usbh_msc_init_luns(msc);
+		}
+		if ((job & USBH_MSC_JOB_RECOVER) != 0U) {
+			usbh_msc_recover_cmd(msc);
+		}
+		usb_os_unlock(msc->hbot.cmd_lock);
+
+		/* Outside the lock, so the callback may issue commands itself */
+		cb = msc->cb;
+		if (ready && (msc->gen == gen) && (cb != NULL) && (cb->setup != NULL)) {
+			cb->setup();
+		}
+	}
+
+	msc->worker_alive = 0U;
+	rtos_task_delete(NULL);
+}
+
+/**
+  * @brief  Size of the next chunk of a READ/WRITE.
+  * @note   A READ/WRITE is moved as consecutive READ(10)/WRITE(10) commands of at most one
+  *         bounce buffer each, which also keeps the 16-bit TRANSFER LENGTH field and
+  *         dCBWDataTransferLength exact.
+  * @param  msc: Msc host handle
+  * @param  lun: logical Unit Number
+  * @param  remain: blocks still to move
+  * @retval Blocks in the chunk, 0 for an unusable block size, which the SCSI layer refuses
+  */
+static u32 usbh_msc_chunk_blocks(const usbh_msc_host_t *msc, u8 lun, u32 remain)
+{
+	u32 block_size = msc->unit[lun].capacity.block_size;
+	u32 max_blocks;
+
+	if (block_size == 0U) {
+		return 0U;
+	}
+
+	max_blocks = msc->hbot.bounce_len / block_size;
+	return (remain < max_blocks) ? remain : max_blocks;
+}
+
+/**
+  * @brief  Run a READ/WRITE in the calling thread.
+  * @note   The bulk completions chain the BOT phases in the host task, this thread only waits for
+  *         each command and resolves its errors. Past its budget the command is abandoned: both bulk
+  *         channels are halted, so no DMA is left on the bounce buffer, and the worker recovers the
+  *         device while the caller returns at once.
   * @param  lun: logical Unit Number
   * @param  address: sector address
   * @param  rx_buf: user buffer receiving the data of a READ, NULL for a WRITE
   * @param  tx_buf: user buffer holding the data of a WRITE, NULL for a READ
   * @param  length: number of sectors
-  * @param  cmd: MSC_READ or MSC_WRITE
   * @retval Status
   */
-static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 length, u8 cmd)
+static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 length)
 {
 	usbh_msc_host_t *msc = &usbh_msc_host;
-	usb_host_t *host = msc->host;
+	usbh_msc_lun_t *unit;
+	usb_host_t *host;
 	u32 timeout_ms;
+	u32 end_ms;
+	u32 done = 0U;
+	u32 chunk;
+	u32 offset;
+	u32 gen = 0U;
 	int ret = RTK_SUCCESS;
-	u8 abandoned = 0U;
 
 	if ((lun >= USBH_MSC_MAX_LUN) || ((rx_buf == NULL) && (tx_buf == NULL)) || (length == 0U)) {
 		return -RTK_ERR_BADARG;
 	}
+	unit = &msc->unit[lun];
 
 	/* The last block must have a 32-bit LBA (READ10/WRITE10), and the byte offset of the last
 	   chunk in the user buffer must fit in u32. */
 	if (((length - 1U) > (0xFFFFFFFFU - address)) ||
-		((msc->unit[lun].capacity.block_size != 0U) && (length > (0xFFFFFFFFU / msc->unit[lun].capacity.block_size)))) {
+		((unit->capacity.block_size != 0U) && (length > (0xFFFFFFFFU / unit->capacity.block_size)))) {
 		return -RTK_ERR_BADARG;
 	}
 
 	/* A LUN retired by a failed init or a failed Reset Recovery stays out until re-attach. */
-	if (msc->unit[lun].retired != 0U) {
+	if (unit->retired != 0U) {
 		return -RTK_ERR_IO;
 	}
 
-	if ((host == NULL) || (msc->hbot.cmd_done_sema == NULL)) {
+	host = msc->host;
+	if ((host == NULL) || !usbh_dev_is_ready(host)) {
 		return RTK_FAIL;
 	}
 
@@ -1063,34 +1086,19 @@ static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 
 		return -RTK_ERR_IO;
 	}
 
-	if (!usbh_dev_is_ready(host)) {
-		return RTK_FAIL;
-	}
-
-	/* Saturate instead of wrapping: an oversized request then waits "forever", which the
-	   host task still bounds by ending the command. */
-	timeout_ms = (length >= (0xFFFFFFFFU / MSC_CMD_TIMEOUT_PER_BLOCK_MS)) ? 0xFFFFFFFFU : (length * MSC_CMD_TIMEOUT_PER_BLOCK_MS);
+	/* Saturate below 2^31 ms, the span the end time comparison handles */
+	timeout_ms = (length >= (0x7FFFFFFFU / MSC_CMD_TIMEOUT_PER_BLOCK_MS)) ? 0x7FFFFFFFU : (length * MSC_CMD_TIMEOUT_PER_BLOCK_MS);
 
 	usb_os_enter_critical();
-	if (msc->host == NULL) {
-		/* detach() ran since the checks above: no process() would run this command */
+	if ((msc->open == 0U) || (msc->host == NULL)) {
 		ret = RTK_FAIL;
-	} else if ((msc->state != MSC_IDLE) || (msc->unit[lun].state != MSC_IDLE)) {
+	} else if (msc->state != MSC_IDLE) {
 		ret = -RTK_ERR_BUSY;
 	} else {
-		/* Remember the command parameters so a Reset Recovery retry re-issues it unchanged (BOT §6.3.3). */
-		msc->hbot.cmd_address = address;
-		msc->hbot.cmd_rx_buf = rx_buf;
-		msc->hbot.cmd_tx_buf = tx_buf;
-		msc->hbot.cmd_block_count = length;
-		msc->hbot.cmd_done_count = 0U;
-		/* Only a REQUEST SENSE of this command may fill it, so the caller never reads stale sense */
-		usb_os_memset((void *)&msc->unit[lun].sense, 0, sizeof(msc->unit[lun].sense));
-		msc->hbot.cmd_result = RTK_FAIL;
+		msc->state = MSC_BUSY;
+		msc->users++;
 		msc->current_lun = lun;
-		msc->unit[lun].state = cmd;
-		msc->sof_tick = usbh_tick_get(host);
-		msc->state = cmd;
+		gen = msc->gen;
 	}
 	usb_os_exit_critical();
 
@@ -1098,311 +1106,243 @@ static int usbh_msc_xfer(u8 lun, u32 address, u8 *rx_buf, const u8 *tx_buf, u32 
 		return ret;
 	}
 
-	usbh_notify(host, 0, &usbh_msc_driver);
+	/* A command owner of a previous device may still be leaving: only once it has, may cmd_gen change */
+	usb_os_lock(msc->hbot.cmd_lock);
+	usb_os_enter_critical();
+	if ((msc->gen == gen) && (msc->host != NULL)) {
+		msc->hbot.cmd_gen = gen;
+		msc->hbot.cmd_host = msc->host;
+	} else {
+		ret = RTK_FAIL;
+	}
+	usb_os_exit_critical();
 
-	if (usb_os_sema_take(msc->hbot.cmd_done_sema, timeout_ms) != RTK_SUCCESS) {
-		usb_os_enter_critical();
-		if ((msc->state == MSC_READ) || (msc->state == MSC_WRITE)) {
-			msc->state = MSC_ABORT;
-			abandoned = 1U;
-		}
-		usb_os_exit_critical();
-
-		if (abandoned != 0U) {
-			/* One line per abandoned command, enough to tell a device that keeps NAKing a bulk
-			   phase (urb 2 = BUSY) from a phase that ended in error without being retired. */
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Cmd %d timeout, bot %d/%d, in %d/%d, out %d/%d\n", cmd, msc->hbot.state, msc->hbot.cmd_state,
-					 msc->bulk_in.xfer_state, usbh_get_urb_state(host, &msc->bulk_in),
-					 msc->bulk_out.xfer_state, usbh_get_urb_state(host, &msc->bulk_out));
-			usbh_notify(host, 0, &usbh_msc_driver);
-		}
-		/* Already ended otherwise: the give is pending, so this take returns at once. */
-		usb_os_sema_take(msc->hbot.cmd_done_sema, USB_OS_SEMA_TIMEOUT);
+	if (ret != RTK_SUCCESS) {
+		/* Detached meanwhile: attach or detach reset the state for the next device */
+		goto exit_unlock;
 	}
 
-	return msc->hbot.cmd_result;
+	/* Only a REQUEST SENSE of this command may fill it, so the caller never reads stale sense */
+	usb_os_memset((void *)&unit->sense, 0, sizeof(unit->sense));
+	end_ms = usb_os_get_timestamp_ms() + timeout_ms;
+
+	while ((ret == RTK_SUCCESS) && (done < length)) {
+		chunk = usbh_msc_chunk_blocks(msc, lun, length - done);
+		/* Below length * block_size, which the check above keeps in u32 */
+		offset = done * unit->capacity.block_size;
+		if (rx_buf != NULL) {
+			ret = usbh_msc_scsi_read(msc, lun, address + done, &rx_buf[offset], chunk, end_ms);
+		} else {
+			ret = usbh_msc_scsi_write(msc, lun, address + done, &tx_buf[offset], chunk, end_ms);
+		}
+		if (ret == RTK_SUCCESS) {
+			done += chunk;
+		}
+	}
+
+	if (!usbh_msc_owns(msc)) {
+		/* Detached or de-initialized meanwhile: the state belongs to the next device */
+		ret = -RTK_ERR_IO;
+	} else if (ret == RTK_SUCCESS) {
+		unit->error = MSC_OK;
+	} else if (ret == RTK_FAIL) {
+		/* A failed command or a short read: fetch its sense data for the caller */
+		ret = usbh_msc_scsi_request_sense(msc, lun, &unit->sense, end_ms);
+		if (ret == RTK_SUCCESS) {
+			ret = RTK_FAIL;
+		} else if (ret != -RTK_ERR_TIMEOUT) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Device not ready\n");
+			ret = RTK_FAIL;
+		} else {
+			/* Abandoned below */
+		}
+		unit->error = MSC_ERROR;
+	} else if (ret == -RTK_ERR_BADARG) {
+		/* Unusable block size, so no CBW was ever sent: BOT 6.7 has no case for a zero-length
+		   READ10/WRITE10, the host must reject it locally */
+		unit->error = MSC_ERROR;
+		ret = RTK_FAIL;
+	} else if (ret == -RTK_ERR_IO) {
+		/* Reset Recovery failed: the command is lost, the device left alone as before */
+		unit->error = MSC_ERROR;
+		ret = RTK_FAIL;
+	} else {
+		/* Timed out */
+	}
+
+	usb_os_enter_critical();
+	if (usbh_msc_owns(msc) && (msc->state == MSC_BUSY)) {
+		msc->state = (ret == -RTK_ERR_TIMEOUT) ? MSC_RECOVER : MSC_IDLE;
+	}
+	usb_os_exit_critical();
+
+	if ((ret == -RTK_ERR_TIMEOUT) && (msc->state == MSC_RECOVER)) {
+		/* One line per abandoned command, then halt both bulk channels: from here on no DMA can
+		   touch the bounce buffer, and no READ data is copied to the caller, so it may return.
+		   Their toggles are reset as well, which matches the device once its halts are cleared. */
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Cmd timeout, lun %d\n", lun);
+		usbh_msc_reopen_pipe(msc, &msc->bulk_in);
+		usbh_msc_reopen_pipe(msc, &msc->bulk_out);
+		usbh_msc_post_job(msc, USBH_MSC_JOB_RECOVER, msc->hbot.cmd_gen);
+	}
+
+exit_unlock:
+	usb_os_unlock(msc->hbot.cmd_lock);
+	usb_os_enter_critical();
+	msc->users--;
+	usb_os_exit_critical();
+
+	return ret;
+}
+
+/**
+  * @brief  Free what usbh_msc_init() allocated
+  * @param  msc: Msc host handle
+  * @retval None
+  */
+static void usbh_msc_free(usbh_msc_host_t *msc)
+{
+	if (msc->worker_sema != NULL) {
+		usb_os_sema_delete(msc->worker_sema);
+		msc->worker_sema = NULL;
+	}
+	if (msc->hbot.phase_sema != NULL) {
+		usb_os_sema_delete(msc->hbot.phase_sema);
+		msc->hbot.phase_sema = NULL;
+	}
+	if (msc->hbot.pipe_lock != NULL) {
+		usb_os_lock_delete(msc->hbot.pipe_lock);
+		msc->hbot.pipe_lock = NULL;
+	}
+	if (msc->hbot.cb_lock != NULL) {
+		usb_os_lock_delete(msc->hbot.cb_lock);
+		msc->hbot.cb_lock = NULL;
+	}
+	if (msc->hbot.cmd_lock != NULL) {
+		usb_os_lock_delete(msc->hbot.cmd_lock);
+		msc->hbot.cmd_lock = NULL;
+	}
+
+	/* hbot.pbuf only aliases hbot.data or hbot.bounce_buf, it owns no memory */
+	msc->hbot.pbuf = NULL;
+	usb_os_mfree((void *)msc->hbot.bounce_buf);
+	msc->hbot.bounce_buf = NULL;
+	msc->hbot.bounce_len = 0U;
+	usb_os_mfree((void *)msc->max_lun_buf);
+	msc->max_lun_buf = NULL;
+	usb_os_mfree((void *)msc->hbot.data);
+	msc->hbot.data = NULL;
+	usb_os_mfree((void *)msc->hbot.csw);
+	msc->hbot.csw = NULL;
+	usb_os_mfree((void *)msc->hbot.cbw);
+	msc->hbot.cbw = NULL;
+}
+
+/**
+  * @brief  Ask the worker to leave and wait for it
+  * @param  msc: Msc host handle
+  * @retval None
+  */
+static void usbh_msc_worker_stop(usbh_msc_host_t *msc)
+{
+	if (msc->worker_alive != 0U) {
+		msc->worker_exit = 1U;
+		usb_os_sema_give(msc->worker_sema);
+		while (msc->worker_alive != 0U) {
+			usb_os_sleep_ms(1U);
+		}
+	}
 }
 
 /* Exported functions --------------------------------------------------------*/
 
 /**
-  * @brief  Handle the BOT protocol.
-  * @param  host: Host handle
+  * @brief  Run the BOT command set up in the CBW, see usbh_msc_scsi.h
+  * @note   Command owner, not the host task. The completions chain CBW, data and CSW in the host task; a
+  *         failed phase is resolved here: a failed data or CSW phase clears the halt of its endpoint and
+  *         reads the CSW, once for the CSW (BOT 6.7.2); a phase error, a failed clear or a second CSW
+  *         failure runs Reset Recovery (BOT 5.3.4) and re-issues the same CBW (BOT 6.3.3), until end_ms.
+  * @param  msc: Msc host handle
   * @param  lun: Logical Unit Number
+  * @param  end_ms: OS time in ms the command is abandoned at
   * @retval Status
   */
-int usbh_msc_bot_process(usb_host_t *host, u8 lun)
+int usbh_msc_bot_cmd(usbh_msc_host_t *msc, u8 lun, u32 end_ms)
 {
-	int status = -RTK_ERR_BUSY;
-	int error  = -RTK_ERR_BUSY;
-	usb_msc_bot_csw_state_t CSW_Status = BOT_CSW_CMD_FAILED;
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	usbh_setup_req_t setup;
-	usb_msc_bot_csw_t *csw = msc->hbot.csw;
 	usb_msc_bot_cbw_t *cbw = msc->hbot.cbw;
-	usbh_pipe_t *bulk_out = &msc->bulk_out;
-	usbh_pipe_t *bulk_in = &msc->bulk_in;
+	usb_msc_bot_csw_state_t csw_status;
+	usbh_pipe_t *pipe;
+	u8 csw_only = 0U;
 	int ret;
 
-	switch (msc->hbot.state) {
-	case BOT_SEND_CBW:
+	cbw->field.dCBWSignature = USB_MSC_CBW_SIGN;
+	cbw->field.bCBWLUN = lun;
+	msc->hbot.csw_retried = 0U;
 
-		if (bulk_out->xfer_state == USBH_PIPE_XFER_START) {
-			cbw->field.bCBWLUN = lun;
+	for (;;) {
+		if (csw_only == 0U) {
 			cbw->field.dCBWTag = ++msc->hbot.tag_counter;
-			msc->hbot.csw_retried = 0U;
 			/* Only a Data-In phase of this command sets it, so a STALLed or skipped one reads 0 */
 			msc->hbot.rx_data_len = 0U;
-			bulk_out->xfer_buf = cbw->data;
-			bulk_out->xfer_len = USB_MSC_CBW_LEN;
-			if (usbh_xfer_process(host, bulk_out) != RTK_SUCCESS) {
-				usbh_msc_start_failed(host, msc, bulk_out);
-			}
-		} else {
-			ret = usbh_xfer_process(host, bulk_out);
-
-			if ((ret == RTK_SUCCESS) && (bulk_out->xfer_state == USBH_PIPE_XFER_IDLE)) {
-				if (cbw->field.dCBWDataTransferLength != 0U) {
-					/* If there is Data Transfer Stage */
-					if (((cbw->field.bmCBWFlags) & USB_REQ_DIR_MASK) == USB_D2H) {
-						/* Data Direction is IN */
-						msc->hbot.state = BOT_DATA_IN;
-						bulk_in->xfer_state = USBH_PIPE_XFER_START;
-					} else {
-						/* Data Direction is OUT */
-						msc->hbot.state = BOT_DATA_OUT;
-						bulk_out->xfer_state = USBH_PIPE_XFER_START;
-					}
-				} else {
-					/* If there is NO Data Transfer Stage */
-					msc->hbot.state = BOT_RECEIVE_CSW;
-					bulk_in->xfer_state = USBH_PIPE_XFER_START;
-				}
-				usbh_notify(host, 0, &usbh_msc_driver);
-			} else if (bulk_out->xfer_state == USBH_PIPE_XFER_ERROR) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "TX CBW err: %d\n", usbh_get_urb_state(host, bulk_out));
-				msc->hbot.state  = BOT_ERROR_OUT;
-				usbh_notify(host, 0, &usbh_msc_driver);
-			}
 		}
-		break;
-	case BOT_DATA_IN:
-
-		if (bulk_in->xfer_state == USBH_PIPE_XFER_START) {
-			bulk_in->xfer_buf = msc->hbot.pbuf;
-			bulk_in->xfer_len = cbw->field.dCBWDataTransferLength;
-			/* hbot.data serves the small commands; a READ(10) chunk is a whole number of blocks,
-			   so of packets, inside the bounce buffer */
-			bulk_in->xfer_buf_len = (msc->hbot.pbuf == msc->hbot.data) ? USBH_BOT_DATA_LENGTH : msc->hbot.bounce_len;
-			if (usbh_xfer_process(host, bulk_in) != RTK_SUCCESS) {
-				usbh_msc_start_failed(host, msc, bulk_in);
-			}
+		ret = usbh_msc_bot_start(msc, csw_only);
+		if (ret == RTK_SUCCESS) {
+			ret = usbh_msc_bot_wait(msc, end_ms);
+		} else if (!usbh_msc_owns(msc)) {
+			return -RTK_ERR_IO;
 		} else {
-			ret = usbh_xfer_process(host, bulk_in);
-
-			if ((ret == RTK_SUCCESS) && (bulk_in->xfer_state == USBH_PIPE_XFER_IDLE)) {
-				/* Capture the real Data-In size here: the CSW transfer reuses this pipe and
-				   overwrites the channel RX length. BOT §6.7 case 5 (Hi > Di) is legal, so the
-				   device may have sent less than dCBWDataTransferLength. */
-				msc->hbot.rx_data_len = usbh_pipe_get_xfer_len(host, bulk_in);
-				if (msc->hbot.rx_data_len > cbw->field.dCBWDataTransferLength) {
-					/* BOT 6.7.2 case 7 (Hi < Di): the device sent more than the host asked for,
-					   a phase error resolved by Reset Recovery. The data are not passed on. */
-					RTK_LOGS(TAG, RTK_LOG_ERROR, "RX data %d > %d\n", msc->hbot.rx_data_len, cbw->field.dCBWDataTransferLength);
-					msc->hbot.rx_data_len = 0U;
-					msc->hbot.state = BOT_UNRECOVERED_ERROR;
-				} else {
-					msc->hbot.state  = BOT_RECEIVE_CSW;
-					bulk_in->xfer_state = USBH_PIPE_XFER_START;
-				}
-				usbh_notify(host, 0, &usbh_msc_driver);
-			} else if (bulk_in->xfer_state == USBH_PIPE_XFER_ERROR) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "RX data err: %d\n", usbh_get_urb_state(host, bulk_in));
-				msc->hbot.state  = BOT_ERROR_IN;
-				usbh_notify(host, 0, &usbh_msc_driver);
-			}
+			/* The device may already hold the CBW: resynchronize through Reset Recovery */
+			msc->hbot.err_phase = BOT_PHASE_CBW;
+			ret = RTK_SUCCESS;
+			msc->hbot.phase = BOT_PHASE_RESET;
 		}
-		break;
-	case BOT_DATA_OUT:
-
-		if (bulk_out->xfer_state == USBH_PIPE_XFER_START) {
-			bulk_out->xfer_buf = msc->hbot.pbuf;
-			bulk_out->xfer_len = cbw->field.dCBWDataTransferLength;
-			if (usbh_xfer_process(host, bulk_out) != RTK_SUCCESS) {
-				usbh_msc_start_failed(host, msc, bulk_out);
-			}
-		} else {
-			ret = usbh_xfer_process(host, bulk_out);
-
-			if ((ret == RTK_SUCCESS) && (bulk_out->xfer_state == USBH_PIPE_XFER_IDLE)) {
-				msc->hbot.state = BOT_RECEIVE_CSW;
-				bulk_in->xfer_state = USBH_PIPE_XFER_START;
-				usbh_notify(host, 0, &usbh_msc_driver);
-			} else if (bulk_out->xfer_state == USBH_PIPE_XFER_ERROR) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "TX data err: %d\n", usbh_get_urb_state(host, bulk_out));
-				msc->hbot.state  = BOT_ERROR_OUT;
-				usbh_notify(host, 0, &usbh_msc_driver);
-			}
+		if (ret != RTK_SUCCESS) {
+			/* Timeout or a left device: stop the chain, the caller recovers the device */
+			usbh_msc_bot_abort(msc);
+			return ret;
 		}
-		break;
-	case BOT_RECEIVE_CSW:
 
-		if (bulk_in->xfer_state == USBH_PIPE_XFER_START) {
-			bulk_in->xfer_buf = csw->data;
-			bulk_in->xfer_len = USB_MSC_CSW_LEN;
-			bulk_in->xfer_buf_len = USBH_BOT_CSW_BUF_LENGTH;
-			if (usbh_xfer_process(host, bulk_in) != RTK_SUCCESS) {
-				usbh_msc_start_failed(host, msc, bulk_in);
+		csw_only = 0U;
+		if (msc->hbot.phase == BOT_PHASE_DONE) {
+			csw_status = usbh_msc_decode_csw();
+			if (csw_status != BOT_CSW_PHASE_ERROR) {
+				return (csw_status == BOT_CSW_CMD_PASSED) ? RTK_SUCCESS : RTK_FAIL;
 			}
-		} else {
-			/* Drive the CSW like every other bulk phase: usbh_xfer_process() bounds a NAK
-			   run and retries transaction errors, so neither can park this state forever. */
-			ret = usbh_xfer_process(host, bulk_in);
-
-			if ((ret == RTK_SUCCESS) && (bulk_in->xfer_state == USBH_PIPE_XFER_IDLE)) {
-				CSW_Status = usbh_msc_decode_csw(host);
-
-				if (CSW_Status == BOT_CSW_PHASE_ERROR) {
-					/* BOT §6.3.3: PHASE_ERROR requires Reset Recovery */
-					msc->hbot.state = BOT_UNRECOVERED_ERROR;
-					msc->hbot.cmd_state = BOT_CMD_BUSY;
-					status = -RTK_ERR_BUSY;
-				} else {
-					msc->hbot.state = BOT_SEND_CBW;
-					msc->hbot.cmd_state = BOT_CMD_SEND;
-					bulk_out->xfer_state = USBH_PIPE_XFER_START;
-					if (CSW_Status == BOT_CSW_CMD_PASSED) {
-						status = RTK_SUCCESS;
-					} else {
-						status = RTK_FAIL;
-					}
-				}
-				usbh_notify(host, 0, &usbh_msc_driver);
-			} else if (bulk_in->xfer_state == USBH_PIPE_XFER_ERROR) {
-				/* BOT 6.7.2 / 5.3.3: a failed CSW read gets one ClearFeature(HALT) on Bulk-In and
-				   one more read; a second failure is resolved by Reset Recovery. */
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "RX CSW err: %d\n", usbh_get_urb_state(host, bulk_in));
-				if (msc->hbot.csw_retried == 0U) {
+			/* BOT 6.3.3: PHASE_ERROR requires Reset Recovery */
+		} else if (msc->hbot.phase == BOT_PHASE_ERROR) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "BOT phase %d err %d\n", msc->hbot.err_phase, msc->hbot.err_status);
+			if ((msc->hbot.err_phase != BOT_PHASE_CSW) || (msc->hbot.csw_retried == 0U)) {
+				/* BOT 6.7.2 / 6.7.3: clear the halt of the failed endpoint, then read the CSW; a
+				   second CSW failure is resolved by Reset Recovery */
+				if (msc->hbot.err_phase == BOT_PHASE_CSW) {
 					msc->hbot.csw_retried = 1U;
-					msc->hbot.state = BOT_ERROR_IN;
-				} else {
-					msc->hbot.state = BOT_UNRECOVERED_ERROR;
 				}
-				usbh_notify(host, 0, &usbh_msc_driver);
-			} else {
-				/* transfer in flight */
+				if (msc->hbot.err_phase == BOT_PHASE_CBW) {
+					pipe = &msc->bulk_out;
+				} else if ((msc->hbot.err_phase == BOT_PHASE_CSW) || ((cbw->field.bmCBWFlags & USB_REQ_DIR_MASK) == USB_D2H)) {
+					pipe = &msc->bulk_in;
+				} else {
+					pipe = &msc->bulk_out;
+				}
+				if (usbh_msc_clear_halt(msc, pipe) == RTK_SUCCESS) {
+					csw_only = 1U;
+					continue;
+				}
 			}
-		}
-		break;
-	case BOT_ERROR_IN:
-		error = usbh_msc_clear_halt(host, bulk_in->ep_addr);
-		if (error == RTK_SUCCESS) {
-			usbh_msc_reopen_pipe(host, bulk_in);
-			if (msc->hbot.reset_recovery != 0U) {
-				/* BOT 5.3.4: Reset Recovery clears Bulk-In first, then Bulk-Out. */
-				msc->hbot.state = BOT_ERROR_OUT;
-			} else {
-				/* BOT 6.7.2: after a Data-In STALL the CSW is read from the cleared Bulk-In. */
-				msc->hbot.state = BOT_RECEIVE_CSW;
-				bulk_in->xfer_state = USBH_PIPE_XFER_START;
-			}
-		} else if (error != -RTK_ERR_BUSY) {
-			status = usbh_msc_clear_halt_failed(msc);
 		} else {
-			/* request in flight */
+			/* BOT_PHASE_RESET */
 		}
-		break;
 
-	case BOT_ERROR_OUT:
-		error = usbh_msc_clear_halt(host, bulk_out->ep_addr);
-		if (error == RTK_SUCCESS) {
-			usbh_msc_reopen_pipe(host, bulk_out);
-			if (msc->hbot.reset_recovery != 0U) {
-				/* BOT 5.3.4: both halts cleared, Reset Recovery is complete. */
-				msc->hbot.reset_recovery = 0U;
-				msc->hbot.state = BOT_SEND_CBW;
-				msc->hbot.cmd_state = BOT_CMD_SEND;
-				bulk_out->xfer_state = USBH_PIPE_XFER_START;
-			} else {
-				/* BOT 6.7.3: after a Data-Out STALL only Bulk-Out is cleared, then the CSW is read. */
-				msc->hbot.state = BOT_RECEIVE_CSW;
-				bulk_in->xfer_state = USBH_PIPE_XFER_START;
-			}
-		} else if (error != -RTK_ERR_BUSY) {
-			status = usbh_msc_clear_halt_failed(msc);
-		} else {
-			/* request in flight */
+		/* Reset Recovery, then re-issue the very same CBW, until end_ms. Once out of time the caller
+		   recovers the device: a READ/WRITE caller is released at once, see usbh_msc_xfer(). */
+		if ((s32)(end_ms - usb_os_get_timestamp_ms()) <= 0) {
+			return -RTK_ERR_TIMEOUT;
 		}
-		break;
-
-	case BOT_UNRECOVERED_ERROR:
-		setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
-		setup.req.bRequest = USB_MSC_REQUEST_BOT_RESET;
-		setup.req.wValue = 0U;
-		setup.req.wIndex = msc->itf_num;
-		setup.req.wLength = 0U;
-
-		status = usbh_ctrl_request(host, &setup, NULL);
-		if (status == RTK_SUCCESS) {
-			/* BOT 5.3.4: after the reset, clear ENDPOINT_HALT on Bulk-In and then Bulk-Out.
-			   The command is not done yet, so report BUSY: RTK_SUCCESS here would make the SCSI
-			   layer treat the aborted command as passed. */
-			msc->hbot.reset_recovery = 1U;
-			msc->hbot.state = BOT_ERROR_IN;
-			status = -RTK_ERR_BUSY;
-		} else if (status != -RTK_ERR_BUSY) {
-			/* BOT Reset failed permanently; give up and force a command retry */
-			msc->hbot.state = BOT_SEND_CBW;
-			msc->hbot.cmd_state = BOT_CMD_SEND;
-			status = -RTK_ERR_IO;
+		if (usbh_msc_bot_recover(msc, 0U) != RTK_SUCCESS) {
+			return -RTK_ERR_IO;
 		}
-		break;
-
-	default:
-		break;
+		msc->hbot.csw_retried = 0U;
 	}
-
-	return status;
-}
-
-/**
-  * @brief  Check if the MSC function is ready
-  * @retval true if ready, false otherwise
-  */
-bool usbh_msc_is_ready(void)
-{
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	usb_host_t *host;
-
-	/* Read once: a detach or deinit on another task may clear it between two reads */
-	host = msc->host;
-	if (host == NULL) {
-		return false;
-	}
-
-	return ((usbh_dev_is_ready(host)) && (msc->state == MSC_IDLE));
-}
-
-/**
-  * @brief  Get the Max LUN supported
-  * @retval logical Unit Number supported
-  */
-u32 usbh_msc_get_lun_count(void)
-{
-	usbh_msc_host_t *msc = &usbh_msc_host;
-	usb_host_t *host;
-
-	/* Read once: a detach or deinit on another task may clear it between two reads */
-	host = msc->host;
-	if (host == NULL) {
-		return 0;
-	}
-
-	if ((usbh_dev_is_ready(host)) && (msc->state == MSC_IDLE)) {
-		return msc->max_lun;
-	}
-
-	return 0xFFFFFFFFU;
 }
 
 /**
@@ -1471,7 +1411,7 @@ int usbh_msc_read(u8 lun, u32 address, u8 *pbuf, u32 length)
 		return -RTK_ERR_BADARG;
 	}
 
-	return usbh_msc_xfer(lun, address, pbuf, NULL, length, MSC_READ);
+	return usbh_msc_xfer(lun, address, pbuf, NULL, length);
 }
 
 /**
@@ -1488,7 +1428,7 @@ int usbh_msc_write(u8 lun, u32 address, const u8 *pbuf, u32 length)
 		return -RTK_ERR_BADARG;
 	}
 
-	return usbh_msc_xfer(lun, address, NULL, pbuf, length, MSC_WRITE);
+	return usbh_msc_xfer(lun, address, NULL, pbuf, length);
 }
 
 /**
@@ -1499,7 +1439,7 @@ int usbh_msc_write(u8 lun, u32 address, const u8 *pbuf, u32 length)
   */
 int usbh_msc_init(const usbh_msc_cb_t *cb, const usbh_msc_config_t *cfg)
 {
-	int ret = RTK_SUCCESS;
+	int ret;
 	usbh_msc_host_t *msc = &usbh_msc_host;
 	u32 buf_size;
 
@@ -1515,66 +1455,64 @@ int usbh_msc_init(const usbh_msc_cb_t *cb, const usbh_msc_config_t *cfg)
 		return -RTK_ERR_BADARG;
 	}
 
+	/* A second init would leak the buffers and register the driver twice */
+	if (msc->hbot.cbw != NULL) {
+		return -RTK_ERR_BUSY;
+	}
+
 	msc->cb = cb;
 
+	/* Each bulk pipe carries one transfer the core drives, see usbh_msc_bot_submit(). BOT sends
+	 * no ZLP after an N*MPS phase, Ref BOT 5.1: USBH_XFER_ZLP stays clear. */
+	msc->bulk_in_xfer.pipe = &msc->bulk_in;
+	msc->bulk_in_xfer.complete = usbh_msc_bulk_done;
+	msc->bulk_out_xfer.pipe = &msc->bulk_out;
+	msc->bulk_out_xfer.complete = usbh_msc_bulk_done;
+	msc->hbot.tag_counter = USB_BOT_CBW_TAG;
+
+	ret = -RTK_ERR_NOMEM;
 	msc->hbot.cbw = usb_os_malloc(USB_MSC_CBW_LEN);
-	if (msc->hbot.cbw == NULL) {
-		return -RTK_ERR_NOMEM;
-	}
-
 	msc->hbot.csw = usb_os_malloc(USBH_BOT_CSW_BUF_LENGTH);
-	if (msc->hbot.csw == NULL) {
-		ret = -RTK_ERR_NOMEM;
-		goto exit_free;
-	}
-
 	msc->hbot.data = usb_os_malloc(USBH_BOT_DATA_LENGTH);
-	if (msc->hbot.data == NULL) {
-		ret = -RTK_ERR_NOMEM;
-		goto exit_free;
-	}
-
 	/* GetMaxLUN returns one byte, but its data stage reserves a whole EP0 packet */
 	msc->max_lun_buf = usb_os_malloc(USB_MAX_EP0_SIZE);
-	if (msc->max_lun_buf == NULL) {
-		ret = -RTK_ERR_NOMEM;
-		goto exit_free;
-	}
-
 	msc->hbot.bounce_buf = usb_os_malloc(buf_size);
-	if (msc->hbot.bounce_buf == NULL) {
-		ret = -RTK_ERR_NOMEM;
+	if ((msc->hbot.cbw == NULL) || (msc->hbot.csw == NULL) || (msc->hbot.data == NULL) || (msc->max_lun_buf == NULL) ||
+		(msc->hbot.bounce_buf == NULL)) {
 		goto exit_free;
 	}
 	msc->hbot.bounce_len = buf_size;
 
-	ret = usb_os_sema_create(&(msc->hbot.cmd_done_sema));
-	if (ret != RTK_SUCCESS) {
+	if ((usb_os_sema_create(&(msc->hbot.phase_sema)) != RTK_SUCCESS) || (usb_os_sema_create(&(msc->worker_sema)) != RTK_SUCCESS) ||
+		(usb_os_lock_create(&(msc->hbot.cmd_lock)) != RTK_SUCCESS) || (usb_os_lock_create(&(msc->hbot.pipe_lock)) != RTK_SUCCESS) ||
+		(usb_os_lock_create(&(msc->hbot.cb_lock)) != RTK_SUCCESS)) {
 		goto exit_free;
 	}
 
+	/* Set before task creation: the new task may not run at once, and an exit asked for before would be
+	   overwritten by its own startup */
+	msc->worker_alive = 1U;
+	msc->worker_exit = 0U;
+	if (rtos_task_create(&(msc->worker_task), "usbh_msc_worker", usbh_msc_worker_thread, NULL, USBH_MSC_WORKER_STACK_SIZE,
+						 USBH_MSC_WORKER_PRIORITY) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create worker fail\n");
+		msc->worker_alive = 0U;
+		ret = RTK_FAIL;
+		goto exit_free;
+	}
+
+	msc->state = MSC_INIT;
+	msc->open = 1U;
 	ret = usbh_class_register(&usbh_msc_driver);
 	if (ret != RTK_SUCCESS) {
+		msc->open = 0U;
+		usbh_msc_worker_stop(msc);
 		goto exit_free;
 	}
 	return ret;
 
 exit_free:
-	if (msc->hbot.cmd_done_sema != NULL) {
-		usb_os_sema_delete(msc->hbot.cmd_done_sema);
-		msc->hbot.cmd_done_sema = NULL;
-	}
-	usb_os_mfree((void *)msc->hbot.bounce_buf);
-	msc->hbot.bounce_buf = NULL;
-	msc->hbot.bounce_len = 0U;
-	usb_os_mfree((void *)msc->max_lun_buf);
-	msc->max_lun_buf = NULL;
-	usb_os_mfree((void *)msc->hbot.data);
-	msc->hbot.data = NULL;
-	usb_os_mfree((void *)msc->hbot.csw);
-	msc->hbot.csw = NULL;
-	usb_os_mfree((void *)msc->hbot.cbw);
-	msc->hbot.cbw = NULL;
+	usbh_msc_free(msc);
 	return ret;
 }
 
@@ -1585,53 +1523,42 @@ void usbh_msc_deinit(void)
 {
 	usbh_msc_host_t *msc = &usbh_msc_host;
 	usb_host_t *host = msc->host;
-	usbh_pipe_t *bulk_out = &msc->bulk_out;
-	usbh_pipe_t *bulk_in = &msc->bulk_in;
 
-	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/process/detach of this
-	 * class runs any more, an EP0 request it left in flight is halted and a sof() still
-	 * running on another core is waited out. Anything else means nothing was released. */
+	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/detach of this class runs
+	 * any more, neither does a transfer completion, and an EP0 request it left in flight is
+	 * halted. Anything else means nothing was released. */
 	if (usbh_class_unregister(&usbh_msc_driver) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Deinit refused\n");
 		return;
 	}
 
-	if (bulk_in->pipe_num != 0U) {
-		usbh_pipe_close(host, bulk_in);
-	}
-
-	if (bulk_out->pipe_num != 0U) {
-		usbh_pipe_close(host, bulk_out);
-	}
-
-	usb_os_mfree((void *)msc->max_lun_buf);
-	msc->max_lun_buf = NULL;
-
-	/* hbot.pbuf only aliases hbot.data or hbot.bounce_buf, it owns no memory */
-	msc->hbot.pbuf = NULL;
-
-	usb_os_mfree((void *)msc->hbot.bounce_buf);
-	msc->hbot.bounce_buf = NULL;
-	msc->hbot.bounce_len = 0U;
-
-	usb_os_mfree((void *)msc->hbot.data);
-	msc->hbot.data = NULL;
-
-	usb_os_mfree((void *)msc->hbot.csw);
-	msc->hbot.csw = NULL;
-
-	usb_os_mfree((void *)msc->hbot.cbw);
-	msc->hbot.cbw = NULL;
-
-	/* No caller can be waiting on it: usbh_msc_deinit() is serialized against read/write. */
-	if (msc->hbot.cmd_done_sema != NULL) {
-		usb_os_sema_delete(msc->hbot.cmd_done_sema);
-		msc->hbot.cmd_done_sema = NULL;
-	}
-
-	/* Cover the deinit-while-connected path (no detach ran): drop the host handle and the
-	   bring up state, so a later API call is refused instead of reading the host the core
-	   is about to clear, as in usbh_cdc_acm_deinit(). */
+	/* Close the gate, then make every command owner stale and wake it: it leaves without touching
+	   the pipes. Waited out without a bound, freeing before it left would be a use after free. */
+	usb_os_lock(msc->hbot.pipe_lock);
+	usb_os_enter_critical();
+	msc->open = 0U;
+	msc->gen++;
 	msc->host = NULL;
 	msc->state = MSC_INIT;
+	msc->job = 0U;
+	msc->hbot.phase = BOT_PHASE_ABORTED;
+	usb_os_exit_critical();
+	usb_os_unlock(msc->hbot.pipe_lock);
+	usb_os_sema_give(msc->hbot.phase_sema);
+	/* usbh_class_unregister() above waited out every bulk completion, so only the users are left */
+	while (msc->users != 0U) {
+		usb_os_sleep_ms(1U);
+	}
+	usbh_msc_worker_stop(msc);
+
+	/* No detach follows a deinit while attached: close what attach opened */
+	if (msc->bulk_in.pipe_num != 0U) {
+		usbh_pipe_close(host, &msc->bulk_in);
+	}
+	if (msc->bulk_out.pipe_num != 0U) {
+		usbh_pipe_close(host, &msc->bulk_out);
+	}
+
+	usbh_msc_free(msc);
+	msc->cb = NULL;
 }
