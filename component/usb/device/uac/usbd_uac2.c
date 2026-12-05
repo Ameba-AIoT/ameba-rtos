@@ -15,7 +15,6 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define USBD_UAC_DESC_DUMP (0)
 #define USBD_UAC_FS_DEFAULT_BINTERVAL               1U      /**< FS ISOC bInterval used in EP descriptors */
 #define USBD_UAC_HS_DEFAULT_BINTERVAL               1U      /**< HS ISOC bInterval used in EP descriptors */
 /* 1ms 8 frame in high speed */
@@ -51,7 +50,7 @@
 #define USBD_UAC_AS_MIC_TIF_LEN                     USBD_UAC_AS_TIF_LEN(USBD_UAC_MIC_AS_ALT_SETTING_NUM)
 #else
 /* Interfaces: audio control and headphone audio streaming */
-#define USBD_UAC_ITF_COUNT                    2U
+#define USBD_UAC_ITF_COUNT                          2U
 #define USBD_UAC_AC_MIC_IF_LEN                      0U
 #define USBD_UAC_AS_MIC_TIF_LEN                     0U
 #endif
@@ -204,11 +203,6 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req);
 static u16 usbd_uac_get_desc(usb_dev_t *dev, usb_setup_req_t *req, u8 *buf, u16 buf_len);
 static void usbd_uac_handle_sof(usb_dev_t *dev);
 static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev);
-#if USBD_UAC_DESC_DUMP
-static int usbd_uac_dump_desc(const u8 *buf, int len);
-#endif
-#if USBD_UAC_DEBUG
-#endif
 static int usbd_uac_clock_valid_request(usb_dev_t *dev, u8 flag);
 static u8 usbd_uac_is_owned_itf(u16 itf_num);
 #ifndef CONFIG_USBD_UAC_RECORD
@@ -216,6 +210,7 @@ static u8 usbd_uac_is_mic_entity(u8 entity_id);
 #endif
 static int usbd_uac_current_sampling_freq_request(usb_dev_t *dev, u32 frequency);
 static int usbd_uac_sampling_freq_ctrl_range_request(usb_dev_t *dev, u16 max_len);
+static bool usbd_uac_is_sampling_freq_supported(u32 freq, u8 speed);
 #ifdef CONFIG_USBD_UAC_RECORD
 static int usbd_uac_mic_sampling_freq_range_request(usb_dev_t *dev, u16 max_len);
 #endif
@@ -891,42 +886,6 @@ const usbd_class_driver_t usbd_uac_driver = {
 
 /* Private functions ---------------------------------------------------------*/
 
-#if USBD_UAC_DESC_DUMP
-/**
-  * @brief  Dump UAC descriptor information.
-  * @param  buf: Pointer to the descriptor buffer.
-  * @param  len: Length of the descriptor buffer.
-  * @retval Status
-  */
-static int usbd_uac_dump_desc(const u8 *buf, int len)
-{
-	int i = 0;
-	int j;
-	u8 len_val = 0;
-	for (i = 0; i < len;) {
-		/* Never read a header or body that runs past the buffer, a malformed bLength stops the walk */
-		if ((len - i) < (int)USB_LEN_DESC_HEADER) {
-			break;
-		}
-		len_val = buf[i];
-		if ((len_val < USB_LEN_DESC_HEADER) || ((int)len_val > (len - i))) {
-			break;
-		}
-		for (j = 0; j < (int)len_val; j++) {
-			RTK_LOGS(NOTAG, RTK_LOG_INFO, "%02x ", buf[i + j]);
-		}
-		i += len_val;
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
-		if (len_val < 6) {
-			break;
-		}
-	}
-
-	RTK_LOGS(NOTAG, RTK_LOG_INFO, "\n");
-	return RTK_SUCCESS;
-}
-#endif
-
 /**
   * @brief  Check whether an interface number, local to this function, belongs to the class
   * @note   Composite mode already rebased wIndex to the local interface number.
@@ -1460,7 +1419,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 						response.wNumSubRanges = 1;
 						response.wMIN = (cdev->cfg->volume_min != 0U) ? cdev->cfg->volume_min : USBD_UAC_DEFAULT_VOLUME_MIN;
 						response.wMAX = (cdev->cfg->volume_max != 0U) ? cdev->cfg->volume_max : USBD_UAC_DEFAULT_VOLUME_MAX;
-						response.wRES = 1;
+						response.wRES = USBD_UAC_VOLUME_RES;
 
 						usb_os_memcpy((void *)ep0_in->xfer_buf, (const void *)&response, sizeof(response));
 						ep0_in->xfer_len = MIN((u32)sizeof(response), (u32)req->wLength);
@@ -1495,7 +1454,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 						response.wNumSubRanges = 1;
 						response.wMIN = (cdev->cfg->volume_min != 0U) ? cdev->cfg->volume_min : USBD_UAC_DEFAULT_VOLUME_MIN;
 						response.wMAX = (cdev->cfg->volume_max != 0U) ? cdev->cfg->volume_max : USBD_UAC_DEFAULT_VOLUME_MAX;
-						response.wRES = 1;
+						response.wRES = USBD_UAC_VOLUME_RES;
 
 						usb_os_memcpy((void *)ep0_in->xfer_buf, (const void *)&response, sizeof(response));
 						ep0_in->xfer_len = MIN((u32)sizeof(response), (u32)req->wLength);
@@ -1715,7 +1674,6 @@ static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev)
 	usbd_ep_t *ep0_out = &dev->ep0_out;
 	u32 freq;
 	s16 volume_value = 0;
-	u8 target_volume;
 
 	/* No pending request means this data stage does not belong to UAC, the composite dispatcher
 	   already routed it by active_func. cb is released by usbd_uac_deinit(), which may run between
@@ -1739,26 +1697,22 @@ static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev)
 				}
 			} else if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_VOLUME) && (ctrl_req->wLength == 0x02)) {
 				volume_value = usbd_uac_le16_to_s16(ep0_out->xfer_buf);
-
-				target_volume = usbd_uac_volume_linear_interpolation(volume_value);
-
-				if (target_volume != USBD_UAC_VOLUME_ERR_VAL) {
-					/* Ref UAC 2.0 5.2.5.7.2: GET_CUR reports wCUR back, cache it whether or not the app listens */
-					cdev->play_volume = (u16)volume_value;
-					if (cb->volume_changed != NULL) {
-						cb->volume_changed(target_volume);
-					}
-				} else {
-					/* Outside the reported RANGE, or 0x8000 (-inf dB): UAC 2.0 5.2.5.7.2 defines no
-					   error for it, so the request is acknowledged and the volume kept; GET_CUR then
-					   reports the wCUR actually in use. A STALL would also reject the legal 0x8000. */
+				/* Ref UAC 2.0 5.2.5.7.2: GET_CUR reports wCUR back, cache it whether or not the app
+				   listens. A value outside the reported RANGE is set to the nearest limit, 0x8000 (-inf dB)
+				   is kept and silences the stream; GET_CUR then reports the wCUR actually in use. */
+				cdev->play_volume = usbd_uac_volume_clamp(volume_value);
+				if (cb->volume_changed != NULL) {
+					cb->volume_changed(usbd_uac_volume_to_percent(cdev->play_volume));
 				}
 			}
 		} else if (USB_HIGH_BYTE(ctrl_req->wIndex) == USBD_UAC_CTRL_ENTITYID_INPUTTERMINAL_FEATUREUNIT) {
+			/* Mic Feature Unit: cached for GET_CUR, applied to the record data by usbd_uac_write() */
 			if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_MUTE) && (ctrl_req->wLength == 0x01)) {
 				cdev->record_mute = (ep0_out->xfer_buf[0]) ? 1 : 0;
 			} else if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_VOLUME) && (ctrl_req->wLength == 0x02)) {
-				cdev->record_volume = (u16)ep0_out->xfer_buf[0] + ((u16)(ep0_out->xfer_buf[1]) << 8);
+				volume_value = usbd_uac_le16_to_s16(ep0_out->xfer_buf);
+				/* Same rule as the playback: limited to the reported RANGE, 0x8000 (-inf dB) kept */
+				cdev->record_volume = usbd_uac_volume_clamp(volume_value);
 			}
 		}
 
@@ -1981,8 +1935,29 @@ static u16 usbd_uac_get_desc(usb_dev_t *dev, usb_setup_req_t *req, u8 *buf, u16 
 	return len;
 }
 
-#if USBD_UAC_DEBUG
-#endif
+/**
+  * @brief  Check a playback sampling frequency requested by the host against the declared ones
+  * @param  freq: Sampling frequency in Hz
+  * @param  speed: USB connection speed
+  * @retval true if declared at that speed
+  */
+static bool usbd_uac_is_sampling_freq_supported(u32 freq, u8 speed)
+{
+	u8 count;
+
+	if (speed == USB_SPEED_HIGH) {
+		count = USBD_UAC_HS_SAMPLING_FREQ_COUNT;
+	} else {
+		count = USBD_UAC_FS_SAMPLING_FREQ_COUNT;
+	}
+
+	for (u8 i = 0; i < count; ++i) {
+		if (freq == usbd_uac_sampling_rates[i]) {
+			return true;
+		}
+	}
+	return false;
+}
 
 /* Exported functions --------------------------------------------------------*/
 
@@ -2077,31 +2052,6 @@ u16 usbd_uac_get_play_max_packet_size(u8 speed)
 }
 
 /**
-  * @brief  Check a playback sampling frequency requested by the host against the declared ones
-  * @param  freq: Sampling frequency in Hz
-  * @param  speed: USB connection speed
-  * @retval true if declared at that speed
-  */
-bool usbd_uac_is_sampling_freq_supported(u32 freq, u8 speed)
-{
-	u8 count;
-
-	if (speed == USB_SPEED_HIGH) {
-		count = USBD_UAC_HS_SAMPLING_FREQ_COUNT;
-	} else {
-		count = USBD_UAC_FS_SAMPLING_FREQ_COUNT;
-	}
-
-	for (u8 i = 0; i < count; ++i) {
-		if (freq == usbd_uac_sampling_rates[i]) {
-			return true;
-		}
-	}
-	return false;
-}
-
-
-/**
   * @brief  Receive UAC data
   * @param  void
   * @retval Status
@@ -2129,7 +2079,7 @@ int usbd_uac_play_ep_arm(void)
 	   they nest the same lock. */
 	usb_os_enter_critical();
 	if (cdev->is_configured != 0U) {
-		usb_ringbuf_reset(&(stream->ring));
+		usb_ring_buf_reset(&(stream->ring));
 		stream->sof_count = 0;
 		stream->data_count = 0;
 		stream->packet_count = 0;
@@ -2154,5 +2104,3 @@ int usbd_uac_play_ep_arm(void)
 	return ret;
 }
 
-#ifdef CONFIG_USBD_COMPOSITE
-#endif

@@ -57,6 +57,7 @@ ameba_list_append(private_sources
     ameba_pinmux.c
     ameba_pll.c
     ameba_pmc_com.c
+    ameba_pmc_cpu.c
     ameba_pmctimer.c
     ameba_pmu.c
     ameba_psram.c

@@ -218,7 +218,7 @@
 #define COMMAND_20_HCI_SEND_KEYPRESS_NOTIFICATION                                   BIT2
 #define COMMAND_20_HCI_IO_CAPABILITY_REQUEST_NEGATIVE_REPLY                         BIT3
 #define COMMAND_20_HCI_READ_ENCRYPTION_KEY_SIZE                                     BIT4
-#define COMMAND_20_HCI_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITES                       BIT5
+#define COMMAND_20_HCI_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITES	                    BIT5
 #define COMMAND_20_HCI_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITES                      BIT6
 #define COMMAND_20_HCI_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES             BIT7
 
@@ -228,7 +228,7 @@
 #define COMMAND_23_HCI_WRITE_FLOW_CONTROL_MODE                                      BIT1
 #define COMMAND_23_HCI_READ_DATA_BLOCK_SIZE                                         BIT2
 #define COMMAND_23_HCI_LE_CS_TEST                                                   BIT3
-#define COMMAND_23_HCI_LE_S_TEST_END                                                BIT4
+#define COMMAND_23_HCI_LE_CS_TEST_END                                                BIT4
 
 #define COMMAND_24_HCI_READ_ENHANCED_TRANSMIT_POWER_LEVEL                           BIT0
 #define COMMAND_24_HCI_LE_CS_SECURITY_ENABLE                                        BIT1
@@ -444,7 +444,19 @@
 
 #define COMMAND_48_HCI_LE_READ_MONITORED_ADVERTISERS_LIST_SIZE                      BIT0
 #define COMMAND_48_HCI_LE_FRAME_SPACE_UPDATE                                        BIT1
+#define COMMAND_48_HCI_LE_RPA_TIMEOUT_V2											BIT2
+#define COMMAND_48_HCI_LE_ENABLE_OTP_UTP_MODE										BIT3
+#define COMMAND_48_HCI_LE_UTP_SEND													BIT4
+#define COMMAND_48_HCI_LE_CONN_RATE_REQ												BIT5
+#define COMMAND_48_HCI_LE_SET_DEFAULT_RATE_PARAM									BIT6
+#define COMMAND_48_HCI_LE_READ_MIN_SUPPORTED_CONN_INTERVAL							BIT7
 
+#define COMMAND_49_HCI_LE_READ_LOCAL_SUPPORTED_COMMANDS_V2                          BIT0
+#define COMMAND_49_HCI_LE_SET_EVENT_MASK_V2											BIT1
+#define COMMAND_49_HCI_LE_CS_READ_LOCAL_CAPABILITIES_V2								BIT2
+#define COMMAND_49_HCI_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAP_V2					BIT3
+#define COMMAND_49_HCI_LE_CS_SET_SECURITY_REQUIREMENTS								BIT4
+#define COMMAND_49_HCI_LE_CS_SET_DEFAULT_SECURITY_REQIREMENTS						BIT5
 
 //BT 6.0 Spec
 #define BT_HCI_LE_EXT_ADV_PROP_CONNECTABLE                                  BIT0
@@ -609,10 +621,12 @@
 #define LE_HCI_PHY_1M                                        0x01
 #define LE_HCI_PHY_2M                                        0x02
 #define LE_HCI_PHY_CODED                                     0x03
+#define LE_HCI_PHY_2M_2BT									 0x04
 
 #define LE_HCI_PHY_BIT_1M       BIT(0)
 #define LE_HCI_PHY_BIT_2M       BIT(1)
 #define LE_HCI_PHY_BIT_CODED    BIT(2)
+#define LE_HCI_PHY_BIT_2M_2BT 	BIT(3)
 #define LE_HCI_PHY_BITS_MASK    (BIT(2) | BIT(1) | BIT(0))
 
 #define BT_OGF(opcode)                                          ((opcode >> 10) & 0x3F)

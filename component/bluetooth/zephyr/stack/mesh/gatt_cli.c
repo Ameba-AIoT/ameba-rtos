@@ -43,6 +43,8 @@ static struct bt_mesh_gatt_server {
 #if ZEPHYR_RTK_PATCH
 	bool manual;
 	bool notify_on;
+	/* An enable is sent and its response is not back yet */
+	bool enabling;
 	uint16_t ccc_handle;
 	bt_mesh_gatt_cli_dis_cb dis_result;
 #endif
@@ -93,6 +95,7 @@ static void notify_enabled(struct bt_conn *conn, uint8_t err,
 		if (server->manual && server->gatt && server->gatt->link_open_failed) {
 			server->gatt->link_open_failed(conn);
 		}
+		server->enabling = false;
 #endif
 		return;
 	}
@@ -101,6 +104,7 @@ static void notify_enabled(struct bt_conn *conn, uint8_t err,
 
 #if ZEPHYR_RTK_PATCH
 	server->notify_on = true;
+	server->enabling = false;
 #endif
 	server->gatt->link_open(conn);
 }
@@ -484,6 +488,7 @@ int bt_mesh_gatt_cli_discover(struct bt_conn *conn, const struct bt_mesh_gatt_cl
 int bt_mesh_gatt_cli_set_notify(struct bt_conn *conn, bool enable)
 {
 	struct bt_mesh_gatt_server *server = get_server(conn);
+	int err;
 
 	if (!server->manual || !server->gatt || server->conn != conn) {
 		return -ENOTCONN;
@@ -493,9 +498,11 @@ int bt_mesh_gatt_cli_set_notify(struct bt_conn *conn, bool enable)
 		return -EINVAL;
 	}
 
-	if (!enable) {
-		int err;
+	if (server->enabling) {
+		return -EBUSY;
+	}
 
+	if (!enable) {
 		if (!server->notify_on) {
 			return -EALREADY;
 		}
@@ -519,7 +526,13 @@ int bt_mesh_gatt_cli_set_notify(struct bt_conn *conn, bool enable)
 	server->subscribe.ccc_handle = server->ccc_handle;
 	server->subscribe.value_handle = server->ccc_handle - 1;
 
-	return bt_gatt_subscribe(conn, &server->subscribe);
+	server->enabling = true;
+	err = bt_gatt_subscribe(conn, &server->subscribe);
+	if (err) {
+		server->enabling = false;
+	}
+
+	return err;
 }
 #endif
 

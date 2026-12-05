@@ -21,6 +21,12 @@
       "compatible": [
         "522b9f08"
       ],
+      "format": {}
+    },
+    "9ce1b4bf": {
+      "compatible": [
+        "a6a80b69"
+      ],
       "format": {
         "rtk_event_level": {
           "RTK_EVENT_LEVEL_ALWAYS": 0,
@@ -210,10 +216,11 @@
           "Connentting is aborted by application layer to disconnect": 4114,
           "Wi-Fi is powered off in IPS(Inactive Power Save) mode, unable to access Wi-Fi registers.": 4128,
           "tx buffer full(hw buffer & skb buffer)": 4129,
-          "wifi not initial": 4130
+          "wifi not initial": 4130,
+          "USB endpoint halted, the device answered STALL": 8193
         }
       }
     }
   },
-  "latest_hash": "a6a80b69"
+  "latest_hash": "9ce1b4bf"
 }

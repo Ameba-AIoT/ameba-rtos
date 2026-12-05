@@ -1913,6 +1913,13 @@ enum {
 	 */
 	BT_GATT_SUBSCRIBE_FLAG_SENT,
 
+#if ZEPHYR_RTK_PATCH
+	/** @brief When notify callback is triggered, this flag helps to mark if it is
+	 *  notify or indicate
+	 */
+	BT_GATT_SUBSCRIBE_FLAG_INDICATE_REPORT,
+#endif
+
 	BT_GATT_SUBSCRIBE_NUM_FLAGS
 };
 

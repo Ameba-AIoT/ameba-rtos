@@ -96,6 +96,8 @@ const struct event_func_t whc_dev_api_handlers[] = {
 	{WHC_API_WIFI_GET_SETTING, whc_event_wifi_get_setting},
 	{WHC_API_WIFI_GET_COUNTRY_CODE,	whc_event_wifi_get_countrycode},
 	{WHC_API_WIFI_SET_USR_CFG, whc_event_wifi_set_usr_config},
+	{WHC_API_WIFI_GET_EFUSE_REGD, whc_event_wifi_get_efuse_regd},
+	{WHC_API_WIFI_SET_REGD, whc_event_wifi_set_regd},
 
 };
 
@@ -1039,6 +1041,22 @@ void whc_event_wifi_get_dfs_master(u32 api_id, u32 *param_buf)
 	u8 dfs_master = wifi_dfs_master_is_enabled();
 
 	whc_send_api_ret_value(api_id, &dfs_master, sizeof(dfs_master));
+}
+
+void whc_event_wifi_get_efuse_regd(u32 api_id, u32 *param_buf)
+{
+	(void)param_buf;
+	struct whc_efuse_regd efuse;
+
+	wifi_get_efuse_regd(&efuse);
+	whc_send_api_ret_value(api_id, (u8 *)&efuse, sizeof(efuse));
+}
+
+void whc_event_wifi_set_regd(u32 api_id, u32 *param_buf)
+{
+	s32 ret = wifi_set_regd((struct whc_regd_info *)param_buf);
+
+	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
 }
 
 void whc_event_wifi_get_ant_info(u32 api_id, u32 *param_buf)

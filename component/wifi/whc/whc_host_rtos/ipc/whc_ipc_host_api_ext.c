@@ -1603,6 +1603,28 @@ int wifi_rmesh_check_node_ota_ver(u8 *ota_ver, u8 ota_ver_len, enum rtw_rmesh_no
 	rtos_mem_free(ota_ver_tmp);
 	return ret;
 }
+
+int wifi_rmesh_fix_father(u8 enable, u8 *father_mac)
+{
+	int ret = RTK_FAIL;
+	u32 param_buf[2];
+
+	u8 *mac_tmp = (u8 *)rtos_mem_zmalloc(ETH_ALEN);
+	if (mac_tmp == NULL) {
+		return -RTK_ERR_NOMEM;
+	}
+	if (father_mac != NULL) {
+		memcpy(mac_tmp, father_mac, ETH_ALEN);
+	}
+	DCache_CleanInvalidate((u32)mac_tmp, ETH_ALEN);
+	param_buf[0] = (u32)enable;
+	param_buf[1] = (u32)mac_tmp;
+
+	ret = whc_ipc_host_api_message_send(WHC_API_WTN_FIX_FATHER, param_buf, 2);
+
+	rtos_mem_free(mac_tmp);
+	return ret;
+}
 #endif
 
 #ifdef CONFIG_P2P

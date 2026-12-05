@@ -626,8 +626,8 @@ enum rtw_drv_op_mode {
   */
 enum rtw_ips_level {
 	RTW_IPS_WIFI_OFF = 0,  /**< The Wi-Fi is fully powered off during IPS to maximize power savings. */
-	RTW_IPS_WIFI_PG,       /**< The Wi-Fi module enters Power Gating, partially turning off RF/BB/MAC, allowing quicker exit from IPS. Only supported by Amebadplus. */
-	RTW_IPS_WIFI_CG,       /**< The Wi-Fi module enters Clock Gating, turning off RF and gating MAC/BB clocks, allowing the fastest exit from IPS. Only supported by AmebaGreen2. */
+	RTW_IPS_WIFI_PG,       /**< The Wi-Fi module enters Power Gating, partially turning off RF/BB/MAC, allowing quicker exit from IPS.*/
+	RTW_IPS_WIFI_CG,       /**< The Wi-Fi module enters Clock Gating, turning off RF and gating MAC/BB clocks, allowing the fastest exit from IPS.*/
 	RTW_IPS_LEVEL_MAX,
 };
 
@@ -653,6 +653,7 @@ enum rtw_wireless_mode {
 	RTW_80211_N       = BIT(3),
 	RTW_80211_AC      = BIT(4),
 	RTW_80211_AX      = BIT(5),
+	RTW_80211_BE      = BIT(6),
 
 	/* Type for current wireless mode */
 	RTW_80211_BG      = (RTW_80211_B | RTW_80211_G),

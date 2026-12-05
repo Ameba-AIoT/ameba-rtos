@@ -115,55 +115,6 @@ uint32_t pmu_yield_os_check(void)
 	return system_can_yield;
 }
 
-//for test
-#if 0
-void aontimer_int(uint32_t Data)
-{
-	(void)Data;
-
-	RTK_LOGS(NOTAG, RTK_LOG_INFO, "aontimer handler 1: %x\n", SOCPS_AONWakeReason());
-	AONTimer_ClearINT();
-	RTK_LOGS(NOTAG, RTK_LOG_INFO, "aontimer handler 2: %x\n", SOCPS_AONWakeReason());
-	RCC_PeriphClockCmd(APBPeriph_ATIM, APBPeriph_ATIM_CLOCK, DISABLE);
-}
-
-void aontimer_test()
-{
-#if defined (CONFIG_ARM_CORE_CM4)
-	RCC_PeriphClockCmd(APBPeriph_ATIM, APBPeriph_ATIM_CLOCK, ENABLE);
-	AONTimer_Setting(2000);
-	AONTimer_INT(ENABLE);
-	InterruptRegister(aontimer_int, AON_TIM_IRQ, (u32)NULL, 3);
-	InterruptEn(AON_TIM_IRQ, 3);
-	SOCPS_SetAPWakeEvent(WAKE_SRC_AON_TIM, ENABLE);
-	SOCPS_SetNPWakeEvent(WAKE_SRC_AP_WAKE_IRQ, ENABLE);
-#else
-#endif
-}
-#endif
-/*
- *  It is called in idle task.
- *
- *  @return  true  : System is ready to check conditions that if it can enter sleep.
- *           false : System keep awake.
- **/
-int pmu_ready_to_sleep(void)
-{
-	PMCTIMER_TpyeDef *PMC_TIMER = PMC_TIMER_DEV;
-
-	/* check timeout */
-	if ((PMCTimer_Valid_Check(PMC_TIMER, PMC_SLEEP_TIMER) == FALSE) || (PMCTimerCnt_Get(PMC_TIMER, PMC_SLEEP_TIMER) > 0)) {
-		return FALSE;
-	}
-
-	if (wakelock == 0) {
-		return TRUE;
-	} else {
-		return FALSE;
-	}
-}
-
-#if defined (CONFIG_FW_DRIVER_COEXIST) && CONFIG_FW_DRIVER_COEXIST
 int pmu_check_wakelock_timeout(void)
 {
 	PMCTIMER_TpyeDef *PMC_TIMER = PMC_TIMER_DEV;
@@ -175,8 +126,21 @@ int pmu_check_wakelock_timeout(void)
 		return TRUE;
 	}
 }
-#endif
 
+/*
+ *  It is called in idle task.
+ *
+ *  @return  true  : System is ready to check conditions that if it can enter sleep.
+ *           false : System keep awake.
+ **/
+int pmu_ready_to_sleep(void)
+{
+	if ((pmu_check_wakelock_timeout() == TRUE) && (wakelock == 0)) {
+		return TRUE;
+	} else {
+		return FALSE;
+	}
+}
 
 /*
  *  It is called in freertos pre_sleep_processing.
@@ -214,14 +178,10 @@ void pmu_pre_sleep_processing(uint32_t *tick_before_sleep)
 		sleep_param.sleep_time = pmu_get_sleep_time();// do not wake on system schedule tick
 		sleep_param.dlps_enable = ENABLE;
 	} else {
-#if defined(CONFIG_STANDARD_TICKLESS)
-#if defined(CONFIG_WHC_HOST) || defined(CONFIG_WHC_NONE)
+#if defined(CONFIG_STANDARD_TICKLESS) && (defined(CONFIG_WHC_HOST) || defined(CONFIG_WHC_NONE))
 		sleep_param.sleep_time = *tick_before_sleep;
 #else
-		sleep_param.sleep_time = pmu_get_sleep_time();//*expected_idle_time;
-#endif
-#else
-		sleep_param.sleep_time = pmu_get_sleep_time();//*expected_idle_time;
+		sleep_param.sleep_time = pmu_get_sleep_time();
 #endif
 		sleep_param.dlps_enable = DISABLE;
 	}
@@ -237,17 +197,19 @@ void pmu_pre_sleep_processing(uint32_t *tick_before_sleep)
 		RTK_LOGS(NOTAG, RTK_LOG_DEBUG, "Sleep blocked because Dev %x  busy\n", cur_device_id);
 		return;
 	}
-// #if (!defined (CONFIG_WHC_INTF_IPC) && defined (CONFIG_WHC_DEV))
-// #ifdef CONFIG_ARM_CORE_CM4_KM4TZ
-// 	SOCPS_Sleep_FULLMAC(sleep_type);
-// #endif
-// #else
+
+	/* set pmctimer for wakeup*/
+	if ((sleep_param.sleep_time != 0) && (sleep_param.sleep_time != PMU_SLEEP_FOREVER)) {
+		pmu_set_wakeup_timer(sleep_param.sleep_time);
+	}
+
 	if (sleep_type == SLEEP_PG) {
 		SOCPS_SleepPG();
 	} else {
 		SOCPS_SleepCG();
 	}
-// #endif
+
+	pmu_reset_wakeup_timer();
 }
 
 /* -------- FreeRTOS macro implementation -------- */

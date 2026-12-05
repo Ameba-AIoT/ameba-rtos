@@ -1034,6 +1034,11 @@ static uint16_t zephyr_stack_prov_service_set_notify(rtk_bt_mesh_stack_act_prov_
 	struct bt_conn *conn;
 	int err;
 
+	if (!prov_notify->is_enable) {
+		BT_LOGE("[%s] Provisioning needs the notify to stay on, off is not supported yet\r\n", __func__);
+		return RTK_BT_ERR_UNSUPPORTED;
+	}
+
 	if (!pb_gatt_conn_valid) {
 		BT_LOGE("[%s] Prov service is not discovered\r\n", __func__);
 		return RTK_BT_FAIL;

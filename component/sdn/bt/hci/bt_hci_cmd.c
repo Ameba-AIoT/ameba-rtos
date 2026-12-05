@@ -222,6 +222,7 @@ static const struct bt_hci_cmd_func_hdl g_bt_hci_cmd_func_tbl[] = {
 	{BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES_V2, bt_hci_cmd_ogf_le_ocf_cs_write_cached_remote_cap_v2},
 	{BT_HCI_OP_LE_CS_SECURITY_ENABLE, bt_hci_cmd_ogf_le_ocf_cs_sec_enable},
 	{BT_HCI_OP_LE_CS_CREATE_CONFIG, bt_hci_cmd_ogf_le_ocf_cs_create_config},
+	{BT_HCI_OP_LE_CS_REMOVE_CONFIG, bt_hci_cmd_ogf_le_ocf_cs_remove_config},
 	{BT_HCI_OP_LE_CS_SET_DEFAULT_SETTINGS, bt_hci_cmd_ogf_le_ocf_cs_set_default_setting},
 #endif
 
@@ -364,6 +365,15 @@ void bt_hci_get_supported_hci_command(uint8_t *pcommands)
 					  COMMAND_46_HCI_LE_SET_PERIODIC_SYNC_SUBEVENT);
 #endif
 #endif
+
+#if defined(CONFIG_BLE_LL_CS_ENABLE) && defined(BT_LL_FEATURE_BT60_LE_CS) && BT_LL_FEATURE_BT60_LE_CS
+	pcommands[16] |= (COMMAND_16_HCI_LE_CS_CREATE_CONFIG | COMMAND_16_HCI_LE_CS_REMOVE_CONFIG);
+	pcommands[20] |= COMMAND_20_HCI_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITES;
+	pcommands[20] |= COMMAND_20_HCI_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITES;
+	pcommands[20] |= COMMAND_20_HCI_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES;
+	pcommands[23] |= (COMMAND_23_HCI_LE_CS_TEST | COMMAND_23_HCI_LE_CS_TEST_END);
+	pcommands[24] |= (COMMAND_24_HCI_LE_CS_SET_DEFAULT_SETTINGS | COMMAND_24_HCI_LE_CS_SECURITY_ENABLE);
+#endif
 }
 
 void ble_ll_init_feature(uint64_t *pfeature)
@@ -420,6 +430,11 @@ void ble_ll_init_feature(uint64_t *pfeature)
 #endif
 #if defined(CONFIG_BLE_LL_PAWR_SCAN_ENABLE) && BT_LL_FEATURE_BT54_LE_PAWR_SCAN
 	*pfeature |= BT_LL_LE_FEATURE_PAWR_SCANNER;
+#endif
+
+#if defined(CONFIG_BLE_LL_CS_ENABLE) && defined(BT_LL_FEATURE_BT60_LE_CS) && BT_LL_FEATURE_BT60_LE_CS
+	*pfeature |= BT_LL_LE_FEATURE_CS;
+	*pfeature |= BT_LL_LE_FEATURE_CS_HOST_SUPPORT;
 #endif
 }
 

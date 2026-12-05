@@ -192,11 +192,16 @@ static void bt_zephyr_disconnected_callback(struct bt_conn *conn, uint8_t reason
 		return;
 	}
 
-	if (BT_HCI_ROLE_CENTRAL == conn->role) {
+#if defined(RTK_BLE_GATTC_SUPPORT) && RTK_BLE_GATTC_SUPPORT
+	if (bt_stack_profile_check(RTK_BT_PROFILE_GATTC)) {
 		bt_stack_gattc_disconnect_clear(conn->handle);
-	} else if (BT_HCI_ROLE_PERIPHERAL == conn->role) {
+	}
+#endif
+#if defined(RTK_BLE_GATTS_SUPPORT) && RTK_BLE_GATTS_SUPPORT
+	if (bt_stack_profile_check(RTK_BT_PROFILE_GATTS)) {
 		bt_stack_gatts_disconnect_clear(conn);
 	}
+#endif
 
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_DISCONN_IND,
 								sizeof(rtk_bt_le_disconn_ind_t));

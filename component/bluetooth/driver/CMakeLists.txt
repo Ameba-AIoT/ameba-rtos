@@ -82,7 +82,8 @@ if(CONFIG_BT_INIC)
 	ameba_list_append_if(CONFIG_BT_INIC_USB private_sources bt_inic/bt_inic_usbd.c)
 	ameba_list_append_if(CONFIG_BT_INIC_USB private_sources bt_inic/bt_inic_usb.c)
 	ameba_list_append_if(CONFIG_BT_INIC_USB private_includes
-		${c_CMPT_USB_DIR}/common
+		${c_CMPT_USB_DIR}/common/core
+		${c_CMPT_USB_DIR}/common/class
 	 	${c_CMPT_USB_DIR}/device/core
 	 	${c_CMPT_USB_DIR}/device/whc
 	)
