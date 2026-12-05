@@ -140,7 +140,7 @@ static T_APP_RESULT datatrans_server_read_cb(uint8_t conn_id, T_SERVER_ID servic
         if (NULL != datatrans_cb)
         {
             /** get data from specified app */
-            datatrans_server_data_t cb_data;
+            datatrans_server_data_t cb_data = {};
             cb_data.type = SERVICE_CALLBACK_TYPE_READ_CHAR_VALUE;
             datatrans_cb(service_id, &cb_data);
             *p_length = cb_data.len;
@@ -181,7 +181,7 @@ static T_APP_RESULT datatrans_server_write_cb(uint8_t conn_id, T_SERVER_ID servi
         if (NULL != datatrans_cb)
         {
             /** write data to specified app */
-            datatrans_server_data_t cb_data;
+            datatrans_server_data_t cb_data = {};
             cb_data.type = SERVICE_CALLBACK_TYPE_WRITE_CHAR_VALUE;
             cb_data.len = len;
             cb_data.data = pvalue;

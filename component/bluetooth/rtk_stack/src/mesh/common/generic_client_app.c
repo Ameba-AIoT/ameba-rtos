@@ -360,6 +360,13 @@ static int32_t sensor_client_data(const mesh_model_info_p pmodel_info,
     case SENSOR_CLIENT_STATUS_CADENCE:
         {
             sensor_client_status_cadence_t *pdata = pargs;
+            if (NULL == pdata->cadence)
+            {
+                /* cadence not supported or not configured */
+                data_uart_debug("sensor client receive: src = %d, property id = %d, no cadence\r\n",
+                                pdata->src, pdata->property_id);
+                break;
+            }
             data_uart_debug("sensor client receive: src = %d, property id = %d, divisor = %d, trigger type = %d, ",
                             pdata->src,
                             pdata->property_id,

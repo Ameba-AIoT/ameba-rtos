@@ -103,7 +103,7 @@ static bool datatrans_server_receive(mesh_msg_p pmesh_msg)
 
             if (pmesh_msg->access_opcode == MESH_MSG_DATATRANS_WRITE)
             {
-                datatrans_status_t msg;
+                datatrans_status_t msg = {};
                 ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DATATRANS_STATUS);
                 msg.status = write_data.status;
                 msg.written_len = write_data.written_len;

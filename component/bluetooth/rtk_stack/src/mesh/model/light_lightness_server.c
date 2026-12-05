@@ -11,7 +11,6 @@
 * *************************************************************************************
 */
 
-#include <math.h>
 #include "light_lightness.h"
 #include "delay_execution.h"
 #if MODEL_ENABLE_DELAY_MSG_RSP
@@ -46,12 +45,14 @@ static bool lightness_linear_period_pub_enabled = TRUE;
 
 uint16_t light_lightness_linear_to_actual(uint16_t lightness_linear)
 {
-    return (uint16_t)(65535 * sqrt(lightness_linear / 65535.0));
+    /* 65535 * sqrt(linear / 65535) == sqrt(linear * 65535) */
+    return plt_isqrt((uint32_t)lightness_linear * 65535);
 }
 
 uint16_t light_lightness_actual_to_linear(uint16_t lightness_actual)
 {
-    return (uint16_t)(ceil(lightness_actual / 65535.0 * lightness_actual));
+    /* ceil(actual * actual / 65535) */
+    return (uint16_t)(((uint32_t)lightness_actual * lightness_actual + 65534) / 65535);
 }
 
 int16_t light_lightness_to_generic_level(uint16_t lightness)
@@ -96,7 +97,7 @@ static mesh_msg_send_cause_t light_lightness_stat(mesh_model_info_p pmodel_info,
                                                   uint16_t app_key_index, uint16_t present_lightness, bool optional, uint16_t target_lightness,
                                                   generic_transition_time_t remaining_time, bool linear, uint32_t delay_time)
 {
-    light_lightness_stat_t msg;
+    light_lightness_stat_t msg = {};
     if (linear)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_LINEAR_STAT);
@@ -168,7 +169,7 @@ mesh_msg_send_cause_t light_lightness_linear_publish(const mesh_model_info_p pmo
 static mesh_msg_send_cause_t light_lightness_last_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                                        uint16_t app_key_index, uint16_t lightness, uint32_t delay_time)
 {
-    light_lightness_last_stat_t msg;
+    light_lightness_last_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_LAST_STAT);
     msg.lightness = lightness;
     return light_lightness_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg), app_key_index,
@@ -178,7 +179,7 @@ static mesh_msg_send_cause_t light_lightness_last_stat(mesh_model_info_p pmodel_
 mesh_msg_send_cause_t light_lightness_default_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                                    uint16_t app_key_index, uint16_t lightness, uint32_t delay_time)
 {
-    light_lightness_default_stat_t msg;
+    light_lightness_default_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_DEFAULT_STAT);
     msg.lightness = lightness;
     return light_lightness_server_send(pmodel_info, dst, (uint8_t *)&msg, sizeof(msg), app_key_index,
@@ -189,7 +190,7 @@ mesh_msg_send_cause_t light_lightness_range_stat(mesh_model_info_p pmodel_info, 
                                                  uint16_t app_key_index, generic_stat_t stat, uint16_t range_min, uint16_t range_max,
                                                  uint32_t delay_time)
 {
-    light_lightness_range_stat_t msg;
+    light_lightness_range_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_RANGE_STAT);
     msg.stat = stat;
     msg.range_min = range_min;
@@ -220,7 +221,7 @@ static int32_t light_lightness_trans_step_change(const mesh_model_info_p pmodel_
                                                  generic_transition_time_t remaining_time)
 {
     int32_t ret = MODEL_SUCCESS;
-    light_lightness_server_set_t set_data;
+    light_lightness_server_set_t set_data = {};
     light_lightness_info_t *plightness_info = pmodel_info->pargs;
     if (NULL == plightness_info)
     {
@@ -301,7 +302,7 @@ static uint16_t light_lightness_process(const mesh_model_info_p pmodel_info,
     lightness_after_set = lightness_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_lightness_server_set_t trans_set_data;
+    light_lightness_server_set_t trans_set_data = {};
     trans_set_data.lightness = target_lightness;
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
@@ -381,7 +382,7 @@ static int32_t light_lightness_delay_execution(mesh_model_info_t *pmodel_info, u
                 .use_transition = FALSE
             };
             bool linear;
-            generic_transition_time_t trans_time;
+            generic_transition_time_t trans_time = {};
             uint16_t target_lightness;
             if (DELAY_EXECUTION_TYPE_LIGHT_LIGHTNESS == delay_type)
             {
@@ -442,7 +443,7 @@ static bool light_lightness_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_lightness_get_t))
         {
             light_lightness_info_t *plightness_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (plightness_info->delay_time > 0)
             {
                 remaining_time = plightness_info->trans_time;
@@ -560,7 +561,7 @@ static bool light_lightness_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_lightness_linear_get_t))
         {
             light_lightness_info_t *plightness_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (plightness_info->delay_time_linear)
             {
                 remaining_time = plightness_info->trans_time_linear;
