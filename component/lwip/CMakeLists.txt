@@ -117,15 +117,19 @@ if(CONFIG_USBD_CDC_ECM)
 ameba_list_append(private_includes
     ../usb/device/core
     ../usb/device/cdc_ecm
-    ../usb/common
+    ../usb/device/common/cdc
+    ../usb/common/core
+    ../usb/common/class
 )
 endif()
 if(CONFIG_USBH_CDC_ECM)
 ameba_list_append(private_includes
     ../usb/host/core
     ../usb/host/cdc_ecm
+    ../usb/host/common/cdc
     ../usb/host/cdc_acm
-    ../usb/common
+    ../usb/common/core
+    ../usb/common/class
 )
 endif()
 endif()

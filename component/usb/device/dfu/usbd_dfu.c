@@ -821,7 +821,7 @@ static void usbd_dfu_write_task(void *param)
 	usbd_dfu_dev_t *dfu = (usbd_dfu_dev_t *)param;
 
 	for (;;) {
-		if (usb_os_sema_take(dfu->write_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) {
+		if (usb_os_sema_take(dfu->write_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) {
 			break;
 		}
 		if (dfu->write_stop != 0U) {
@@ -865,7 +865,7 @@ static void usbd_dfu_manifest_task(void *param)
 	usbd_dfu_dev_t *dfu = (usbd_dfu_dev_t *)param;
 
 	for (;;) {
-		if (usb_os_sema_take(dfu->manifest_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) {
+		if (usb_os_sema_take(dfu->manifest_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) {
 			break;
 		}
 		if (dfu->manifest_stop != 0U) {
@@ -1025,7 +1025,7 @@ static void usbd_dfu_cleanup_manifest(usbd_dfu_dev_t *dfu)
 		 * This also covers a detach timer callback, the caller deletes that timer first. */
 		dfu->manifest_stop = 1U;
 		if (rtos_timer_pend_function_call(usbd_dfu_timer_sync, dfu->manifest_sema, 0U, RTOS_TIMER_MAX_DELAY) == RTK_SUCCESS) {
-			if (usb_os_sema_take(dfu->manifest_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) {
+			if (usb_os_sema_take(dfu->manifest_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) {
 				RTK_LOGS(TAG, RTK_LOG_WARN, "Timer sync fail\n");
 			}
 		} else {
@@ -1199,7 +1199,7 @@ static void usbd_dfu_reconf_task(void *param)
 	usbd_dfu_dev_t *dfu = (usbd_dfu_dev_t *)param;
 
 	for (;;) {
-		if (usb_os_sema_take(dfu->reconf_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) {
+		if (usb_os_sema_take(dfu->reconf_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) {
 			break;
 		}
 		/* Only DFU_DETACH and the manifest advance give the semaphore besides the stop request,

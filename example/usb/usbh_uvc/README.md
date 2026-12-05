@@ -41,21 +41,21 @@ In addition, if testing the VFS SD card scenario, please adjust the SDIOH pinmux
 
    | Macro                                    | Default                | Description                                                                                           |
    |------------------------------------------|------------------------|------------------------------------------------------------------------------------------------------ |
-   | `CONFIG_USBH_UVC_APP`                    | `USBH_UVC_APP_SIMPLE`  | Supported application example: `USBH_UVC_APP_SIMPLE`, `USBH_UVC_APP_VFS`, `USBH_UVC_APP_HTTPC`        |
-   | `CONFIG_USBH_UVC_FORMAT_TYPE`            | `USBH_UVC_FORMAT_MJPEG`| Supported formats: `USBH_UVC_FORMAT_MJPEG`, `USBH_UVC_FORMAT_YUV`, `USBH_UVC_FORMAT_H264`, `USBH_UVC_FORMAT_H265`. `USBH_UVC_FORMAT_YUV` is only allowed with `USBH_UVC_APP_SIMPLE` (build error otherwise) |
-   | `CONFIG_USBH_UVC_WIDTH`                  | `1280`                 | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
-   | `CONFIG_USBH_UVC_HEIGHT`                 | `720`                  | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
-   | `CONFIG_USBH_UVC_FRAME_RATE`             | `30`                   | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
-   | `CONFIG_USBH_UVC_FRAME_BUF_SIZE`         | `170 * 1024`           | Frame buffer size in bytes. A frame larger than this is dropped; increase it if a truncation warning occurs (sizing guide in `example_usbh_uvc.c`) |
-   | `CONFIG_USBH_UVC_STREAM_INDEX`           | `0`                    | Video stream index (0 for single stream; 0 or 1 for a dual-stream camera, HW UVC supports up to 2 streams) |
-   | `CONFIG_USBH_UVC_HOT_PLUG`               | `1`                    | Hot plug / memory leak test                                                                           |
-   | `CONFIG_USBH_UVC_CHECK_MJEPG_DATA`       | `1` for MJPEG, else `0`| Check the JPEG SOI/EOI markers of every frame; derived from `CONFIG_USBH_UVC_FORMAT_TYPE`, only effective for MJPEG |
-   | `CONFIG_USBH_UVC_LOOP`                   | `200`                  | Number of frames to capture in the loop (`SIMPLE`, and MJPEG in `VFS`/`HTTPC`)                       |
-   | `CONFIG_USBH_UVC_MAX_FAIL_COUNT`         | `5`                    | Maximum continuous error count before stopping                                                        |
-   | `CONFIG_USBH_UVC_MAIN_THREAD_PRIORITY`   | `3`                    | Priority of the main UVC thread                                                                       |
-   | `CONFIG_USBH_UVC_TEST_THREAD_PRIORITY`   | `4`                    | Priority of the UVC test thread                                                                       |
-   | `CONFIG_USBH_UVC_HOTPLUG_THREAD_PRIORITY`| `6`                    | Priority of the USB hotplug detection thread                                                          |
-   | `CONFIG_USBH_UVC_HW_IRQ_PRIORITY`        | `INT_PRI_LOWEST`       | HW UVC IRQ priority, only defined on SoCs with the UVC hardware decoder (`USBH_UVC_USE_HW`, RTL8721F)  |
+   | `USBH_UVC_APP`                    | `USBH_UVC_APP_SIMPLE`  | Supported application example: `USBH_UVC_APP_SIMPLE`, `USBH_UVC_APP_VFS`, `USBH_UVC_APP_HTTPC`        |
+   | `USBH_UVC_FORMAT_TYPE`            | `USBH_UVC_FORMAT_MJPEG`| Supported formats: `USBH_UVC_FORMAT_MJPEG`, `USBH_UVC_FORMAT_YUV`, `USBH_UVC_FORMAT_H264`, `USBH_UVC_FORMAT_H265`. `USBH_UVC_FORMAT_YUV` is only allowed with `USBH_UVC_APP_SIMPLE` (build error otherwise) |
+   | `USBH_UVC_WIDTH`                  | `1280`                 | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
+   | `USBH_UVC_HEIGHT`                 | `720`                  | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
+   | `USBH_UVC_FRAME_RATE`             | `30`                   | Target resolution and compression ratio (host stack selects closest match if camera does not support) |
+   | `USBH_UVC_FRAME_BUF_SIZE`         | `170 * 1024`           | Frame buffer size in bytes. A frame larger than this is dropped; increase it if a truncation warning occurs (sizing guide in `example_usbh_uvc.c`) |
+   | `USBH_UVC_STREAM_INDEX`           | `0`                    | Video stream index (0 for single stream; 0 or 1 for a dual-stream camera, HW UVC supports up to 2 streams) |
+   | `USBH_UVC_HOT_PLUG`               | `1`                    | Hot plug / memory leak test                                                                           |
+   | `USBH_UVC_CHECK_MJEPG_DATA`       | `1` for MJPEG, else `0`| Check the JPEG SOI/EOI markers of every frame; derived from `USBH_UVC_FORMAT_TYPE`, only effective for MJPEG |
+   | `USBH_UVC_LOOP`                   | `200`                  | Frames per cycle (`SIMPLE`, long run), frames per attach (MJPEG in `VFS`/`HTTPC`)                   |
+   | `USBH_UVC_MAX_FAIL_COUNT`         | `5`                    | Maximum continuous error count before stopping                                                        |
+   | `USBH_UVC_MAIN_THREAD_PRIORITY`   | `3`                    | Priority of the main UVC thread                                                                       |
+   | `USBH_UVC_TEST_THREAD_PRIORITY`   | `4`                    | Priority of the UVC test thread                                                                       |
+   | `USBH_UVC_HOTPLUG_THREAD_PRIORITY`| `6`                    | Priority of the USB hotplug detection thread                                                          |
+   | `USBH_UVC_HW_IRQ_PRIORITY`        | `INT_PRI_LOWEST`       | HW UVC IRQ priority, only defined on SoCs with the UVC hardware decoder (`USBH_UVC_USE_HW`, RTL8721F)  |
 
    > **Note:** The host stack automatically selects the closest supported resolution/format/rate if the camera does not support the configured values. Always check the log output to confirm the actual parameters applied.
 
@@ -123,15 +123,20 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 [UVC-I] Captured frame 200, len=108264         #criteria: capture_complete
 [UVC-I] TP 4126 KB/s @ 6653 ms, fps 30/s       #criteria: throughput
 [UVC-I] TP 4.02 MB/s (28109312 bytes)
+[UVC-I] Cycle 1 PASS: frames 200, total pass 1 fail 0 frames 200, heap 0x<value>
+[UVC-I] Set paras ok: MJPEG 1280*720@30fps
+...
 ```
 
-> **Note:** Values shown above (frame lengths, throughput, timestamps) are examples. Actual values vary depending on the camera and connection. The `Set paras ok: <fmt> <w>*<h>@<fps>fps` line shows the parameters actually applied. The `Captured frame 200` line confirms all 200 frames (1-200) were captured successfully. After the capture the demo waits for the next attach: unplug and re-plug the camera to run it again.
+> **Note:** Values shown above (frame lengths, throughput, timestamps) are examples. Actual values vary depending on the camera and connection. The `Set paras ok: <fmt> <w>*<h>@<fps>fps` line shows the parameters actually applied. The `Captured frame 200` line confirms all 200 frames (1-200) were captured successfully.
 >
-> **Note:** If the log shows `[UVC-W] Frm > buf <n>, truncated, enlarge frame_buf_size`, a camera frame was larger than `CONFIG_USBH_UVC_FRAME_BUF_SIZE` and that frame was dropped (it is never handed to the application). Increase `CONFIG_USBH_UVC_FRAME_BUF_SIZE` in `example/usb/usbh_uvc/example_usbh_uvc.c`. `[UVC-W] Dev frm size <n> > buf <n>, frames may be dropped` printed at stream setup is an early hint of the same problem.
+> **Note:** SIMPLE runs a long run: one cycle is set param, start, capture `USBH_UVC_LOOP` frames, stop, and the next cycle starts `USBH_UVC_CYCLE_DELAY_MS` (1 s) later on the same camera, until it is unplugged. Every cycle ends with a `Cycle <n> PASS|FAIL` line; a cycle that did not capture all its frames reads `FAIL`, and a failed set param is retried after the same delay. The totals are kept across replugs and the `heap` value shall stay stable. VFS and HTTPC still capture once per attach.
 >
-> **Note:** With MJPEG, a frame without valid JPEG SOI/EOI markers is reported as `[UVC-E] [mjpeg] image error: ...` or `[UVC-E] [mjpeg] image too short: <n>`; capture continues. `[UVC-I] Stop (fail:5)` means no frame arrived for `CONFIG_USBH_UVC_MAX_FAIL_COUNT` consecutive tries. `Set paras err: ...` / `Set paras timeout: ...` means the camera rejected or did not answer the stream negotiation.
+> **Note:** If the log shows `[UVC-W] Frm > buf <n>, truncated, enlarge frame_buf_size`, a camera frame was larger than `USBH_UVC_FRAME_BUF_SIZE` and that frame was dropped (it is never handed to the application). Increase `USBH_UVC_FRAME_BUF_SIZE` in `example/usb/usbh_uvc/example_usbh_uvc.c`. `[UVC-W] Dev frm size <n> > buf <n>, frames may be dropped` printed at stream setup is an early hint of the same problem.
+>
+> **Note:** With MJPEG, a frame without valid JPEG SOI/EOI markers is reported as `[UVC-E] [mjpeg] image error: ...` or `[UVC-E] [mjpeg] image too short: <n>`; capture continues. `[UVC-I] Stop (fail:5)` means no frame arrived for `USBH_UVC_MAX_FAIL_COUNT` consecutive tries, which ends the cycle. `Set paras err: ...` / `Set paras timeout: ...` means the camera rejected or did not answer the stream negotiation.
 
-**Hotplug** (`CONFIG_USBH_UVC_HOT_PLUG` 1): unplug the camera, the stack is torn down and re-initialized:
+**Hotplug** (`USBH_UVC_HOT_PLUG` 1): unplug the camera, the stack is torn down and re-initialized:
 
 ```
 [UVC-I] DETACH
@@ -143,18 +148,18 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 [UVC-I] Reinit done
 ```
 
-`Test exit on detach` is only printed when the camera is unplugged during a capture. Re-plug the camera and the capture runs again. The `Free heap` value shall stay stable across cycles. If the stack cannot be rebuilt, `[UVC-E] Reinit fail` and `[UVC-E] Hotplug thread exit` are printed.
+`Test exit on detach` is only printed when the camera is unplugged during a capture. Re-plug the camera and the long run starts again. The `Free heap` value shall stay stable across cycles. If the stack cannot be rebuilt, `[UVC-E] Reinit fail` and `[UVC-E] Hotplug thread exit` are printed.
 
 ## Scenario: VFS
 
-1. Modify the `CONFIG_USBH_UVC_APP` in `example\usb\usbh_uvc\example_usbh_uvc.c` to `USBH_UVC_APP_VFS`.
+1. Modify the `USBH_UVC_APP` in `example\usb\usbh_uvc\example_usbh_uvc.c` to `USBH_UVC_APP_VFS`.
 2. Enable `SD card, SDIO mode` with `File system on SD card (FATFS)` as described in step 4 of `SW Configuration` (menuconfig or `prj.conf`).
 3. Rebuild as above and Download.
 4. Insert a FAT32-formatted SD card into the SD card slot of the Ameba development board.
 5. Attach a USB camera to the USB port of the Ameba development board.
-6. Reset the board. The LOGUART console shall print the following output. Confirm that no USB-related errors are reported. The files are written to the root directory of the SD card. The saved file layout depends on `CONFIG_USBH_UVC_FORMAT_TYPE`:
+6. Reset the board. The LOGUART console shall print the following output. Confirm that no USB-related errors are reported. The files are written to the root directory of the SD card. The saved file layout depends on `USBH_UVC_FORMAT_TYPE`:
 
-   **MJPEG** — each captured frame is written to its own `imgN.jpeg` file, numbered from `img0.jpeg`. Capture stops after `CONFIG_USBH_UVC_LOOP` frames; a frame that arrives while the previous one is still being written is skipped, so the file count may be smaller than the frame count.
+   **MJPEG** — each captured frame is written to its own `imgN.jpeg` file, numbered from `img0.jpeg`. Capture stops after `USBH_UVC_LOOP` frames; a frame that arrives while the previous one is still being written is skipped, so the file count may be smaller than the frame count.
 
 ```
 [UVC-I] USBH UVC demo start                    #criteria: init
@@ -196,7 +201,7 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 
 ### Server Setup (Test PC Side)
 
-1. Modify the `CONFIG_USBH_UVC_APP` in `example\usb\usbh_uvc\example_usbh_uvc.c` to `USBH_UVC_APP_HTTPC`.
+1. Modify the `USBH_UVC_APP` in `example\usb\usbh_uvc\example_usbh_uvc.c` to `USBH_UVC_APP_HTTPC`.
 2. Rebuild and Download
 3. Connect the Windows PC to the same router that the Ameba development board will use. The topology:
 ```
@@ -264,7 +269,7 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
    ```
    AT+USBHUVC=ip,<a.b.c.d>
    ```
-   `<a.b.c.d>` is a dotted IPv4 address, each field 0..255; anything else is rejected. On success the console prints `HTTPC server IP set to: <ip>`. Enter this command before the WiFi/HTTPC connection is established. `AT+USBHUVC=help` (or `AT+USBHUVC=?`) prints the usage and the default IP. The command only exists on an HTTPC build.
+   On success the console prints `Server <ip>`. Enter this command before the WiFi/HTTPC connection is established, see [AT commands](#at-commands).
 2. Attach a USB camera to the USB port of the Ameba development board.
 3. Reset the board. Connect to the router by entering the following AT command, Verify that the WiFi connection is successfully established before proceeding. The capture only starts after WiFi is connected.
    ```
@@ -273,15 +278,15 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 
    > **Note:** Replace <SSID> with your Wi-Fi network name and <PASSWORD> with the corresponding Wi-Fi password.
 
-4. The LOGUART console shall print the following output. Confirm that no USB-related errors are reported. The upload behavior depends on `CONFIG_USBH_UVC_FORMAT_TYPE`:
+4. The LOGUART console shall print the following output. Confirm that no USB-related errors are reported. The upload behavior depends on `USBH_UVC_FORMAT_TYPE`:
 
-   **MJPEG** — each captured frame is POSTed as one HTTP request with file name `img<N>.jpeg`, numbered from `img0.jpeg`. Upload stops after `CONFIG_USBH_UVC_LOOP` frames. `Try to conn` repeats until the server is reachable; a failed frame upload is retried once on a new connection (`Send HTTP request fail: <err> reconn=<n>`).
+   **MJPEG** — each captured frame is POSTed as one HTTP request with file name `img<N>.jpeg`, numbered from `img0.jpeg`. Upload stops after `USBH_UVC_LOOP` frames. `Try to conn` repeats until the server is reachable; a failed frame upload is retried once on a new connection (`Send HTTP request fail: <err> reconn=<n>`).
 
 ```
 [UVC-I] USBH UVC demo start                    #criteria: init
 ...
 [UVC-I] ATTACH
-[UVC-I] Start HTTP client (ringbuffer mode)
+[UVC-I] Start HTTP client (ring buffer mode)
 [UVC-I] Try to conn
 [UVC-I] Start httpc                            #criteria: httpc_start
 [UVC-I] Set paras ok: MJPEG 1280*720@30fps
@@ -292,13 +297,13 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 
    **H264 / H265** — the stream is uploaded in bulk as one file `stream.h264` / `stream.h265`, not per-frame. Two modes are selected at compile time:
 
-   - **Ringbuffer mode** (SoCs without the UVC hardware decoder, e.g. RTL8730E): the stream is POSTed continuously until the 2 MB `USBH_UVC_HTTPC_VIDEO_SIZE` target is reached. `Try to connect http server` repeats until the server is reachable.
+   - **Ring buffer mode** (SoCs without the UVC hardware decoder, e.g. RTL8730E): the stream is POSTed continuously until the 2 MB `USBH_UVC_HTTPC_VIDEO_SIZE` target is reached. `Try to connect http server` repeats until the server is reachable.
 
 ```
 [UVC-I] USBH UVC demo start                    #criteria: init
 ...
 [UVC-I] ATTACH
-[UVC-I] Start HTTP client (ringbuffer mode)
+[UVC-I] Start HTTP client (ring buffer mode)
 [UVC-I] Try to connect http server
 [UVC-I] Start httpc                            #criteria: httpc_start
 [UVC-I] Set paras ok: H264 1280*720@30fps
@@ -306,7 +311,7 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 [UVC-I] HTTP: Upload complete: 2097152 bytes   #criteria: httpc_upload_ok
 ```
 
-   - **PSRAM mode** (SoCs with the UVC hardware decoder, RTL8721F): frames are first captured into a 2 MB buffer allocated from the PSRAM heap for about 2 s (`2 * CONFIG_USBH_UVC_FRAME_RATE` frames) or until the buffer is full (`HTTP: PSRAM full (...), stop capture`), then POSTed together. The connect is tried up to 10 times (`USBH_UVC_HTTPC_CONNECT_RETRY`, 10 s timeout each), then the upload is aborted with `HTTP: connect failed after 10 attempts, upload aborted`. The upload is skipped if the chip has no PSRAM (`HTTP: no PSRAM, upload skipped`) or the buffer cannot be allocated (`HTTP: PSRAM buffer alloc fail, upload skipped`); on RLE1509 add `CONFIG_DISABLE_PSRAM=n` to `prj.conf`, as PSRAM is disabled by default there.
+   - **PSRAM mode** (SoCs with the UVC hardware decoder, RTL8721F): frames are first captured into a 2 MB buffer allocated from the PSRAM heap for about 2 s (`2 * USBH_UVC_FRAME_RATE` frames) or until the buffer is full (`HTTP: PSRAM full (...), stop capture`), then POSTed together. The connect is tried up to 10 times (`USBH_UVC_HTTPC_CONNECT_RETRY`, 10 s timeout each), then the upload is aborted with `HTTP: connect failed after 10 attempts, upload aborted`. The upload is skipped if the chip has no PSRAM (`HTTP: no PSRAM, upload skipped`) or the buffer cannot be allocated (`HTTP: PSRAM buffer alloc fail, upload skipped`); on RLE1509 add `CONFIG_DISABLE_PSRAM=n` to `prj.conf`, as PSRAM is disabled by default there.
 
 ```
 [UVC-I] USBH UVC demo start                    #criteria: init
@@ -323,6 +328,26 @@ Attach a USB camera to the USB port of the Ameba development board, then reset t
 ```
 
 5. Check the HTTP server side `Apache24/uploads` directory and verify that the received files were saved correctly: the `img<N>.jpeg` files for MJPEG, or the `stream.h264` / `stream.h265` file for H264 / H265.
+
+# AT commands
+
+The command name is case-sensitive, the sub commands and values are not. `AT+USBHUVC` is registered in every build.
+
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBHUVC=ip,<a.b.c.d>` | each field `0`..`255`, default `USBH_UVC_HTTPC_SERVER` | `USBH_UVC_APP_HTTPC` only. Set the IPv4 address of the HTTP server the frames are posted to, before the WiFi/HTTPC connection is up. Prints `Server <ip>`. |
+| `AT+USBHUVC=status` | - | Print `app: <USBH_UVC_APP>`, `device: streaming\|idle`, `format: <w>x<h>@<fps>` and, on an HTTPC build, `server: <ip>`, one item per line. |
+| `AT+USBHUVC=help` | - | Print the usage, also when the example is not running. `?` is the same. |
+
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running | `[UVC-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[UVC-E] Invalid cmd: <cmd>, try AT+USBHUVC=help` | `ERROR: -2` |
+| `ip` on a build other than HTTPC | `[UVC-E] Not support` | `ERROR: -2` |
+| Bad value | `[UVC-E] Usage: AT+USBHUVC=ip,<a.b.c.d>` | `ERROR: -2` |
 
 # Note
 

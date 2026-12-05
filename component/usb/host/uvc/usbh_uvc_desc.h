@@ -31,7 +31,7 @@ extern "C" {
  */
 
 /* A.5. Video Class-Specific VC Interface Descriptor Subtypes */
-#define USBH_UVC_VC_DESC_UNDEFINED                     0x00U
+#define USBH_UVC_VC_DESC_UNDEFINED                           0x00U
 #define USBH_UVC_VC_HEADER                                   0x01U
 #define USBH_UVC_VC_INPUT_TERMINAL                           0x02U
 #define USBH_UVC_VC_OUTPUT_TERMINAL                          0x03U
@@ -76,7 +76,7 @@ extern "C" {
 #define USBH_UVC_VS_PROBE_CONTROL                            (0x1U<<8U)
 #define USBH_UVC_VS_COMMIT_CONTROL                           (0x2U<<8U)
 
-#define USBH_UVC_DESC_TYPE_CS_ITF                      0x24U
+#define USBH_UVC_DESC_TYPE_CS_ITF                            0x24U
 #define USBH_UVC_DESC_TYPE_CS_ENDPOINT                       0x25U
 
 /* bmHeaderInfo bits of the payload header, ref UVC 1.5 Table 2-5 */
@@ -262,16 +262,6 @@ typedef struct {
 	u8 bControlSize;
 	/* Followed by bmaControls[bNumFormats][bControlSize] */
 } __PACKED usbh_uvc_vs_output_header_desc_t;
-
-/* A VC unit or terminal: the topology of the function, ref UVC 1.5 3.7.2 */
-typedef struct {
-	u8 *p;                        /* Its descriptor, in the config descriptor buffer */
-	const u8 *source;             /* bSourceID or baSourceID[] inside that descriptor, NULL for an input terminal */
-	struct list_head list;
-	u8 type;                      /* bDescriptorSubtype, USBH_UVC_VC_xxx */
-	u8 id;                        /* bTerminalID or bUnitID */
-	u8 source_num;                /* Number of entries at source */
-} usbh_uvc_entity_t;
 
 /** @} End of Host_UVC_Desc_Types group */
 /** @} End of USB_Host_Types group */

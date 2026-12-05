@@ -571,7 +571,7 @@ RTW_RET_STATUS rtw_nan_api_deinit(uint16_t phy_num)
 	return RTW_RET_STATUS_SUCCESS;
 }
 
-RTW_RET_STATUS rtw_nan_api_start_nan(char *intf, uint8_t band)
+RTW_RET_STATUS rtw_nan_api_start_nan(char *intf, uint8_t band, uint8_t master_pref)
 {
 	struct nan_customer_nandow nandow_cmd;
 	struct rtw_nan_enable *nan_enabled;;
@@ -592,6 +592,10 @@ RTW_RET_STATUS rtw_nan_api_start_nan(char *intf, uint8_t band)
 	nan_enabled = &nandow_cmd.para.nan_enabled;
 	nan_enabled->enable = 1;
 	nan_enabled->band = band;
+	nan_enabled->master_pref = master_pref;
+	/* WHY(gerrit:77887): send only up to the last field in use; old FW accepts only 1 (no band) or 2 bytes.
+	 * So old FW still starts without mp, but rejects a start with mp (NAN stays off): set mp only with new FW */
+	nandow_cmd.para_len = master_pref ? sizeof(struct rtw_nan_enable) : (band ? 2 : 1);
 
 	input = &nandow_cmd;
 	input_len = sizeof(struct nan_customer_nandow);
@@ -621,6 +625,7 @@ RTW_RET_STATUS rtw_nan_api_stop_nan(char *intf)
 
 	nan_enabled = &nandow_cmd.para.nan_enabled;
 	nan_enabled->enable = 0;
+	nandow_cmd.para_len = sizeof(nan_enabled->enable);	/* stop needs only 'enable', every FW accepts 1 byte */
 
 	input = &nandow_cmd;
 	input_len = sizeof(struct nan_customer_nandow);

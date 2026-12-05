@@ -60,20 +60,6 @@ menu "CONFIG USB"
         bool
     config USBD_COMPOSITE
         bool
-    config USBD_COMPOSITE_CDC_ACM_MSC
-        bool
-    config USBD_COMPOSITE_CDC_ACM_UAC
-        bool
-    config USBD_COMPOSITE_CDC_ACM_UAC1
-        bool
-    config USBD_COMPOSITE_CDC_ACM_UAC2
-        bool
-    config USBD_COMPOSITE_HID_UAC
-        bool
-    config USBD_COMPOSITE_HID_UAC1
-        bool
-    config USBD_COMPOSITE_HID_UAC2
-        bool
     config USBD_HID
         bool
     config USBD_WHC
@@ -108,8 +94,6 @@ menu "CONFIG USB"
     config USBH_ECM_ETHERNET
         bool
     config USBH_ECM_ETHERNET_BRIDGE
-        bool
-    config USB_UAC
         bool
     config USBH_MSC
         bool

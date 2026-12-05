@@ -110,14 +110,11 @@ void SOCPS_NPWAP_ipc_int(void *Data, u32 IrqStatus, u32 ChanNum);
 /*If trustzone is enabled, the service entry is as follows*/
 void SOCPS_SleepInitEntry(struct PSCFG_TypeDef *ps_config);
 void SOCPS_PeriRestoreEntry(void);
-u32 SOCPS_CPURoleGetEntry(void);
 void SOCPS_HWSleepFilter(u32 enable);
-void SOCPS_NVICBackupEntry(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb);
-void SOCPS_NVICReFillEntry(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb);
-void SOCPS_MPUBackupEntry(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu);
-void SOCPS_MPUReFillEntry(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu);
-void SOCPS_PeriPermissionEntry(uint32_t ip_mask, u32 enable);
-void SOCPS_BitPermissionEntry(uint32_t ip_mask, u32 enable);
+void SOCPS_CPUStateSaveEntry(void);
+void SOCPS_CPUStateRestoreEntry(void);
+void SOCPS_SleepPermissionReleaseEntry(void);
+void SOCPS_SleepPermissionTakeBackEntry(void);
 
 #ifdef __cplusplus
 }

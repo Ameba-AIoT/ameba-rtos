@@ -14,6 +14,17 @@
 #define PMC_ENTRY
 #endif
 
+/* IPs the PMC drives while the CPU sleeps: hand them to the Non-Secure zone before sleep */
+#define SLEEP_BPC_MASK		(LSYS_BIT_BPC_ATIM | LSYS_BIT_BPC_ADC | LSYS_BIT_BPC_GPIO | LSYS_BIT_BPC_TRNG | LSYS_BIT_BPC_PKE | LSYS_BIT_BPC_CRYPTO)
+#define SLEEP_PPC_MASK		(LSYS_BIT_BPC_PSRAM | LSYS_BIT_BPC_SPIC | LSYS_BIT_BPC_CPU0 | LSYS_BIT_BPC_PMC)
+/* PSRAM and SPIC go back to the Secure zone after wake, CPU0 and PMC stay released */
+#define SLEEP_PPC_TAKEBACK_MASK	(LSYS_BIT_BPC_PSRAM | LSYS_BIT_BPC_SPIC)
+
+static void sleep_permission_release(void)
+{
+	SOCPS_BitPermissionControl(SLEEP_BPC_MASK, ENABLE);
+	SOCPS_PeriPermissionControl(SLEEP_PPC_MASK, ENABLE);
+}
 
 /**
   *  @brief set work modules/wake up event after sleep.
@@ -27,12 +38,11 @@ void PMC_ENTRY SOCPS_SleepInitEntry(struct PSCFG_TypeDef *ps_config)
 
 	/*3. Power settings*/
 	SOCPS_PowerManage();
-}
 
-PMC_ENTRY_SECTION
-u32 PMC_ENTRY SOCPS_CPURoleGetEntry(void)
-{
-	return SOCPS_CPURoleGet();
+#ifndef CONFIG_TRUSTZONE
+	/*4. Without TrustZone nothing needs taking back, release the permissions once here */
+	sleep_permission_release();
+#endif
 }
 
 PMC_ENTRY_SECTION
@@ -41,40 +51,41 @@ void PMC_ENTRY SOCPS_HWSleepFilter(u32 enable)
 	SOCPS_HWSleepFilter_AP(enable);
 }
 
+/* With TrustZone the masks live in Image3 so the Non-Secure side cannot choose which IPs to release */
 PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_PeriPermissionEntry(uint32_t ip_mask, u32 enable)
+void PMC_ENTRY SOCPS_SleepPermissionReleaseEntry(void)
 {
-	SOCPS_PeriPermissionControl(ip_mask, enable);
+#ifdef CONFIG_TRUSTZONE
+	sleep_permission_release();
+#endif
 }
 
 PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_BitPermissionEntry(uint32_t ip_mask, u32 enable)
+void PMC_ENTRY SOCPS_SleepPermissionTakeBackEntry(void)
 {
-	SOCPS_BitPermissionControl(ip_mask, enable);
+#ifdef CONFIG_TRUSTZONE
+	SOCPS_BitPermissionControl(SLEEP_BPC_MASK, DISABLE);
+	SOCPS_PeriPermissionControl(SLEEP_PPC_TAKEBACK_MASK, DISABLE);
+#endif
+}
+
+/* Secure world saves/restores its own banked CPU state (SysTick/NVIC/SCB/MPU); without TrustZone there is no Secure world */
+PMC_ENTRY_SECTION
+void PMC_ENTRY SOCPS_CPUStateSaveEntry(void)
+{
+#ifdef CONFIG_TRUSTZONE
+	SOCPS_CPUStateSave();
+	/* The Non-Secure cache maintenance cannot clean lines tagged Secure, clean the whole D-cache here */
+	DCache_Clean(0xFFFFFFFF, 0xFFFFFFFF);
+#endif
 }
 
 PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_NVICBackupEntry(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb)
+void PMC_ENTRY SOCPS_CPUStateRestoreEntry(void)
 {
-	SOCPS_NVICBackup(bk, systick, nvic, scb);
-}
-
-PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_NVICReFillEntry(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb)
-{
-	SOCPS_NVICReFill(bk, systick, nvic, scb);
-}
-
-PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_MPUBackupEntry(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu)
-{
-	SOCPS_MPUBackup(bk, mpu);
-}
-
-PMC_ENTRY_SECTION
-void PMC_ENTRY SOCPS_MPUReFillEntry(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu)
-{
-	SOCPS_MPUReFill(bk, mpu);
+#ifdef CONFIG_TRUSTZONE
+	SOCPS_CPUStateRestore();
+#endif
 }
 
 PMC_ENTRY_SECTION

@@ -785,7 +785,7 @@ void vPortSuppressTicksAndSleep(TickType_t xExpectedIdleTime)
 		if (pmu_get_sleep_type() == SLEEP_PG) {
 			/* Wait non-boot CPU ready to enter sleep */
 			for(int i = 1; i < CONFIG_CPUS_NUM; i++){
-				if(pmu_get_secondary_cpu_state(i) != CPU1_HOTPLUG){
+				if (psci_affinity_info(i, 0) != PSCI_0_2_AFFINITY_LEVEL_OFF) {
 					arm_arch_timer_int_mask(pdFALSE);
 					goto EXIT;
 				}

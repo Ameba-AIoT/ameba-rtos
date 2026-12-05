@@ -91,14 +91,6 @@ void app_pmu_init(void)
 
 	SOCPS_SleepInit();
 	pmu_init_wakeup_timer();
-
-	/* only one core in fullmac mode */
-#if !(!defined (CONFIG_WHC_INTF_IPC) && defined (CONFIG_WHC_DEV))
-	/* If the current cpu is np, need to hold the lock of another cpu */
-	if (SOCPS_CPURoleGetEntry() == 0) {
-		pmu_acquire_wakelock(PMU_CPU1_RUN);
-	}
-#endif
 }
 
 #if defined(CONFIG_VFS_ENABLED)

@@ -103,34 +103,48 @@ None
 	```
 	The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. The DHCP server lines come from a separate thread polling every second, so they may interleave with the lines above.
 
-# Shell commands
+# AT commands
 
-| Command | Description |
-| --- | --- |
-| `AT+USBDRNDIS=help` | Print the usage, also when the example is not running. |
-| `AT+USBDRNDIS=link,<0\|1>` | Report the upper-layer network link state to the host. `1` means link up, `0` means link down; any other value is rejected. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports `1` after every class init; the host only sees the link up once it has set a non-zero packet filter. A change is reported with `REMOTE_NDIS_INDICATE_STATUS_MSG` (media connect / disconnect). |
+The command name is case-sensitive, the sub commands and values are not.
+
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBDRNDIS=link,<0\|1\|on\|off>` | `1`/`on`: up, `0`/`off`: down | Report the upper-layer network link state to the host. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports up after every class init; the host only sees the link up once it has set a non-zero packet filter. A change is reported with `REMOTE_NDIS_INDICATE_STATUS_MSG` (media connect / disconnect). |
+| `AT+USBDRNDIS=status` | - | Print `host: attached\|detached`, `link: up\|down` and `dhcp: on\|off`, one item per line. |
+| `AT+USBDRNDIS=help` | - | Print the usage, also when the example is not running. `?` is the same. |
 
 Example:
 ```
 AT+USBDRNDIS=link,0
-[RNDIS-I] Set RNDIS link status -> DOWN
+[RNDIS-I] Link down
 OK
 [RNDIS-I] Stopping USB RNDIS DHCP Server...
 [RNDIS-I] DHCP Server stopped
 
-AT+USBDRNDIS=link,1
-[RNDIS-I] Set RNDIS link status -> UP
+AT+USBDRNDIS=link,on
+[RNDIS-I] Link up
 OK
 [RNDIS-I] DHCP Server MAC: 02:11:22:33:44:56
 [RNDIS-I] Device IP: 192.168.45.1
 [RNDIS-I] DHCP Server started
+
+AT+USBDRNDIS=status
+[RNDIS-I] host: attached
+[RNDIS-I] link: up
+[RNDIS-I] dhcp: on
+OK
 ```
 The link thread of the example follows the link state seen by the host, so it stops the DHCP server within a second after `link,0` and starts it again after `link,1`. On a Linux host `ip link show enx021122334455` shows `NO-CARRIER` after `link,0` and the carrier back after `link,1`.
 
-Errors:
-* `AT+USBDRNDIS` without a parameter prints the help and ends with `ERROR: -2`.
-* A bad sub command or value prints `[RNDIS-E] Usage: AT+USBDRNDIS=link,<0|1>` and ends with `ERROR: -2`.
-* `link` while the example is not running prints `[RNDIS-E] Not running` and ends with `ERROR: -7`.
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running | `[RNDIS-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[RNDIS-E] Invalid cmd: <cmd>, try AT+USBDRNDIS=help` | `ERROR: -2` |
+| Bad value | `[RNDIS-E] Usage: AT+USBDRNDIS=link,<0\|1\|on\|off>` | `ERROR: -2` |
+| The class refused the change | `[RNDIS-E] Link fail <err>` | `ERROR: -7` |
 
 # Windows host
 

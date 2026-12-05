@@ -4,7 +4,7 @@ target_sources(
     ${CURRENT_LIB_NAME} PRIVATE
 
     example_usb_drd.c
-    usb_app_mgr.c
+    ${BASEDIR}/component/usb/common/app/usb_app_mgr.c
     usb_app_table.c
     app_example.c
 )
@@ -15,9 +15,13 @@ target_compile_definitions(${CURRENT_LIB_NAME} PRIVATE USB_APP_AGGREGATE)
 target_include_directories(
     ${CURRENT_LIB_NAME} PRIVATE
 
-    ${BASEDIR}/component/usb/common
+    ${BASEDIR}/component/usb/common/core
+    ${BASEDIR}/component/usb/common/class
+    ${BASEDIR}/component/usb/common/app
     ${BASEDIR}/component/usb/device/core
     ${BASEDIR}/component/usb/host/core
+    ${BASEDIR}/component/usb/device/common/cdc
+    ${BASEDIR}/component/usb/host/common/cdc
 )
 
 # Every switchable app whose class is enabled in prj.conf is built in from its own
@@ -77,12 +81,12 @@ set(USB_DRD_APPS
     usbh_rndis   CONFIG_USBH_RNDIS   host/rndis
     usbd_hid     CONFIG_USBD_HID     device/hid
     usbd_uvc     CONFIG_USBD_UVC     device/uvc
-    usbd_composite_cdc_acm_msc USB_DRD_COMP_ACM_MSC device/composite
+    usbd_composite_cdc_acm_msc USB_DRD_COMP_ACM_MSC device/common/composite
     usbd_uac     CONFIG_USBD_UAC     device/uac
     usbh_uac     CONFIG_USBH_UAC     host/uac
     usbh_uvc     CONFIG_USBH_UVC     host/uvc
-    usbd_composite_cdc_acm_uac USB_DRD_COMP_ACM_UAC device/composite
-    usbd_composite_hid_uac     USB_DRD_COMP_HID_UAC device/composite
+    usbd_composite_cdc_acm_uac USB_DRD_COMP_ACM_UAC device/common/composite
+    usbd_composite_hid_uac     USB_DRD_COMP_HID_UAC device/common/composite
     usbh_composite_hid_uac     USB_DRD_HOST_HID_UAC host/hid
     usbh_composite_uvc_uac     USB_DRD_HOST_UVC_UAC host/uvc
     usbh_composite_cdc_acm_ecm USB_DRD_HOST_ACM_ECM host/cdc_ecm

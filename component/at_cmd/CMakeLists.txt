@@ -122,7 +122,8 @@ if(CONFIG_WHC_HOST OR CONFIG_WHC_NONE)
             at_intf_spi.c
         )
         ameba_list_append_if(CONFIG_SUPPORT_USB private_includes
-            ${c_CMPT_USB_DIR}/common
+            ${c_CMPT_USB_DIR}/common/core
+            ${c_CMPT_USB_DIR}/common/class
             ${c_CMPT_USB_DIR}/device/core
             ${c_CMPT_USB_DIR}/device/cdc_acm
             ${c_CMPT_USB_DIR}/host/core
@@ -137,7 +138,8 @@ if(CONFIG_USB_HOST_EN OR CONFIG_USB_DEVICE_EN)
         atcmd_usb.c
     )
     ameba_list_append(private_includes
-        ${c_CMPT_USB_DIR}/common
+        ${c_CMPT_USB_DIR}/common/core
+        ${c_CMPT_USB_DIR}/common/class
         ${c_CMPT_USB_DIR}/host/core
         ${c_CMPT_USB_DIR}/device/core
     )
