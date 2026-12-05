@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2016, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_node.h
-  * @brief    Head file for mesh node management.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2016-1-20
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_NODE_H
 #define _MESH_NODE_H
 
@@ -170,14 +162,14 @@ typedef struct
         {
             uint16_t range_start : 15;
             uint16_t len_present : 1;
-        };
+        } _PACKED4_;
         struct
         {
             uint16_t len_present_access : 1;
             uint16_t range_start_access : 15;
-        };
+        } _PACKED4_;
         uint16_t addr;
-    };
+    } _PACKED4_;
     uint8_t range_len;
 } _PACKED4_ mesh_addr_range_t;
 
@@ -1046,6 +1038,20 @@ void mesh_node_clean(void);
   * @return none
   */
 void mesh_node_reset(void);
+
+/**
+  * @brief clear all the mesh parameters in the nvm and ram after a delay
+  *
+  * It gives the pending messages (e.g. Config Node Reset Status) a chance to be sent out
+  * before the node is reset and the proxy links are disconnected.
+  * @param[in] delay_ms: the delay time, reset immediately if it is 0
+  * @return none
+  */
+void mesh_node_reset_delay(uint32_t delay_ms);
+
+///@cond
+void mesh_node_reset_handle_timeout(void);
+///@endcond
 
 /**
   * @brief restore the node after @ref mesh_node_clean has been invoked

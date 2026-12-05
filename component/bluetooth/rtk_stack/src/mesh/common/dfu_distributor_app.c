@@ -599,9 +599,13 @@ int32_t dfu_dist_update_client_data(const mesh_model_info_p pmodel_info, uint32_
                         printe("dfu update info status: no image in list, index %d", dfu_dist_ctx.cur_image_index);
                         return MODEL_SUCCESS;
                     }
-                    if ((pimage->image.fw_id_len != pdata->pfw_info->fw_id_len) ||
-                        (0 != memcmp(&pimage->image.fw_id, &pdata->pfw_info->fw_id,
-                                     pdata->pfw_info->fw_id_len)))
+                    if (pdata->fw_info_cnt == 0 || pdata->pfw_info == NULL)
+                    {
+                        printw("dfu update info status: node 0x%04x, no fw info", pdata->src);
+                    }
+                    else if ((pimage->image.fw_id_len != pdata->pfw_info->fw_id_len) ||
+                             (0 != memcmp(&pimage->image.fw_id, &pdata->pfw_info->fw_id,
+                                          pdata->pfw_info->fw_id_len)))
                     {
                         printw("dfu update info status: node 0x%04x, fw info mismatch %d-%d", pdata->src,
                                pimage->image.fw_id_len, pdata->pfw_info->fw_id_len);

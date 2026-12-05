@@ -85,7 +85,7 @@ typedef union
         uint16_t rfu: 7;
         uint16_t update_time: 4;
         uint16_t precision: 4;
-    };
+    } _PACKED4_;
     uint16_t uncertainty;
 } _PACKED4_ generic_location_uncertainty_t;
 
@@ -195,61 +195,73 @@ bool generic_location_server_reg(uint8_t element_index, mesh_model_info_p pmodel
  */
 bool generic_location_setup_server_reg(uint8_t element_index, mesh_model_info_p pmodel_info);
 
-/**
- * @brief convert latitude based on WGS84 to latitude x in the range [-90, 90]
- * @param[in] latitude_g: global latitude based on WGS84 datum
- * @return latitude x in the range [-90, 90]
+/* Latitude and longitude x values are integers in 1e-7 degree, so the whole
+ * [-180, 180] range fits in an int32_t and no floating point is needed. A G
+ * value is the fixed point value of the spec: the full int32 range maps to
+ * the degree range of the axis it belongs to.
+ *
+ * These helpers took and returned double degrees before. Scale the degrees
+ * by GENERIC_LOCATION_DEGREE_UNIT now, e.g. 39.9042 degree is 399042000; a
+ * plain 39.9042 would be truncated to 39 and mean 0.0000039 degree.
+ * x_to_global() clamps x to the degree range of its axis.
  */
-double generic_location_latitude_global_to_x(int32_t latitude_g);
+#define GENERIC_LOCATION_DEGREE_UNIT   10000000
 
 /**
- * @brief convert latitude x in the range [-90, 90] to latitude based on WGS84
- * @param[in] latitude_x: global latitude x in the range [-90, 90]
+ * @brief convert latitude based on WGS84 to latitude x
+ * @param[in] latitude_g: global latitude based on WGS84 datum
+ * @return latitude x, in GENERIC_LOCATION_DEGREE_UNIT of a degree
+ */
+int32_t generic_location_latitude_global_to_x(int32_t latitude_g);
+
+/**
+ * @brief convert latitude x to latitude based on WGS84
+ * @param[in] latitude_x: latitude x, in GENERIC_LOCATION_DEGREE_UNIT of a degree
  * @return latitude based on WGS84
  */
-int32_t generic_location_latitude_x_to_global(double latitude_x);
+int32_t generic_location_latitude_x_to_global(int32_t latitude_x);
 
 /**
- * @brief convert longitude based on WGS84 to longitude x in the range [-180, 180]
+ * @brief convert longitude based on WGS84 to longitude x
  * @param[in] longitude_g: global longitude based on WGS84 datum
- * @return longitude x in the range [-180, 180]
+ * @return longitude x, in GENERIC_LOCATION_DEGREE_UNIT of a degree
  */
-double generic_location_longitude_global_to_x(int32_t longitude_g);
+int32_t generic_location_longitude_global_to_x(int32_t longitude_g);
 
 /**
- * @brief convert longitude x in the range [-180, 180] to longitude based on WGS84
- * @param[in] longitude_x: global longitude x in the range [-180, 180]
+ * @brief convert longitude x to longitude based on WGS84
+ * @param[in] longitude_x: longitude x, in GENERIC_LOCATION_DEGREE_UNIT of a degree
  * @return longitude based on WGS84
  */
-int32_t generic_location_longitude_x_to_global(double longitude_x);
+int32_t generic_location_longitude_x_to_global(int32_t longitude_x);
 
 /**
  * @brief convert update time to seconds
  * @param[in] update_time: update time need to be converted, 0-15
  * @return converted time, 0.125-4096 seconds
  */
-double generic_location_update_time_to_seconds(uint8_t update_time);
+float generic_location_update_time_to_seconds(uint8_t update_time);
 
 /**
  * @brief convert seconds to update time
  * @param[in] seconds: seconds need to be converted, 0.125-4096 seconds
  * @return converted update time, 0-15
  */
-uint8_t generic_location_seconds_to_update_time(double senonds);
+uint8_t generic_location_seconds_to_update_time(float seconds);
 
 /**
  * @brief convert precision to meters
  * @param[in] precision: precision need to be converted, 0-15
  * @return converted meters, 0.125-4096 meters
  */
-double generic_location_precision_to_meters(uint8_t precision);
+float generic_location_precision_to_meters(uint8_t precision);
 
 /**
  * @brief convert meters to precision
  * @param[in] meters: meters need to be converted, 0.125-4096 meters
  * @return converted precision, 0-15
  */
-uint8_t generic_location_meters_to_precision(double meters);
+uint8_t generic_location_meters_to_precision(float meters);
 
 /**
  * @brief publish location global value

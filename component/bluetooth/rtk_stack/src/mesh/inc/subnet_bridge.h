@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     subnet_bridge.h
-* @brief    Head file for subnet bridge.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2021-01-08
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _SUBNET_BRIDGE_H
 #define _SUBNET_BRIDGE_H
 
@@ -80,6 +72,19 @@ typedef uint8_t subnets_filter_t;
   * @{
   */
 /**
+ * @brief declare that the node supports the subnet bridge feature
+ *
+ * The stack core references subnet bridge only through a table installed here, so an app
+ * that never calls it gets no bridging code linked in. The meaning is the same for every
+ * role; on a device the Subnet Bridge Server model is registered by the stack as well.
+ * Whether the supported feature starts enabled is decided by mesh_node_features_t.sbr,
+ * which is cleared if this is not called. The Subnet Bridge Client model is independent
+ * and registered by subnet_bridge_client_reg().
+ * Shall be called before mesh_node_cfg().
+ */
+void subnet_bridge_support(void);
+
+/**
  * @brief initialize subnet bridge
  * @param[in] bridging_table_size: maximum bridging table size
  * @return initialize result
@@ -127,7 +132,7 @@ uint16_t subnet_bridge_get_bridged_net_key_index(uint16_t src, uint16_t dst,
 /**
  * @brief get subnet bridge table by index
  * @param[in] index: bridging table index
- * @return bridging table pointer
+ * @return bridging table pointer, NULL if the index is invalid or subnet_bridge_support() is not called
  */
 bridging_table_t *subnet_bridge_table_get_by_index(uint16_t index);
 

@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     configuration.h
-* @brief    Head file for configuration models.
-* @details  Data types and external functions declaration.
-* @author   bill
-* @date     2016-3-24
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _CONFIGURATION_H
 #define _CONFIGURATION_H
 
@@ -252,8 +244,8 @@ typedef struct
             uint16_t app_key_index: 12; //!< global index
             uint16_t frnd_flag: 1;
             uint16_t rfu: 3;
-        };
-    };
+        } _PACKED4_;
+    } _PACKED4_;
 } _PACKED4_ pub_key_info_t, *pub_key_info_p;
 
 typedef struct
@@ -366,7 +358,7 @@ typedef struct
     mesh_msg_stat_t stat;
     uint16_t element_addr;
     uint32_t model_id; //!< 2 bytes or 4 bytes
-    uint8_t data[2]; //!< variable length
+    uint8_t data[0]; //!< variable length
 } _PACKED4_ cfg_model_sub_list_t, *cfg_model_sub_list_p;
 
 typedef struct
@@ -507,7 +499,7 @@ typedef struct
     mesh_msg_stat_t stat;
     uint16_t element_addr;
     uint32_t model_id; //!< 2 bytes or 4 bytes
-    uint8_t app_key_indexes[3]; //!< variable length
+    uint8_t app_key_indexes[0]; //!< variable length
 } _PACKED4_ cfg_model_app_list_t, *cfg_model_app_list_p;
 
 typedef struct
