@@ -30,7 +30,7 @@ static mesh_msg_send_cause_t scheduler_client_send(const mesh_model_info_p pmode
 mesh_msg_send_cause_t scheduler_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                     uint16_t app_key_index)
 {
-    scheduler_get_t msg;
+    scheduler_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCHEDULER_GET);
     return scheduler_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -38,7 +38,7 @@ mesh_msg_send_cause_t scheduler_get(const mesh_model_info_p pmodel_info, uint16_
 mesh_msg_send_cause_t scheduler_action_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                            uint16_t app_key_index, uint8_t index)
 {
-    scheduler_action_get_t msg;
+    scheduler_action_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCHEDULER_ACTION_GET);
     msg.index = index;
     return scheduler_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
@@ -48,7 +48,7 @@ mesh_msg_send_cause_t scheduler_action_set(const mesh_model_info_p pmodel_info, 
                                            uint16_t app_key_index, scheduler_register_t scheduler,
                                            bool ack)
 {
-    scheduler_action_set_t msg;
+    scheduler_action_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCHEDULER_ACTION_SET);
@@ -86,7 +86,7 @@ static bool scheduler_client_receive(mesh_msg_p pmesh_msg)
             scheduler_action_status_t *pmsg = (scheduler_action_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                scheduler_client_status_action_t status_data;
+                scheduler_client_status_action_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.scheduler = pmsg->scheduler;
                 pmodel_info->model_data_cb(pmodel_info, SCHEDULER_CLIENT_STATUS_ACTION, &status_data);

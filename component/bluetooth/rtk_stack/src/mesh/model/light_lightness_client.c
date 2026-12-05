@@ -31,7 +31,7 @@ static mesh_msg_send_cause_t light_lightness_client_send(const mesh_model_info_p
 mesh_msg_send_cause_t light_lightness_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                           uint16_t app_key_index)
 {
-    light_lightness_get_t msg;
+    light_lightness_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_GET);
     return light_lightness_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -40,7 +40,7 @@ mesh_msg_send_cause_t light_lightness_set(const mesh_model_info_p pmodel_info, u
                                           uint16_t app_key_index, uint16_t lightness, uint8_t tid, bool optional,
                                           generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_lightness_set_t msg;
+    light_lightness_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -69,7 +69,7 @@ mesh_msg_send_cause_t light_lightness_set(const mesh_model_info_p pmodel_info, u
 mesh_msg_send_cause_t light_lightness_linear_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                  uint16_t app_key_index)
 {
-    light_lightness_linear_get_t msg;
+    light_lightness_linear_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_LINEAR_GET);
     return light_lightness_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -78,7 +78,7 @@ mesh_msg_send_cause_t light_lightness_linear_set(const mesh_model_info_p pmodel_
                                                  uint16_t app_key_index, uint16_t lightness, uint8_t tid, bool optional,
                                                  generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_lightness_linear_set_t msg;
+    light_lightness_linear_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -107,7 +107,7 @@ mesh_msg_send_cause_t light_lightness_linear_set(const mesh_model_info_p pmodel_
 mesh_msg_send_cause_t light_lightness_last_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                uint16_t app_key_index)
 {
-    light_lightness_last_get_t msg;
+    light_lightness_last_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_LAST_GET);
     return light_lightness_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -115,7 +115,7 @@ mesh_msg_send_cause_t light_lightness_last_get(const mesh_model_info_p pmodel_in
 mesh_msg_send_cause_t light_lightness_default_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                   uint16_t app_key_index)
 {
-    light_lightness_default_get_t msg;
+    light_lightness_default_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_DEFAULT_GET);
     return light_lightness_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -123,7 +123,7 @@ mesh_msg_send_cause_t light_lightness_default_get(const mesh_model_info_p pmodel
 mesh_msg_send_cause_t light_lightness_default_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                   uint16_t app_key_index, uint16_t lightness, bool ack)
 {
-    light_lightness_default_set_t msg;
+    light_lightness_default_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_DEFAULT_SET);
@@ -139,7 +139,7 @@ mesh_msg_send_cause_t light_lightness_default_set(const mesh_model_info_p pmodel
 mesh_msg_send_cause_t light_lightness_range_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index)
 {
-    light_lightness_range_get_t msg;
+    light_lightness_range_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_RANGE_GET);
     return light_lightness_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -147,7 +147,7 @@ mesh_msg_send_cause_t light_lightness_range_get(const mesh_model_info_p pmodel_i
 mesh_msg_send_cause_t light_lightness_range_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index, uint16_t range_min, uint16_t range_max, bool ack)
 {
-    light_lightness_range_set_t msg;
+    light_lightness_range_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_LIGHTNESS_RANGE_SET);
@@ -170,7 +170,7 @@ static bool light_lightness_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_LIGHTNESS_STAT:
         {
             light_lightness_stat_t *pmsg = (light_lightness_stat_t *)pbuffer;
-            light_lightness_client_status_t status_data;
+            light_lightness_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.present_lightness = pmsg->present_lightness;
@@ -191,7 +191,7 @@ static bool light_lightness_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_LIGHTNESS_LINEAR_STAT:
         {
             light_lightness_linear_stat_t *pmsg = (light_lightness_linear_stat_t *)pbuffer;
-            light_lightness_client_status_t status_data;
+            light_lightness_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.present_lightness = pmsg->present_lightness;

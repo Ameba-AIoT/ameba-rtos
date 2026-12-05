@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     provision_device.h
-  * @brief    Head file for mesh device.
-  * @details
-  * @author   bill
-  * @date     2015-11-09
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROVISION_DEVICE_H_
 #define _PROVISION_DEVICE_H_
 
@@ -95,6 +87,21 @@ bool prov_send_dev(prov_ctx_p pprov_ctx, uint8_t *pdata, uint16_t len);
  * @brief initialize provision resources
  */
 void prov_init_dev(void);
+
+#if MESH_CBP
+/**
+ * @brief register provisioning records exposed to the provisioner
+ *
+ * Certificate-based provisioning is disabled until the app calls this API, so
+ * the legacy provisioning flow is untouched by default. The stack only keeps the
+ * pointer; the records and their data shall stay valid while unprovisioned.
+ * It also updates bit 7/8 of the beacon OOB Information, call it before mesh_init().
+ * @param[in] records: array of records, NULL or num 0 to unregister
+ * @param[in] num: number of records
+ * @return operation result
+ */
+bool prov_records_register(const prov_record_t *records, uint8_t num);
+#endif
 
 /** @} */
 /** @} */

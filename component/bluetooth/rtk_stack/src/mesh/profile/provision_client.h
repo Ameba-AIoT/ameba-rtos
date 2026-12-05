@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     provision_client.h
-  * @brief    Head file for using provision service Client.
-  * @details  Data structs and external functions declaration.
-  * @author   bill
-  * @date     2015-11-09
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROV_CLIENT_H_
 #define _PROV_CLIENT_H_
 

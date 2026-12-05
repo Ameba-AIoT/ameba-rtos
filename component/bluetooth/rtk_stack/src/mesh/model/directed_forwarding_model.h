@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     directed_forwarding_model.h
-* @brief    Head file for directed forwarding models.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2019-12-12
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _DIRECTED_FORWARDING_MODEL_H_
 #define _DIRECTED_FORWARDING_MODEL_H_

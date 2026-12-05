@@ -59,7 +59,7 @@ static mesh_msg_send_cause_t light_hsl_stat(mesh_model_info_p pmodel_info, uint1
                                             uint16_t app_key_index, uint16_t lightness, uint16_t hue, uint16_t saturation, bool optional,
                                             generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    light_hsl_stat_t msg;
+    light_hsl_stat_t msg = {};
     uint32_t len;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_STAT);
     msg.lightness = lightness;
@@ -120,7 +120,7 @@ static mesh_msg_send_cause_t light_hsl_target_stat(mesh_model_info_p pmodel_info
                                                    uint16_t app_key_index, uint16_t lightness, uint16_t hue, uint16_t saturation, bool optional,
                                                    generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    light_hsl_target_stat_t msg;
+    light_hsl_target_stat_t msg = {};
     uint32_t len;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_TARGET_STAT);
     msg.lightness = lightness;
@@ -142,7 +142,7 @@ mesh_msg_send_cause_t light_hsl_default_stat(mesh_model_info_p pmodel_info, uint
                                              uint16_t app_key_index, uint16_t lightness, uint16_t hue, uint16_t saturation,
                                              uint32_t delay_time)
 {
-    light_hsl_default_stat_t msg;
+    light_hsl_default_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_DEFAULT_STAT);
     msg.lightness = lightness;
     msg.hue = hue;
@@ -156,7 +156,7 @@ mesh_msg_send_cause_t light_hsl_range_stat(mesh_model_info_p pmodel_info, uint16
                                            uint16_t saturation_range_min, uint16_t saturation_range_max, uint32_t delay_time)
 {
     UNUSED(stat);
-    light_hsl_range_stat_t msg;
+    light_hsl_range_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_HSL_RANGE_STAT);
     msg.stat = stat;
     msg.hue_range_min = hue_range_min;
@@ -185,7 +185,7 @@ static int32_t light_hsl_trans_step_change(const mesh_model_info_p pmodel_info,
 {
     UNUSED(type);
     int32_t ret = 0;
-    light_hsl_server_set_t trans_set_data;
+    light_hsl_server_set_t trans_set_data = {};
     light_hsl_info_t *phsl_info = pmodel_info->pargs;
     if (NULL == phsl_info)
     {
@@ -231,7 +231,7 @@ static light_hsl_server_get_t light_hsl_process(const mesh_model_info_p pmodel_i
     hsl_after_set = hsl_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_hsl_server_set_t trans_set_data;
+    light_hsl_server_set_t trans_set_data = {};
     trans_set_data.lightness = target_lightness;
     trans_set_data.hue = target_hue;
     trans_set_data.saturation = target_saturation;
@@ -338,7 +338,7 @@ static bool light_hsl_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_hsl_get_t))
         {
             light_hsl_info_t *phsl_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (phsl_info->delay_time > 0)
             {
                 remaining_time = phsl_info->trans_time;
@@ -412,7 +412,7 @@ static bool light_hsl_server_receive(mesh_msg_p pmesh_msg)
                 phsl_info->trans_time = trans_time;
                 phsl_info->delay_time = delay_time;
 
-                light_hsl_server_get_t present_hsl;
+                light_hsl_server_get_t present_hsl = {};
                 light_hsl_process_result_t result =
                 {
                     .state_changed = FALSE,
@@ -475,7 +475,7 @@ static bool light_hsl_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_hsl_target_get_t))
         {
             light_hsl_info_t *phsl_info = pmesh_msg->pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (phsl_info->delay_time > 0)
             {
                 remaining_time = phsl_info->trans_time;
