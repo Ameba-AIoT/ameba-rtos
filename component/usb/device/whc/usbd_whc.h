@@ -204,6 +204,11 @@ typedef struct {
 	 * @brief Notifies application layer when WHC driver becomes operational.
 	 * @note   This function is called within an interrupt service routine (ISR) context;
 	 *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
+	 * @note   Called on each SET_CONFIGURATION to a new non-zero value, i.e. each time the host
+	 *         (re-)enumerates the device, such as host reboot or USB bus reset, without @ref deinit in
+	 *         between. A switch to another non-zero value calls it again without @ref clear_config.
+	 *         Resources prepared here (e.g. RX buffers) must be either reused if already held, or
+	 *         released in @ref clear_config, otherwise they leak on each re-enumeration.
 	 * @return 0 on success, non-zero on failure.
 	 */
 	int (*set_config)(void);
@@ -212,6 +217,10 @@ typedef struct {
 	 * @brief Notifies application layer when WHC driver becomes non-operational.
 	 * @note   This function is called within an interrupt service routine (ISR) context;
 	 *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
+	 * @note   Called on USB bus reset, SET_CONFIGURATION(0) and class deinit, not on a switch to another
+	 *         non-zero configuration, refer to @ref set_config. All endpoints are deinitialized and
+	 *         pending transfers are aborted, so the buffers handed to the endpoints will not be
+	 *         accessed by USB any more.
 	 * @return 0 on success, non-zero on failure.
 	 */
 	int (*clear_config)(void);
@@ -305,7 +314,7 @@ void usbd_whc_deinit(void);
 
 /**
  * @brief Transmits control IN data
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @return 0 on success, non-zero on failure.
  */
@@ -314,7 +323,8 @@ int usbd_whc_ctrl_transmit(u8 *buf, u16 len);
 /**
  * @brief Transmits data to the host.
  * @param[in] ep_addr: Endpoint address.
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL and
+ *                 CACHE_LINE_SIZE aligned if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @param[in] userdata: userdata from application for each endpoint.
  * @return 0 on success, non-zero on failure.
@@ -328,7 +338,8 @@ int usbd_whc_transmit(u8 ep_addr, u8 *buf, u32 len, void *userdata);
  *        window: the class does not report its capacity, so the core cannot reject or clamp an
  *        oversized OUT transfer and a host sending more than len bytes overruns a smaller buffer.
  * @param[in] ep_addr: Endpoint address.
- * @param[in] buf: Pointer to the data buffer, at least usb_get_dma_len(len, MPS) bytes.
+ * @param[in] buf: Pointer to the data buffer, at least usb_get_dma_len(len, MPS) bytes, must be
+ *                 non-NULL and CACHE_LINE_SIZE aligned if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @param[in] userdata: userdata from application for each endpoint.
  * @return 0 on success, non-zero on failure.

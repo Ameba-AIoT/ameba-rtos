@@ -33,7 +33,7 @@
 
 /**
  * @brief Ring-buffer depth (USB frames) reserved for each ISOC path.
- *        Passed to usbh_uac_init via usbh_uac_cb_t::isoc_*_frm_cnt.
+ *        Passed to usbh_uac_init via usbh_uac_config_t::isoc_*_frm_cnt.
  *        At least one of OUT/IN must be non-zero.
  */
 #define USBH_UAC_FRAME_CNT                      20
@@ -54,6 +54,11 @@
 #define USBH_UAC_DEBUG_TRACE_ERR_STEP           1000U
 
 /**
+ * @brief Back-off (ms) before a stream that failed on an attached device is set up and started again.
+ */
+#define USBH_UAC_RECOVER_DELAY_MS               500U
+
+/**
  * @brief Record capture buffer size (bytes) per usbh_uac_read() call.
  */
 #define USBH_UAC_RECORD_BUFFER_SIZE             1024
@@ -66,11 +71,11 @@
 #define USBH_UAC_PLAY_BITWIDTH                  16      /* 16-bit samples */
 #define USBH_UAC_PLAY_SAMPLING_FREQ             48000   /* 48 kHz */
 
-/* Thread priorities (higher number = higher priority) */
-/* Playback volume in percent: start value, and the step of USBHUAC vol up/down */
+/* Volume in percent: value assumed after attach, and the step of AT+USBHUAC=vol,up|down */
 #define USBH_UAC_VOL_INIT                       50U
-#define USBH_UAC_VOL_STEP                       5U
+#define USBH_UAC_VOL_STEP                       10U
 
+/* Thread priorities (higher number = higher priority) */
 #define USBH_UAC_INIT_THREAD_PRIORITY           5
 #define USBH_UAC_MAIN_TASK_PRIORITY             5
 #define USBH_UAC_HOTPLUG_THREAD_PRIORITY        6
@@ -109,7 +114,9 @@ typedef struct {
 	rtos_task_t task;       /*!< Worker thread handle */
 	int err_count;          /*!< Transfer error counter */
 	u32 count;              /*!< Total successful loop count */
-	u8 cur_volume;          /*!< Current volume percentage [0..100] */
+	u8 cur_volume;          /*!< Last volume percentage [0..100] the device accepted */
+	u8 mute;                /*!< Last mute state the device accepted */
+	__IO u8 on;             /*!< Stream switch of AT+USBHUAC=play|record: 1 on after attach for play, 0 for record */
 } uac_chan_ctx_t;
 
 /**
@@ -137,23 +144,18 @@ typedef struct {
 
 /* Private function prototypes -----------------------------------------------*/
 
-static int uac_cmd(u16 argc, u8 *argv[]);
-static void uac_cmd_at(u16 argc, char **argv);
+static void usbh_uac_atcmd(u16 argc, char **argv);
 
 static int uac_cb_init(void);
 static void uac_cb_deinit(void);
 static void uac_cb_attached(void);
 static void uac_cb_detached(void);
 static void uac_cb_setup(void);
-static void uac_cb_transmitted(usbh_urb_state_t state);
 static void uac_cb_process(usb_host_t *host, u8 msg);
 
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "UAC";
-
-/** Example-layer playback volume tracker, used by the shell test commands. */
-static u8 example_usbh_uac_volume = USBH_UAC_VOL_INIT;
 
 #if USBH_UAC_XFER_CHECK
 /** Fixed-pattern playback buffer used only by the TX validation path. */
@@ -233,10 +235,9 @@ static const usbh_config_t usbh_cfg = {
 static const usbh_uac_cb_t uac_cfg = {
 	.init             = uac_cb_init,
 	.deinit           = uac_cb_deinit,
-	.attached           = uac_cb_attached,
-	.detached           = uac_cb_detached,
+	.attached         = uac_cb_attached,
+	.detached         = uac_cb_detached,
 	.setup            = uac_cb_setup,
-	.transmitted = uac_cb_transmitted,
 };
 
 static const usbh_uac_config_t uac_class_cfg = {
@@ -254,8 +255,8 @@ static const usbh_cb_t usbh_usr_cb = {
 
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbh_uac_test_md_table[] = {
-	{"+USBHUAC", uac_cmd_at},
+const log_item_t usbh_uac_cmd_table[] = {
+	{"+USBHUAC", usbh_uac_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -324,6 +325,13 @@ static void uac_cb_deinit(void)
 static void uac_cb_attached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "ATTACH\n");
+	/* Defaults of every new device: play on, record off, the volume and mute values the AT commands assume */
+	uac_ctx.play.on = 1U;
+	uac_ctx.record.on = 0U;
+	uac_ctx.play.cur_volume = USBH_UAC_VOL_INIT;
+	uac_ctx.record.cur_volume = USBH_UAC_VOL_INIT;
+	uac_ctx.play.mute = 0U;
+	uac_ctx.record.mute = 0U;
 }
 
 /**
@@ -361,21 +369,6 @@ static void uac_cb_setup(void)
 }
 
 /**
-  * @brief  ISOC OUT (playback) transfer complete callback.
-  * @param  state: URB completion state
-  */
-static void uac_cb_transmitted(usbh_urb_state_t state)
-{
-	if (state == USBH_URB_DONE) {
-		/* TX ok */
-	} else if (state == USBH_URB_BUSY) {
-		uac_ctx.play.err_count++;
-	} else {
-		uac_ctx.play.err_count++;
-	}
-}
-
-/**
   * @brief  USB host top-level event callback (connect / disconnect / probe fail).
   * @param  host: USB host handle (unused)
   * @param  msg:  Event identifier
@@ -397,6 +390,23 @@ static void uac_cb_process(usb_host_t *host, u8 msg)
 		break;
 	default:
 		break;
+	}
+}
+
+/**
+  * @brief  Set a stream that failed on a device still attached up again
+  * @note   Waits the back-off, then wakes its worker as the setup callback does. Nothing to do if the
+  *         device is gone, the next setup wakes it, or if the stream was switched off meanwhile.
+  * @param  start_sema: Start sema of the stream worker
+  * @param  chan: Stream state
+  * @retval None
+  */
+static void uac_recover(rtos_sema_t start_sema, const uac_chan_ctx_t *chan)
+{
+	rtos_time_delay_ms(USBH_UAC_RECOVER_DELAY_MS);
+	if ((uac_ctx.is_ready != 0U) && (uac_teardown == 0U) && (uac_app.quit == 0U) && (chan->on != 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Stream recover\n");
+		rtos_sema_give(start_sema);
 	}
 }
 
@@ -428,6 +438,7 @@ static void example_usbh_uac_play_thread(void *param)
 	int last_err = 0;
 	int ret;
 	u8 is_playing = 0;
+	u8 recover = 0U;
 	u8 fmt_cnt;
 	u8 i = 0;
 	u8 show_wait = 1U;
@@ -458,6 +469,12 @@ static void example_usbh_uac_play_thread(void *param)
 		}
 
 		if (uac_teardown != 0U) {
+			continue;
+		}
+
+		if (uac_ctx.play.on == 0U) {
+			/* Switched off by AT+USBHUAC=play,0: park here until play,1 gives the sema again */
+			show_wait = 0U;
 			continue;
 		}
 
@@ -537,7 +554,7 @@ static void example_usbh_uac_play_thread(void *param)
 
 		total_len = audio_total_data_len;
 
-		while (uac_ctx.is_ready != 0 && uac_app.quit == 0U) {
+		while ((uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.play.on != 0U)) {
 			offset = 0;
 			play_loop_count++;
 			uac_ctx.play.count++;
@@ -545,8 +562,7 @@ static void example_usbh_uac_play_thread(void *param)
 			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Play loop %d total %d\n",
 					 play_loop_count, uac_ctx.play.count);
 
-			while (offset < total_len && uac_ctx.is_ready != 0
-				   && uac_app.quit == 0U) {
+			while ((offset < total_len) && (uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.play.on != 0U)) {
 				send_len = 0;
 				if (TRNG_get_random_bytes(&send_len, 2) != RTK_SUCCESS) {
 					send_len = 0;
@@ -570,8 +586,10 @@ static void example_usbh_uac_play_thread(void *param)
 				uac_unlock(uac_play_mutex);
 
 				if (ret < 0) {
-					/* Stream stopped or device gone: end this session, the next setup restarts it */
+					/* Stream stopped or device gone: end this session. A device still attached gets
+					   it set up again below, a gone one by its next setup. */
 					RTK_LOGS(TAG, RTK_LOG_WARN, "Play write err %d\n", -ret);
+					recover = 1U;
 					goto play_stop;
 				}
 
@@ -613,6 +631,10 @@ play_stop:
 			}
 			is_playing = 0;
 			rtos_time_delay_ms(50);
+		}
+		if (recover != 0U) {
+			recover = 0U;
+			uac_recover(uac_ctx.play_start_sema, &uac_ctx.play);
 		}
 	}
 
@@ -657,6 +679,7 @@ static void example_usbh_uac_record_thread(void *param)
 	int last_err = 0;
 	int ret;
 	u8 is_recording = 0;
+	u8 recover = 0U;
 	u8 fmt_cnt;
 	u8 i = 0;
 	u8 show_wait = 1U;
@@ -693,6 +716,12 @@ static void example_usbh_uac_record_thread(void *param)
 		}
 
 		if (uac_teardown != 0U) {
+			continue;
+		}
+
+		if (uac_ctx.record.on == 0U) {
+			/* Off after attach and after AT+USBHUAC=record,0: park here until record,1 gives the sema */
+			show_wait = 0U;
 			continue;
 		}
 
@@ -828,7 +857,7 @@ static void example_usbh_uac_record_thread(void *param)
 			last_err = uac_ctx.record.err_count;
 		}
 
-		while (uac_ctx.is_ready != 0 && uac_app.quit == 0U) {
+		while ((uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.record.on != 0U)) {
 			read_len = USBH_UAC_RECORD_BUFFER_SIZE;
 			if (uac_lock(uac_record_mutex) != RTK_SUCCESS) {
 				goto record_stop;
@@ -837,8 +866,9 @@ static void example_usbh_uac_record_thread(void *param)
 			uac_unlock(uac_record_mutex);
 
 			if (ret < 0) {
-				/* Stream stopped or device gone: end this session, the next setup restarts it */
+				/* Stream stopped or device gone: end this session, set up again as for play */
 				RTK_LOGS(TAG, RTK_LOG_WARN, "Rec read err %d\n", -ret);
+				recover = 1U;
 				goto record_stop;
 			}
 
@@ -894,6 +924,10 @@ record_stop:
 			audio_track = NULL;
 		}
 #endif
+		if (recover != 0U) {
+			recover = 0U;
+			uac_recover(uac_ctx.record_start_sema, &uac_ctx.record);
+		}
 	}
 
 	if (is_recording != 0) {
@@ -1112,6 +1146,10 @@ static int uac_start(void)
 	}
 
 	uac_ctx.is_ready = 0U;
+	uac_ctx.play.on = 1U;
+	uac_ctx.record.on = 0U;
+	uac_ctx.play.cur_volume = USBH_UAC_VOL_INIT;
+	uac_ctx.record.cur_volume = USBH_UAC_VOL_INIT;
 	uac_teardown = 0U;
 
 	/* Created by the first start and never deleted, see the declarations */
@@ -1255,79 +1293,345 @@ static void example_usbh_uac_thread(void *param)
 }
 
 /**
-  * @brief  Parse a decimal shell argument and check its range.
-  * @param  arg: Argument string.
-  * @param  max: Largest accepted value.
-  * @param  val: Output value, written only on success.
-  * @retval RTK_SUCCESS when the whole string is a number in [0, max], -RTK_ERR_BADARG otherwise.
+  * @brief  Print the AT command usage, the numbers come from the macros
+  * @retval None
   */
-static int uac_parse_arg(const u8 *arg, u32 max, u8 *val)
+static void usbh_uac_cmd_usage(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHUAC=<cmd>[,<args>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  play,<0|1|on|off>         Playback switch, on after attach\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  record,<0|1|on|off>       Record switch, off after attach\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  vol,<0..100|up|down>[,<play|record>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "                            Volume in percent, or step it by %u; %u after attach\n", USBH_UAC_VOL_STEP, USBH_UAC_VOL_INIT);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  mute[,<0|1|on|off>][,<play|record>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "                            Mute, toggle it when no value is given\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status                    Print the state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help                      Print this help\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play/record: a switch as the first token, the direction (default play) as the last one of vol/mute\n");
+}
+
+/**
+  * @brief  Parse a decimal AT argument and check its range
+  * @param  arg: Argument string
+  * @param  max: Largest accepted value
+  * @param  val: Output value, written only on success
+  * @retval RTK_SUCCESS when the whole string is a number in [0, max], -RTK_ERR_BADARG otherwise
+  */
+static int usbh_uac_parse_u32(const char *arg, u32 max, u32 *val)
 {
 	char *end = NULL;
 	u32 num;
 
-	if ((arg == NULL) || (arg[0] == 0U)) {
+	if ((arg == NULL) || (arg[0] < '0') || (arg[0] > '9')) {
 		return -RTK_ERR_BADARG;
 	}
 
-	num = (u32)_strtoul((const char *)arg, &end, 10);
+	num = (u32)_strtoul(arg, &end, 10);
 	if ((end == NULL) || (*end != '\0') || (num > max)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	*val = (u8)num;
+	*val = num;
 	return RTK_SUCCESS;
 }
 
 /**
-  * @brief  Apply a playback mute or volume under the control lock.
-  * @param  is_mute: 1 to set the mute state, 0 to set the volume.
-  * @param  val: Mute 0|1, or volume 0..100.
-  * @retval RTK_SUCCESS, or -RTK_ERR_IO when the stack is gone or the device refused it.
+  * @brief  Parse an AT boolean: 0|1|on|off
+  * @param  arg: Argument string
+  * @param  val: Output value 0 or 1, written only on success
+  * @retval RTK_SUCCESS, or -RTK_ERR_BADARG
   */
-static int uac_apply(u8 is_mute, u8 val)
+static int usbh_uac_parse_bool(const char *arg, u8 *val)
 {
-	int ret;
-
-	/* Shell context, i.e. a thread of its own: it has to be excluded from a
-	   concurrent teardown exactly like the workers are. */
-	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Stack not ready\n");
-		return -RTK_ERR_IO;
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
 	}
-	if (is_mute != 0U) {
-		ret = usbh_uac_set_mute(USBH_UAC_ISOC_OUT_DIR, val);
+	if ((_stricmp(arg, "1") == 0) || (_stricmp(arg, "on") == 0)) {
+		*val = 1U;
+	} else if ((_stricmp(arg, "0") == 0) || (_stricmp(arg, "off") == 0)) {
+		*val = 0U;
 	} else {
-		ret = usbh_uac_set_volume(USBH_UAC_ISOC_OUT_DIR, val);
-	}
-	uac_unlock(uac_ctrl_mutex);
-	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set fail %d\n", ret);
-		return -RTK_ERR_IO;
+		return -RTK_ERR_BADARG;
 	}
 	return RTK_SUCCESS;
 }
 
-static void uac_cmd_usage(void)
+/**
+  * @brief  Parse an AT direction: play|record
+  * @param  arg: Argument string
+  * @param  dir: Output USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR, written only on success
+  * @retval RTK_SUCCESS, or -RTK_ERR_BADARG
+  */
+static int usbh_uac_parse_dir(const char *arg, u8 *dir)
 {
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHUAC=<cmd>[,<args>]\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  mute,<0|1>         Playback (USB OUT) mute, 1: mute, 0: unmute\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  vol,<0..100|up|down>\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "                     Playback volume in percent, or step it by %d; start value %d\n", USBH_UAC_VOL_STEP, USBH_UAC_VOL_INIT);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  help               Print this help\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "All need an attached and set up device\n");
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
+	}
+	if (_stricmp(arg, "play") == 0) {
+		*dir = USBH_UAC_ISOC_OUT_DIR;
+	} else if (_stricmp(arg, "record") == 0) {
+		*dir = USBH_UAC_ISOC_IN_DIR;
+	} else {
+		return -RTK_ERR_BADARG;
+	}
+	return RTK_SUCCESS;
 }
 
-static int uac_cmd(u16 argc, u8 *argv[])
+/**
+  * @brief  Find the channel a control request of one direction goes to
+  * @note   Called under uac_ctrl_mutex: the Feature Unit info is only valid while the stack is up
+  * @param  dir: USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR
+  * @param  ctrl: USB_UAC1_CONTROL_MUTE or USB_UAC1_CONTROL_VOLUME
+  * @retval The first channel with the control, the master first, or -1 when the stream or the control is missing
+  */
+static int usbh_uac_ctrl_ch(u8 dir, u16 ctrl)
+{
+	const usbh_uac_fu_info_t *info;
+	u8 ch;
+
+	if (!((dir == USBH_UAC_ISOC_OUT_DIR) ? usbh_uac_is_playback_supported() : usbh_uac_is_record_supported())) {
+		return -1;
+	}
+
+	info = usbh_uac_get_volume_ctrl_info(dir);
+	for (ch = 0U; (info != NULL) && (ch <= info->num_channels); ch++) {
+		if ((info->bma_controls[ch] & ctrl) != 0U) {
+			return (int)ch;
+		}
+	}
+	return -1;
+}
+
+/**
+  * @brief  AT+USBHUAC=play|record,<0|1|on|off>: switch one stream
+  * @note   The worker of the stream sees the flag between two buffers: off ends its session and stops the
+  *         stream, on gives its start sema. Under the ctrl lock, which keeps a stop from freeing the sema
+  *         meanwhile. Not under the stream lock: the worker, of a higher priority, takes that one again right
+  *         after each buffer, so a waiting shell would never get it.
+  * @param  chan: Stream state
+  * @param  sema: The start sema of the stream worker
+  * @param  arg: Switch argument
+  * @retval RTK_SUCCESS or a negative error
+  */
+static int usbh_uac_cmd_switch(uac_chan_ctx_t *chan, rtos_sema_t sema, const char *arg)
+{
+	const char *name = (chan == &uac_ctx.play) ? "Play" : "Record";
+	u8 val;
+	u8 supported;
+
+	if (usbh_uac_parse_bool(arg, &val) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=%s,<0|1|on|off>\n", (chan == &uac_ctx.play) ? "play" : "record");
+		return -RTK_ERR_BADARG;
+	}
+
+	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		return -RTK_ERR_IO;
+	}
+	supported = (chan == &uac_ctx.play) ? (u8)usbh_uac_is_playback_supported() : (u8)usbh_uac_is_record_supported();
+	if (supported == 0U) {
+		uac_unlock(uac_ctrl_mutex);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+		return -RTK_ERR_BADARG;
+	}
+	chan->on = val;
+	if (val != 0U) {
+		/* Also restarts a session that ended on an error. A spare wakeup is harmless: the worker
+		   re-checks is_ready and the switch after every take */
+		rtos_sema_give(sema);
+	}
+	uac_unlock(uac_ctrl_mutex);
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s %s\n", name, (val != 0U) ? "on" : "off");
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  AT+USBHUAC=vol,<0..100|up|down>[,<play|record>]: set the volume and read it back
+  * @param  argc: Token count, the subcommand included
+  * @param  argv: Tokens
+  * @retval RTK_SUCCESS or a negative error
+  */
+static int usbh_uac_cmd_vol(u16 argc, u8 *argv[])
+{
+	uac_chan_ctx_t *chan;
+	const char *arg = (const char *)argv[1];
+	s16 cur;
+	s16 min;
+	s16 max;
+	s32 range;
+	s32 pct;
+	u32 val = 0U;
+	u8 dir = USBH_UAC_ISOC_OUT_DIR;
+	u8 step = 0U;
+	int ch;
+	int ret;
+
+	if ((argc < 2U) || (argc > 3U) || ((argc == 3U) && (usbh_uac_parse_dir((const char *)argv[2], &dir) != RTK_SUCCESS))) {
+		ret = -RTK_ERR_BADARG;
+	} else if (_stricmp(arg, "up") == 0) {
+		step = 1U;
+		ret = RTK_SUCCESS;
+	} else if (_stricmp(arg, "down") == 0) {
+		step = 2U;
+		ret = RTK_SUCCESS;
+	} else {
+		ret = usbh_uac_parse_u32(arg, 100U, &val);
+	}
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=vol,<0..100|up|down>[,<play|record>]\n");
+		return -RTK_ERR_BADARG;
+	}
+	chan = (dir == USBH_UAC_ISOC_OUT_DIR) ? &uac_ctx.play : &uac_ctx.record;
+
+	/* Shell context, i.e. a thread of its own: excluded from a concurrent teardown like the workers */
+	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		return -RTK_ERR_IO;
+	}
+	ch = usbh_uac_ctrl_ch(dir, USB_UAC1_CONTROL_VOLUME);
+	if (ch < 0) {
+		uac_unlock(uac_ctrl_mutex);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	/* A step starts from the last volume the device accepted, saturated at both ends */
+	if (step == 1U) {
+		val = (chan->cur_volume > (100U - USBH_UAC_VOL_STEP)) ? 100U : (chan->cur_volume + USBH_UAC_VOL_STEP);
+	} else if (step == 2U) {
+		val = (chan->cur_volume < USBH_UAC_VOL_STEP) ? 0U : (chan->cur_volume - USBH_UAC_VOL_STEP);
+	}
+
+	ret = usbh_uac_set_volume(dir, (u8)val);
+	if (ret != RTK_SUCCESS) {
+		uac_unlock(uac_ctrl_mutex);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Vol fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	chan->cur_volume = (u8)val;
+
+	/* Read back and map the raw dB value onto the percent scale, rounded, when the range is known */
+	if (usbh_uac_get_volume(dir, (u8)ch, &cur, &min, &max) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Vol readback fail\n");
+	} else if (max > min) {
+		range = (s32)max - (s32)min;
+		pct = ((((s32)cur - (s32)min) * 100) + (range / 2)) / range;
+		val = (pct < 0) ? 0U : ((pct > 100) ? 100U : (u32)pct);
+	}
+	uac_unlock(uac_ctrl_mutex);
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s vol %u\n", (dir == USBH_UAC_ISOC_OUT_DIR) ? "Play" : "Record", val);
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  AT+USBHUAC=mute[,<0|1|on|off>][,<play|record>]: set or toggle the mute and read it back
+  * @param  argc: Token count, the subcommand included
+  * @param  argv: Tokens
+  * @retval RTK_SUCCESS or a negative error
+  */
+static int usbh_uac_cmd_mute(u16 argc, u8 *argv[])
+{
+	uac_chan_ctx_t *chan;
+	u8 dir = USBH_UAC_ISOC_OUT_DIR;
+	u8 toggle = 0U;
+	u8 val = 0U;
+	u8 cur;
+	int ch;
+	int ret = RTK_SUCCESS;
+
+	/* A bool second token is the value, else it must be the direction; with both the order is fixed */
+	if (argc == 1U) {
+		toggle = 1U;
+	} else if (argc == 2U) {
+		if (usbh_uac_parse_bool((const char *)argv[1], &val) != RTK_SUCCESS) {
+			toggle = 1U;
+			ret = usbh_uac_parse_dir((const char *)argv[1], &dir);
+		}
+	} else if ((argc != 3U) || (usbh_uac_parse_bool((const char *)argv[1], &val) != RTK_SUCCESS)) {
+		ret = -RTK_ERR_BADARG;
+	} else {
+		ret = usbh_uac_parse_dir((const char *)argv[2], &dir);
+	}
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=mute[,<0|1|on|off>][,<play|record>]\n");
+		return -RTK_ERR_BADARG;
+	}
+	chan = (dir == USBH_UAC_ISOC_OUT_DIR) ? &uac_ctx.play : &uac_ctx.record;
+
+	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		return -RTK_ERR_IO;
+	}
+	ch = usbh_uac_ctrl_ch(dir, USB_UAC1_CONTROL_MUTE);
+	if (ch < 0) {
+		uac_unlock(uac_ctrl_mutex);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	if (toggle != 0U) {
+		/* Toggle the device state; the last one it accepted when it can not be read */
+		ret = usbh_uac_get_mute(dir, (u8)ch, &cur);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Get mute fail %d, use local\n", ret);
+			cur = chan->mute;
+		}
+		val = (cur != 0U) ? 0U : 1U;
+	}
+
+	ret = usbh_uac_set_mute(dir, val);
+	if (ret != RTK_SUCCESS) {
+		uac_unlock(uac_ctrl_mutex);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Mute fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	chan->mute = val;
+
+	if (usbh_uac_get_mute(dir, (u8)ch, &cur) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Mute readback fail\n");
+		cur = val;
+	}
+	uac_unlock(uac_ctrl_mutex);
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s mute %s\n", (dir == USBH_UAC_ISOC_OUT_DIR) ? "Play" : "Record", (cur != 0U) ? "on" : "off");
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  AT+USBHUAC=status: print the state, also without a device
+  * @retval RTK_SUCCESS
+  */
+static int usbh_uac_cmd_status(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "attached: %s\n", (uac_ctx.is_ready != 0U) ? "yes" : "no");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play: %s\n", (uac_ctx.play.on != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record: %s\n", (uac_ctx.record.on != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play mute: %s\n", (uac_ctx.play.mute != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play vol: %u\n", uac_ctx.play.cur_volume);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record mute: %s\n", (uac_ctx.record.mute != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "record vol: %u\n", uac_ctx.record.cur_volume);
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  AT+USBHUAC dispatcher
+  * @param  argc: Token count
+  * @param  argv: Tokens, argv[0] is the subcommand
+  * @retval RTK_SUCCESS or a negative error
+  */
+static int usbh_uac_cmd(u16 argc, u8 *argv[])
 {
 	const char *cmd = (argc != 0U) ? (const char *)argv[0] : NULL;
-	const char *arg = (argc > 1U) ? (const char *)argv[1] : NULL;
-	int ret;
-	u8 val;
 
-	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		uac_cmd_usage();
-		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
+	if (cmd == NULL) {
+		usbh_uac_cmd_usage();
+		return -RTK_ERR_BADARG;
+	}
+	if ((_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
+		usbh_uac_cmd_usage();
+		return RTK_SUCCESS;
 	}
 
 	/* Refused while the app is not running, a hotplug reinit is fine */
@@ -1336,48 +1640,34 @@ static int uac_cmd(u16 argc, u8 *argv[])
 		return -RTK_ERR_IO;
 	}
 
-	if (_stricmp(cmd, "mute") == 0) {
-		if ((argc != 2U) || (uac_parse_arg(argv[1], 1U, &val) != RTK_SUCCESS)) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=mute,<0|1>\n");
-			return -RTK_ERR_BADARG;
-		}
-		return uac_apply(1U, val);
+	if (_stricmp(cmd, "status") == 0) {
+		return usbh_uac_cmd_status();
+	}
+	if ((_stricmp(cmd, "play") != 0) && (_stricmp(cmd, "record") != 0) && (_stricmp(cmd, "vol") != 0) && (_stricmp(cmd, "mute") != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHUAC=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
+	if (uac_ctx.is_ready == 0U) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		return -RTK_ERR_IO;
 	}
 
+	if (_stricmp(cmd, "play") == 0) {
+		return usbh_uac_cmd_switch(&uac_ctx.play, uac_ctx.play_start_sema, (argc == 2U) ? (const char *)argv[1] : NULL);
+	}
+	if (_stricmp(cmd, "record") == 0) {
+		return usbh_uac_cmd_switch(&uac_ctx.record, uac_ctx.record_start_sema, (argc == 2U) ? (const char *)argv[1] : NULL);
+	}
 	if (_stricmp(cmd, "vol") == 0) {
-		if (argc != 2U) {
-			val = 0xFFU;
-		} else if (_stricmp(arg, "up") == 0) {
-			/* Saturate before adding so the u8 can not wrap */
-			val = (example_usbh_uac_volume > (100U - USBH_UAC_VOL_STEP)) ? 100U : (u8)(example_usbh_uac_volume + USBH_UAC_VOL_STEP);
-		} else if (_stricmp(arg, "down") == 0) {
-			val = (example_usbh_uac_volume < USBH_UAC_VOL_STEP) ? 0U : (u8)(example_usbh_uac_volume - USBH_UAC_VOL_STEP);
-		} else if (uac_parse_arg(argv[1], 100U, &val) != RTK_SUCCESS) {
-			val = 0xFFU;
-		} else {
-			/* a valid percentage */
-		}
-		if (val == 0xFFU) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=vol,<0..100|up|down>\n");
-			return -RTK_ERR_BADARG;
-		}
-		/* Track the device: only a volume it accepted becomes the base of the next step */
-		ret = uac_apply(0U, val);
-		if (ret == RTK_SUCCESS) {
-			example_usbh_uac_volume = val;
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Vol %d\n", val);
-		}
-		return ret;
+		return usbh_uac_cmd_vol(argc, argv);
 	}
-
-	RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHUAC=help\n", cmd);
-	return -RTK_ERR_BADARG;
+	return usbh_uac_cmd_mute(argc, argv);
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void uac_cmd_at(u16 argc, char **argv)
+static void usbh_uac_atcmd(u16 argc, char **argv)
 {
-	int ret = uac_cmd((argc != 0U) ? (argc - 1U) : 0U, (u8 **)&argv[1]);
+	int ret = usbh_uac_cmd((argc != 0U) ? (argc - 1U) : 0U, (u8 **)&argv[1]);
 
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);

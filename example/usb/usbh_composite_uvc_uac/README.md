@@ -102,7 +102,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	```
 	The test FAILs if `UVC setparam req fail`, `UVC setparam fail/timeout`, `UVC setparam fail=<err>` or `UVC start fail` is printed, or the frame count stops increasing. A camera without UAC function prints `[COMP-I] UVC-only device (no UAC attached)` before `UVC set param`.
 
-4. If the device exposes a UAC microphone (ISOC IN), the audio capture pipeline starts automatically. The available audio formats are listed and the preferred format is selected. Audio data statistics are reported every 10 s:
+4. If the device exposes a UAC microphone (ISOC IN), the available audio formats are listed and the preferred format is selected. Capture is off after attach: `AT+USBHUVCUAC=record,1` starts it. Audio data statistics are reported every 10 s:
 	```
 	[COMP-I] Rec fmt list:
 	[COMP-I] [0] CH=1 BW=16 FREQ=8000-8000
@@ -134,27 +134,52 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[COMP-I] UAC INIT
 	[COMP-I] Reinit done
 	```
-	A `[COMP-W] Play write err <n>` or `[COMP-W] Rec read err <n>` right after the `DETACH` lines is expected: the streams are stopped by the detach. The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak.
+	A `[COMP-W] Play write err <n>` or `[COMP-W] Rec read err <n>` right after the `DETACH` lines is expected: the streams are stopped by the detach. The same error on a device still attached gets the stream restarted after 500 ms (`USBH_UAC_RECOVER_DELAY_MS`), `Play recover` / `Rec recover` is printed. The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak.
 
 6. Make sure there is no error reported during the whole test.
 
-# Shell commands
+# AT commands
 
-Type the AT commands on the LOGUART console. Parameters are comma separated; the command name is case-sensitive, the parameters are not. `AT+USBHUVCUAC=help` (or `AT+USBHUVCUAC=?`) prints the usage, every command ends with `OK` or `ERROR: <code>`. Except `help`, the commands are refused with `Not running` while the example is not running.
+Type the AT commands on the LOGUART console. Parameters are comma separated; the command name is case-sensitive, the parameters are not. Booleans take `0|1|on|off`. Every command ends with `OK` or `ERROR: <code>`.
 
-| Command | Description |
-| --- | --- |
-| `AT+USBHUVCUAC=init[,<play\|record>]` | Select the stream the following `mute`/`vol` act on, default `play`. Prints `Playback Control` or `Record Control`. |
-| `AT+USBHUVCUAC=mute,<0\|1>` | Mute (`1`) or unmute (`0`) the selected stream. Prints `Mute` / `UnMute`, then reads the mute control of every channel back (`Verify mute(<dir>) ...` lines). |
-| `AT+USBHUVCUAC=vol,<0..100\|up\|down>` | Set the volume of the selected stream in percent, or step it by 20. Each stream starts at 50. The volume of every channel is read back (`Verify vol(<dir>) ...` lines). |
+`play` / `record` as the first token is the stream switch; as the last token of `vol` / `mute` it selects the direction (default `play`).
 
-`mute`/`vol` need an attached and set up device; a camera microphone usually has controls on the `record` stream only. Example:
+| Command | Range | Default | Notes |
+| --- | --- | --- | --- |
+| `AT+USBHUVCUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback, the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
+| `AT+USBHUVCUAC=record,<0\|1\|on\|off>` | bool | off after attach | `1` starts capture, `0` stops it. A device without microphone returns `Not support`. Prints `Record on` / `Record off`. |
+| `AT+USBHUVCUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | 50 after attach | `up` / `down` step by 10 from the last accepted value. The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
+| `AT+USBHUVCUAC=mute[,<0\|1\|on\|off>][,<play\|record>]` | bool | off after attach | Without a value the mute is toggled: the device state is read (`GET_CUR`), inverted and written; if it can not be read, the last accepted value is used with a `[COMP-W]` log. The mute of every channel is read back (`Verify mute(<dir>) ...` lines), then `Play mute on\|off` / `Record mute on\|off` is printed. With both arguments the order is fixed: `mute,<bool>,<dir>`. |
+| `AT+USBHUVCUAC=status` | - | - | Prints `attached`, `play`, `record`, `play mute`, `play vol`, `record mute`, `record vol`, one `key: value` per line. Works without a device. |
+| `AT+USBHUVCUAC=help` or `AT+USBHUVCUAC=?` | - | - | Print the usage. |
+
+The step and the start volume come from `USBH_UAC_VOL_STEP` and `USBH_UAC_VOL_INIT` in `example_usbh_composite_uvc_uac.c`.
+
 ```
-AT+USBHUVCUAC=init,record
+AT+USBHUVCUAC=status
+AT+USBHUVCUAC=record,1
 AT+USBHUVCUAC=vol,80
 AT+USBHUVCUAC=mute,1
-AT+USBHUVCUAC=mute,0
+AT+USBHUVCUAC=vol,down,record
+AT+USBHUVCUAC=mute,record
+AT+USBHUVCUAC=play,0
 ```
+
+# Errors
+
+Checked in this order, the first match is reported:
+
+| Case | Log | Return |
+| --- | --- | --- |
+| No parameter | usage | `ERROR: -2` |
+| `help` / `?` | usage | `OK` |
+| Demo not running | `[COMP-E] Not running` | `ERROR: -7` |
+| Unknown subcommand | `[COMP-E] Invalid cmd: <cmd>, try AT+USBHUVCUAC=help` | `ERROR: -2` |
+| No device set up (all but `status`) | `[COMP-E] No device` | `ERROR: -7` |
+| Bad arguments | `[COMP-E] Usage: AT+USBHUVCUAC=<syntax>` | `ERROR: -2` |
+| Stream or control missing on the device | `[COMP-E] Not support` | `ERROR: -2` |
+| Device refused the request | `[COMP-E] Vol fail <err>` / `[COMP-E] Mute fail <err>` | `ERROR: -7` |
+| Success | one result line, e.g. `[COMP-I] Play vol 60` | `OK` |
 
 # Supported IC
 

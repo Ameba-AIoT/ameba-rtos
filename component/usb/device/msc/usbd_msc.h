@@ -31,10 +31,10 @@ extern "C" {
  */
 
 /* Defaults applied when the matching @ref usbd_msc_config_t field is left 0. */
-#define USBD_MSC_DEFAULT_TX_TASK_PRIORITY   5U      /**< Default TX task priority. */
-#define USBD_MSC_DEFAULT_RX_TASK_PRIORITY   5U      /**< Default RX task priority. */
+#define USBD_MSC_DEFAULT_TX_TASK_PRIORITY    5U     /**< Default TX task priority. */
+#define USBD_MSC_DEFAULT_RX_TASK_PRIORITY    5U     /**< Default RX task priority. */
 #define USBD_MSC_DEFAULT_TRX_TASK_STACK_SIZE 1024U  /**< Default TX/RX task stack size in bytes. */
-#define USBD_MSC_DEFAULT_BUF_SIZE      (16U * 1024U)  /**< Default size of the internal data buffer. */
+#define USBD_MSC_DEFAULT_BUF_SIZE            (16U * 1024U) /**< Default size of the internal data buffer. */
 
 /* Lengths of the SCSI INQUIRY identification fields (Ref SPC Table 59). A configured string
  * shorter than the field is space-padded; a longer one is an error. */
@@ -183,7 +183,9 @@ typedef struct {
 	u8 is_open;                                     /**< MSC is ready for data transfer. */
 	u8 prevent_removal;                             /**< Medium removal prevented by PREVENT ALLOW MEDIUM REMOVAL. */
 	u8 wedged;                                      /**< Bulk endpoints halted on an invalid CBW until Reset Recovery. */
+#if USBD_MSC_FIX_CV_TEST_ISSUE
 	u8 bot_reset_pending;                           /**< Set after BOT Reset; triggers one-time OUT EP reinit in send_csw. */
+#endif
 	u8 ro;                                          /**< Flag for media is write-protected. */
 
 	/* BOT transport */
