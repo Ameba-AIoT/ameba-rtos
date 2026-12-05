@@ -116,5 +116,6 @@ extern RTW_RET_STATUS dns_pairing_setpw(uint8_t *pairing_peer_nmi, char *pw, uin
 
 extern void dns_register_evt_cb(rtw_dns_evt_cb cb);
 extern void dns_set_band(uint8_t band);
+extern void dns_set_master_pref(uint8_t master_pref);
 
 #endif

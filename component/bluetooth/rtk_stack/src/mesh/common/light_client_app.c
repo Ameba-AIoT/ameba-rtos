@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     light_client_app.c
-  * @brief    Source file for light client application.
-  * @details  User command interfaces.
-  * @author   bill
-  * @date     2018-1-4
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #include "light_client_app.h"
 

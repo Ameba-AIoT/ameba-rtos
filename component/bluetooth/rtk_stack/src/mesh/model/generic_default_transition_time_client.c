@@ -32,7 +32,7 @@ mesh_msg_send_cause_t generic_default_transition_time_get(const mesh_model_info_
                                                           pmodel_info,
                                                           uint16_t dst, uint16_t app_key_index)
 {
-    generic_default_transition_time_get_t msg;
+    generic_default_transition_time_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_DEFAULT_TRANSITION_TIME_GET);
     return generic_default_transition_time_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                                        sizeof(msg));
@@ -43,7 +43,7 @@ mesh_msg_send_cause_t generic_default_transition_time_set(const mesh_model_info_
                                                           uint16_t dst, uint16_t app_key_index,
                                                           generic_transition_time_t trans_time, bool ack)
 {
-    generic_default_transition_time_set_t msg;
+    generic_default_transition_time_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_DEFAULT_TRANSITION_TIME_SET);
@@ -69,7 +69,7 @@ static bool generic_default_transition_time_client_receive(mesh_msg_p pmesh_msg)
             generic_default_transition_time_stat_t *pmsg = (generic_default_transition_time_stat_t *)pbuffer;
             if (NULL != pmesh_msg->pmodel_info->model_data_cb)
             {
-                generic_default_transition_time_client_status_t status_data;
+                generic_default_transition_time_client_status_t status_data = {};
                 status_data.src = pmesh_msg->src;
                 status_data.trans_time = pmsg->trans_time;
                 pmesh_msg->pmodel_info->model_data_cb(pmesh_msg->pmodel_info,

@@ -86,7 +86,7 @@ mesh_msg_send_cause_t scene_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                    bool optional, uint16_t target_scene,
                                    generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    scene_status_t msg;
+    scene_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCENE_STATUS);
     uint16_t msg_len;
     if (optional)
@@ -198,7 +198,7 @@ static int32_t scene_trans_step_change(const mesh_model_info_p pmodel_info, uint
         return 0;
     }
     scene_storage_memory_t *state_memory = scene_storage_memory_get(pmodel_info, pinfo->target_scene);
-    scene_server_recall_t set_data;
+    scene_server_recall_t set_data = {};
     if (NULL != state_memory)
     {
         set_data.scene_number = pinfo->target_scene;
@@ -220,7 +220,7 @@ static int32_t scene_trans_step_change(const mesh_model_info_p pmodel_info, uint
         ret = pmodel_info->model_data_cb(pmodel_info, SCENE_SERVER_RECALL, &set_data);
     }
 
-    /* scene transition shall be terminated when target scene has bee deleted */
+    /* scene transition shall be terminated when target scene has been deleted */
     if (NULL == state_memory)
     {
         ret = MODEL_STOP_TRANSITION;
@@ -253,7 +253,7 @@ static uint16_t scene_process(const mesh_model_info_p pmodel_info,
     scene_after_set = scene_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    scene_server_recall_t trans_set_data;
+    scene_server_recall_t trans_set_data = {};
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
     trans_set_data.scene_number = target_scene;
@@ -359,7 +359,7 @@ static bool scene_server_receive(mesh_msg_p pmesh_msg)
         {
             uint16_t current_scene = 0;
             scene_info_t *pinfo = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (pinfo->delay_time > 0)
             {
                 remaining_time = pinfo->trans_time;

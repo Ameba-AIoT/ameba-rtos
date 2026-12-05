@@ -1554,6 +1554,32 @@ static void usbd_inic_reset_thread(void *param)
 	}
 }
 
+/**
+  * @brief  Check the application buffer of a non-control transfer before it is handed to DMA
+  * @param  ep_addr: Endpoint address
+  * @param  buf: Data buffer
+  * @param  len: Data length
+  * @retval Status
+  */
+static int usbd_inic_check_xfer_buf(u8 ep_addr, u8 *buf, u32 len)
+{
+	if (len == 0U) {
+		return HAL_OK; // ZLP, buf is not accessed
+	}
+
+	if (buf == NULL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x NULL buf, len %u\n", ep_addr, len);
+		return HAL_ERR_PARA;
+	}
+
+	if (!USB_IS_MEM_DMA_ALIGNED(buf)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x buf 0x%08x not %u-byte aligned\n", ep_addr, (u32)buf, CACHE_LINE_SIZE);
+		return HAL_ERR_MEM;
+	}
+
+	return HAL_OK;
+}
+
 /* Exported functions --------------------------------------------------------*/
 
 /**
@@ -1648,11 +1674,18 @@ int usbd_inic_transmit_ctrl_data(u8 *buf, u16 len)
 {
 	usbd_inic_dev_t *idev = &usbd_inic_dev;
 	usb_dev_t *dev = idev->dev;
-	usbd_ep_t *ep0_in = &dev->ep0_in;
+	usbd_ep_t *ep0_in;
 
-	if (!dev->is_ready) {
+	if ((dev == NULL) || (!dev->is_ready)) {
 		return HAL_ERR_HW;
 	}
+
+	if ((buf == NULL) && (len != 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP0 NULL buf, len %u\n", len);
+		return HAL_ERR_PARA;
+	}
+
+	ep0_in = &dev->ep0_in;
 
 	if (len > ep0_in->xfer_buf_len) {
 		len = ep0_in->xfer_buf_len;
@@ -1677,8 +1710,13 @@ int usbd_inic_transmit_data(u8 ep_addr, u8 *buf, u32 len, void *userdata)
 		return HAL_ERR_PARA;
 	}
 
-	if (!dev->is_ready) {
+	if ((dev == NULL) || (!dev->is_ready)) {
 		return HAL_ERR_HW;
+	}
+
+	ret = usbd_inic_check_xfer_buf(ep_addr, buf, len);
+	if (ret != HAL_OK) {
+		return ret;
 	}
 
 	ep = &idev->in_ep[num].ep;
@@ -1688,13 +1726,8 @@ int usbd_inic_transmit_data(u8 ep_addr, u8 *buf, u32 len, void *userdata)
 		idev->in_ep[num].userdata = userdata;
 		ep->xfer_buf = buf;/*Application should free this txbuf only afer TX DONE*/
 		ep->xfer_len = len;
-		if ((ep->skip_dcache_pre_clean) && (buf != NULL) && (len != 0)) {
-			if (USB_IS_MEM_DMA_ALIGNED(buf)) {
-				DCache_Clean((u32)buf, len);
-			} else {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "EP TX buf align err\n");
-				return HAL_ERR_MEM;
-			}
+		if ((ep->skip_dcache_pre_clean) && (len != 0)) {
+			DCache_Clean((u32)buf, len);
 		}
 		ret = usbd_ep_transmit(idev->dev, ep);
 	} else {
@@ -1711,15 +1744,21 @@ int usbd_inic_receive_data(u8 ep_addr, u8 *buf, u32 len, void *userdata)
 	usbd_inic_dev_t *idev = &usbd_inic_dev;
 	usb_dev_t *dev = idev->dev;
 	usbd_ep_t *ep;
+	int ret;
 
 	if (USB_EP_IS_IN(ep_addr) || (num >= USB_MAX_ENDPOINTS)) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid EP 0x%02x\n", ep_addr);
 		return HAL_ERR_PARA;
 	}
 
-	if (!dev->is_ready) {
+	if ((dev == NULL) || (!dev->is_ready)) {
 		/*RX not ready*/
 		return HAL_ERR_HW;
+	}
+
+	ret = usbd_inic_check_xfer_buf(ep_addr, buf, len);
+	if (ret != HAL_OK) {
+		return ret;
 	}
 
 	ep = &idev->out_ep[num].ep;
@@ -1728,13 +1767,8 @@ int usbd_inic_receive_data(u8 ep_addr, u8 *buf, u32 len, void *userdata)
 	ep->xfer_len = len;
 	idev->out_ep[num].userdata = userdata;
 
-	if ((ep->skip_dcache_pre_clean) && (buf != NULL) && (len != 0)) {
-		if (USB_IS_MEM_DMA_ALIGNED(buf)) {
-			DCache_Clean((u32)buf, len);
-		} else {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "EP RX buf align err\n");
-			return HAL_ERR_MEM;
-		}
+	if ((ep->skip_dcache_pre_clean) && (len != 0)) {
+		DCache_Clean((u32)buf, len);
 	}
 	return usbd_ep_receive(idev->dev, ep);
 }
