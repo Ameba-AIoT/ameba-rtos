@@ -21,7 +21,7 @@
 mesh_msg_send_cause_t generic_on_power_up_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                                uint16_t app_key_index, generic_on_power_up_t on_power_up, uint32_t delay_time)
 {
-    generic_on_power_up_stat_t msg;
+    generic_on_power_up_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ON_POWER_UP_STAT);
     msg.on_power_up = on_power_up;
 

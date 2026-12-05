@@ -31,7 +31,7 @@ static mesh_msg_send_cause_t generic_power_level_client_send(const mesh_model_in
 mesh_msg_send_cause_t generic_power_level_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                               uint16_t app_key_index)
 {
-    generic_power_level_get_t msg;
+    generic_power_level_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_LEVEL_GET);
     return generic_power_level_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                            sizeof(msg));
@@ -42,7 +42,7 @@ mesh_msg_send_cause_t generic_power_level_set(const mesh_model_info_p pmodel_inf
                                               uint16_t power, uint8_t tid, bool optional,
                                               generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    generic_power_level_set_t msg;
+    generic_power_level_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -71,7 +71,7 @@ mesh_msg_send_cause_t generic_power_level_set(const mesh_model_info_p pmodel_inf
 mesh_msg_send_cause_t generic_power_last_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                              uint16_t app_key_index)
 {
-    generic_power_last_get_t msg;
+    generic_power_last_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_LAST_GET);
     return generic_power_level_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                            sizeof(msg));
@@ -80,7 +80,7 @@ mesh_msg_send_cause_t generic_power_last_get(const mesh_model_info_p pmodel_info
 mesh_msg_send_cause_t generic_power_default_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index)
 {
-    generic_power_default_get_t msg;
+    generic_power_default_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_DEFAULT_GET);
     return generic_power_level_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                            sizeof(msg));
@@ -89,7 +89,7 @@ mesh_msg_send_cause_t generic_power_default_get(const mesh_model_info_p pmodel_i
 mesh_msg_send_cause_t generic_power_default_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index, uint16_t power, bool ack)
 {
-    generic_power_default_set_t msg;
+    generic_power_default_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_DEFAULT_SET);
@@ -106,7 +106,7 @@ mesh_msg_send_cause_t generic_power_default_set(const mesh_model_info_p pmodel_i
 mesh_msg_send_cause_t generic_power_range_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                               uint16_t app_key_index)
 {
-    generic_power_range_get_t msg;
+    generic_power_range_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_RANGE_GET);
     return generic_power_level_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
                                            sizeof(msg));
@@ -115,7 +115,7 @@ mesh_msg_send_cause_t generic_power_range_get(const mesh_model_info_p pmodel_inf
 mesh_msg_send_cause_t generic_power_range_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                               uint16_t app_key_index, uint16_t range_min, uint16_t range_max, bool ack)
 {
-    generic_power_range_set_t msg;
+    generic_power_range_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_POWER_RANGE_SET);
@@ -139,7 +139,7 @@ static bool generic_power_level_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_GENERIC_POWER_LEVEL_STAT:
         {
             generic_power_level_stat_p pmsg = (generic_power_level_stat_p)pbuffer;
-            generic_power_level_client_status_t status_data;
+            generic_power_level_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.present_power = pmsg->present_power;

@@ -17,7 +17,7 @@
 mesh_msg_send_cause_t light_cwrgb_stat(mesh_model_info_p pmodel_info, uint16_t dst,
                                        uint16_t app_key_index, uint8_t cwrgb[5])
 {
-    light_cwrgb_stat_t msg;
+    light_cwrgb_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CWRGB_STAT);
     memcpy(msg.cwrgb, cwrgb, sizeof(msg.cwrgb));
 
