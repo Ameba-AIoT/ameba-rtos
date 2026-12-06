@@ -42,15 +42,14 @@ set(private_compile_options)         #private compile_options
 # Component private part, user config begin
 
 ameba_list_append(private_includes
-    ../common
+    ../common/core
     core
 )
 
 ameba_list_append(private_sources
-    ../common/usb_hal.c
-    ../common/usb_os.c
-    ../common/usb_diag.c
-    ../common/usb_ringbuf.c
+    ../common/core/usb_hal.c
+    ../common/core/usb_os.c
+    ../common/core/usb_diag.c
     core/usbd.c
     core/usbd_hal.c
     core/usbd_pcd.c
@@ -58,10 +57,10 @@ ameba_list_append(private_sources
     core/usbd_pcd_isr.c
 )
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/../hal/hal.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../common/hal/hal.cmake)
 
 ameba_list_append_ifnot(CONFIG_SUPPORT_USB_NO_PHY private_sources
-    ../common/usb_phy.c
+    ../common/core/usb_phy.c
 )
 
 # Component private part, user config end

@@ -105,34 +105,48 @@ None
    ```
    The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. The DHCP server lines come from a separate thread polling every second, so they may interleave with the lines above.
 
-# Shell commands
+# AT commands
 
-| Command | Description |
-| --- | --- |
-| `AT+USBDNCM=help` | Print the usage, also when the example is not running. |
-| `AT+USBDNCM=link,<0\|1>` | Report the upper-layer network link state to the host. `1` means link up, `0` means link down; any other value is rejected. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports `1` after every class init; the host only sees the link up while its data interface is active. |
+The command name is case-sensitive, the sub commands and values are not.
+
+| Command | Range / default | Description |
+| --- | --- | --- |
+| `AT+USBDNCM=link,<0\|1\|on\|off>` | `1`/`on`: up, `0`/`off`: down | Report the upper-layer network link state to the host. The call is edge-triggered, repeating the same value is a no-op inside the class driver. The example reports up after every class init; the host only sees the link up while its data interface is active. |
+| `AT+USBDNCM=status` | - | Print `host: attached\|detached`, `link: up\|down` and `dhcp: on\|off`, one item per line. |
+| `AT+USBDNCM=help` | - | Print the usage, also when the example is not running. `?` is the same. |
 
 Example:
 ```
 AT+USBDNCM=link,0
-[NCM-I] Set NCM link status -> DOWN
+[NCM-I] Link down
 OK
 [NCM-I] Stopping USB NCM DHCP Server...
 [NCM-I] DHCP Server stopped
 
-AT+USBDNCM=link,1
-[NCM-I] Set NCM link status -> UP
+AT+USBDNCM=link,on
+[NCM-I] Link up
 OK
 [NCM-I] DHCP Server MAC: 02:11:22:33:44:56
 [NCM-I] Device IP: 192.168.45.1
 [NCM-I] DHCP Server started
+
+AT+USBDNCM=status
+[NCM-I] host: attached
+[NCM-I] link: up
+[NCM-I] dhcp: on
+OK
 ```
 The link thread of the example follows the link state seen by the host, so it stops the DHCP server within a second after `link,0` and starts it again after `link,1`. On a Linux host `ip link show enx021122334455` shows `NO-CARRIER` after `link,0` and the carrier back after `link,1`.
 
-Errors:
-* `AT+USBDNCM` without a parameter prints the help and ends with `ERROR: -2`.
-* A bad sub command or value prints `[NCM-E] Usage: AT+USBDNCM=link,<0|1>` and ends with `ERROR: -2`.
-* `link` while the example is not running (or while the stack is re-initialized after a detach) prints `[NCM-E] Not running` and ends with `ERROR: -7`.
+# Errors
+
+| Case | Log | Result |
+| --- | --- | --- |
+| No parameter | The usage | `ERROR: -2` |
+| The example is not running, or the stack is re-initialized after a detach | `[NCM-E] Not running` | `ERROR: -7` |
+| Unknown sub command | `[NCM-E] Invalid cmd: <cmd>, try AT+USBDNCM=help` | `ERROR: -2` |
+| Bad value | `[NCM-E] Usage: AT+USBDNCM=link,<0\|1\|on\|off>` | `ERROR: -2` |
+| The class refused the change | `[NCM-E] Link fail <err>` | `ERROR: -7` |
 
 # Linux host
 

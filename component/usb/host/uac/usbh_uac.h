@@ -13,7 +13,7 @@
 #include "usb_ch9.h"
 #include "usb_uac1.h"
 #include "usb_uac2.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 #include "os_wrapper.h"
 
 #ifdef __cplusplus
@@ -131,7 +131,7 @@ typedef struct {
   *         Contains the topology of all Terminals and Feature Units within the AC interface.
   */
 typedef struct {
-	usbh_uac_fu_info_t fu_controls[USBH_UAC_FU_MAX_CNT];  /**< Parsed Feature Units, indexed 0..volume_ctrl_count-1 */
+	usbh_uac_fu_info_t fu_controls[USBH_UAC_FU_MAX_CNT];     /**< Parsed Feature Units, indexed 0..volume_ctrl_count-1 */
 	usbh_uac_term_info_t terminals[USBH_UAC_TERM_MAX_CNT];   /**< Parsed Terminals, indexed 0..terminal_count-1 */
 	usbh_uac_unit_info_t units[USBH_UAC_UNIT_MAX_CNT];       /**< Parsed intermediate Units, indexed 0..unit_count-1 */
 	usbh_uac_clock_info_t clocks[USBH_UAC_CLOCK_MAX_CNT];    /**< UAC 2.0 Clock Entities, indexed 0..clock_count-1 */
@@ -141,8 +141,8 @@ typedef struct {
 	u8 unit_count;        /**< Number of valid entries in units[] */
 	u8 clock_count;       /**< Number of valid entries in clocks[] */
 
-	u8 in_best_idx;      /**< Index into fu_controls[] for the best IN/Record Feature Unit; (u8)-1 if none */
-	u8 out_best_idx;     /**< Index into fu_controls[] for the best OUT/Playback Feature Unit; (u8)-1 if none */
+	u8 in_best_idx;       /**< Index into fu_controls[] for the best IN/Record Feature Unit; (u8)-1 if none */
+	u8 out_best_idx;      /**< Index into fu_controls[] for the best OUT/Playback Feature Unit; (u8)-1 if none */
 
 	u8 ac_itf_idx;        /**< Interface number of the Audio Control interface (used as wIndex in control requests) */
 } usbh_uac_ac_itf_info_t;
@@ -176,38 +176,40 @@ typedef struct {
 
 #if USBH_UAC_DEBUG
 	__IO u32 last_xfer_len;      /**< Length of the last completed IN transfer (used to detect ZLP) */
-	u32 xfer_start_cnt;          /**< Isochronous transfer start counter */
-	u32 xfer_done_cnt;           /**< Isochronous transfer done counter */
-	u32 xfer_buf_empty_cnt;      /**< Ring buffer underrun counter (OUT: no data to send) */
+	u32 xfer_start_cnt;          /**< Isochronous transfer submit counter */
+	u32 xfer_done_cnt;           /**< Isochronous transfer completion counter */
+	u32 xfer_buf_empty_cnt;      /**< Ring buffer underrun counter (OUT: no data to send, the stream paused) */
 	u32 xfer_buf_err_cnt;        /**< Transfer error counter */
-	u32 xfer_interval_cnt;       /**< SOF interval mismatch counter */
 #endif
 
-	u16 packet_rate;       /**< Number of USB packets per second (max: 8000 for HS ISOC) */
-	u16 frame_bytes;       /**< Bytes of one sample frame on the bus (channels * bSubframeSize) */
+	u16 packet_rate;         /**< Number of USB packets per second (max: 8000 for HS ISOC) */
+	u16 frame_bytes;         /**< Bytes of one sample frame on the bus (channels * bSubframeSize) */
 
-	__IO u16 written;        /**< Bytes accumulated in ringbuf_partial_write_buf for the current packet under construction */
+	__IO u16 written;        /**< Bytes accumulated in ring_buf_partial_write_buf for the current packet under construction */
 	__IO u16 mps;            /**< Endpoint Maximum Packet Size in bytes */
 	__IO u16 node_size;      /**< Ring buffer node size in bytes, i.e. the largest packet a node can hold.
 	                              Equals mps for a single-transaction endpoint and the full packet size for a
 	                              high-bandwidth one (USB 2.0 5.6.3), so it is what the read path must reserve
 	                              room for rather than mps */
 
-	usb_ringbuf_manager_t buf_manager; /**< Ring buffer manager for isochronous data */
+	usb_ring_buf_t ring_buf; /**< Ring buffer of the isochronous data */
 
-	__IO u8 sema_valid;      /**< 1 when isoc_sema has been created and is safe to use */
-	__IO u8 wait_sema;       /**< 1 while a write/read thread is blocked on isoc_sema (used for safe teardown) */
-	__IO u8 next_xfer;       /**< 1 to allow isochronous transfers; cleared by stop_playback/stop_record */
+	__IO u8 sema_valid;         /**< 1 when isoc_sema has been created and is safe to use */
+	__IO u8 wait_sema;          /**< 1 while a write/read thread is blocked on isoc_sema (used for safe teardown) */
+	__IO u8 next_xfer;          /**< 1 to allow isochronous transfers; cleared by stop_playback/stop_record */
+	__IO u8 xfer_busy;          /**< Owner of the data xfer of this direction: 0 none bound, 1 a task is starting it, 2 its
+	                                 completion keeps it going. Changed under the USB critical section only */
+	__IO u8 fb_busy;            /**< OUT only: same as xfer_busy for the feedback xfer */
 
-	u8 frame_cnt;         /**< Ring buffer depth in frames; set from cb->isoc_out/in_frm_cnt before ep_buf_ctrl_init */
+	u8 frame_cnt;               /**< Ring buffer depth in frames; set from cfg->isoc_out/in_frm_cnt before ep_buf_ctrl_init */
 } usbh_uac_buf_ctrl_t;
 
 /**
   * @brief  Volume range of one Feature Unit channel, read at attach.
   */
 typedef struct {
-	s16 vol_min;   /**< Minimum volume supported by the device, in 1/256 dB steps */
-	s16 vol_max;   /**< Maximum volume supported by the device, in 1/256 dB steps */
+	s16 vol_min;     /**< Minimum volume supported by the device, in 1/256 dB steps */
+	s16 vol_max;     /**< Maximum volume supported by the device, in 1/256 dB steps */
 	u8  range_valid; /**< 1 once vol_min/vol_max have been successfully read at attach */
 } usbh_uac_volume_info_t;
 
@@ -216,11 +218,11 @@ typedef struct {
   */
 typedef struct {
 	u32 freq[USBH_UAC_FREQ_FORMAT_MAX]; /**< Supported discrete sampling frequencies in Hz */
-	u8 bit_width; /**< Bit resolution per sample (e.g., 16, 24, 32) */
-	u8 channels;  /**< Number of audio channels */
-	u8 freq_cnt;  /**< Number of valid entries in freq[] */
-	u8 freq_continuous; /**< 1 when bSamFreqType==0: freq[0]/freq[1] are the lower/upper bounds of a continuous range */
-	u8 subframe_size;   /**< Bytes one sample occupies on the bus (bSubframeSize), e.g. 4 for 24-bit audio in a 32-bit container */
+	u8 bit_width;                       /**< Bit resolution per sample (e.g., 16, 24, 32) */
+	u8 channels;                        /**< Number of audio channels */
+	u8 freq_cnt;                        /**< Number of valid entries in freq[] */
+	u8 freq_continuous;                 /**< 1 when bSamFreqType==0: freq[0]/freq[1] are the lower/upper bounds of a continuous range */
+	u8 subframe_size;                   /**< Bytes one sample occupies on the bus (bSubframeSize), e.g. 4 for 24-bit audio in a 32-bit container */
 } usbh_uac_format_cfg_t;
 
 /**
@@ -281,13 +283,11 @@ typedef struct {
   * @brief  UAC User Callback Interface.
   */
 typedef struct {
-	int (*init)(void);                                /**< Called once when the UAC driver is initialized */
-	void (*deinit)(void);                             /**< Called once when the UAC driver is de-initialized */
-	void (*attached)(void);                           /**< Called when a UAC device is enumerated and pipes are opened */
-	void (*detached)(void);                           /**< Called when a UAC device is removed */
-	void (*setup)(void);                              /**< Called once the class setup (volume range scan, AS interfaces at alt 0) is done */
-	void (*transmitted)(usbh_urb_state_t state);      /**< Reserved, never called by the driver: playback progress is paced by usbh_uac_write() */
-	void (*received)(u8 *buf, u32 len);               /**< Reserved, never called by the driver: recorded data is taken with usbh_uac_read() */
+	int (*init)(void);                    /**< Called once when the UAC driver is initialized */
+	void (*deinit)(void);                 /**< Called once when the UAC driver is de-initialized */
+	void (*attached)(void);               /**< Called when a UAC device is enumerated and pipes are opened */
+	void (*detached)(void);               /**< Called when a UAC device is removed */
+	void (*setup)(void);                  /**< Called once the class setup (volume range scan, AS interfaces at alt 0) is done */
 } usbh_uac_cb_t;
 
 /**
@@ -307,10 +307,11 @@ typedef struct {
 } usbh_uac_config_t;
 
 typedef struct {
-	usbh_uac_as_itf_info_t *as_itf;     /**< AS interface bound for this direction; NULL when the device offers none or it is detached */
-	usbh_uac_as_itf_info_t *as_itf_mem; /**< Storage as_itf binds to: allocated in usbh_uac_init() when the direction is enabled
-	                                         and freed only in usbh_uac_deinit(), so a pointer taken from it stays valid across detach */
-	u8 *xfer_buf;                        /**< DMA-safe transfer buffer passed to usbh_xfer_submit */
+	usbh_uac_as_itf_info_t *as_itf;      /**< AS interface bound for this direction; NULL when the device offers none or it is detached */
+	usbh_uac_as_itf_info_t *as_itf_mem;  /**< Storage as_itf binds to: allocated in usbh_uac_init() when the direction is enabled
+	                                          and freed only in usbh_uac_deinit(), so a pointer taken from it stays valid across detach */
+	u8 *xfer_buf;                        /**< DMA-safe buffer of xfer */
+	usbh_xfer_t xfer;                    /**< Core-driven ISOC data transfer, one service interval per submit */
 	usbh_uac_buf_ctrl_t buf_ctrl;        /**< Isochronous buffer and packet-size control */
 
 	usbh_uac_volume_info_t volume_info[1 + USBH_UAC_MAX_CHANNEL]; /**< Volume info per channel: [0]=master, [1..N]=per-channel */
@@ -323,39 +324,22 @@ typedef struct {
 	const usbh_uac_cb_t *cb;/**< User callback structure registered via usbh_uac_init */
 	usb_host_t *host;                     /**< Pointer to the USB host handle, saved at attach */
 	u8 *audio_ctrl_buf;                   /**< Shared buffer for all USB control transfer payloads */
-	u8 *ringbuf_partial_write_buf;        /**< Staging buffer that accumulates partial writes until a full packet is ready */
+	u8 *ring_buf_partial_write_buf;       /**< Staging buffer that accumulates partial writes until a full packet is ready */
 	u8 *fb_buf;                           /**< DMA buffer of the playback feedback packet */
 
-	/* State machines */
-	__IO u8 ctrl_state;        /**< USB control transfer state machine state (UAC_STATE_CTRL_IDLE, SET_ALT, SET_FREQ, ...) */
-	__IO u8 init_state;        /**< Initialization sequence state (UAC_INIT_OUT_GET_FU -> UAC_INIT_IN_GET_FU -> UAC_INIT_OUT_SET_ITF -> UAC_INIT_DONE) */
-	u8 cur_dir;                    /**< Direction being operated on by the current ctrl_state sequence */
-	u8 ip_version;                 /**< AC interface bInterfaceProtocol of the attached device: USB_UAC_IP_VERSION_1 or _2 */
-
-	/* Control operation: arguments of the in-flight ctrl_state sequence and its sync waiter */
-	rtos_mutex_t alt_set_mutex;          /**< Serializes concurrent usbh_uac_set_format calls */
-	rtos_sema_t  ctrl_done_sema;          /**< Signaled by ctrl_setting when SET_ALT + SET_FREQ sequence completes */
-	int ctrl_status;          /**< RTK status reported back to the current sync ctrl op (set/get) callers */
-	s16 get_volume_result;   /**< Volume word parsed by UAC_STATE_GET_VOLUME; consumed by get_volume() */
-	u8 get_mute_result;      /**< Mute byte parsed by UAC_STATE_GET_MUTE; consumed by get_mute() */
-	u8 get_ch;             /**< Channel argument for the active UAC_STATE_GET_* on-demand query */
-	u8 ch_idx;                 /**< Channel index driving the current iterative SET_VOLUME/SET_MUTE loop (0 = master) */
-	u8 mute_value;             /**< Mute state (1: Mute, 0: Unmute) dispatched to process_set_ch_mute */
-	u8 volume_value;           /**< Volume value dispatched to process_set_ch_volume */
-	u8 ctrl_waiting;               /**< 1 when a sync waiter is blocked on ctrl_done_sema.
-	                                  * Mutual exclusion among set_format/get_mute/get_volume is guaranteed
-	                                  * by alt_set_mutex held across the entire wait, so at most one waiter exists
-	                                  * at any time. ctrl_done_sema is drained before each take to absorb any stale
-	                                  * give left by the previous round's timeout/ctrl_finish race. */
+	/* Control operation: one sync control sequence at a time, run by the caller thread */
+	rtos_mutex_t alt_set_mutex;           /**< Serializes the sync control APIs (set_format, set/get volume and mute) and owns
+	                                           audio_ctrl_buf while one runs; detach() takes it to unbind the device */
+	u8 ip_version;                        /**< AC interface bInterfaceProtocol of the attached device: USB_UAC_IP_VERSION_1 or _2 */
 
 	/* Channels and topology */
 	usbh_uac_channel_t isoc_out;          /**< OUT channel state (Playback/Speaker) */
 	usbh_uac_channel_t isoc_in;           /**< IN channel state (Record/Microphone) */
+	usbh_xfer_t fb_xfer;                  /**< Core-driven ISOC transfer of the playback feedback endpoint, on fb_buf */
 	usbh_uac_ac_itf_info_t ac_isoc_desc;  /**< Audio Control interface topology (Feature Units + Terminals) */
 
 #if USBH_UAC_DEBUG
 	rtos_task_t dump_status_task;         /**< Handle for the periodic status-dump debug task. */
-	u32 sof_cnt;                          /**< SOF interrupt counter, incremented in cb_sof */
 	u8 dump_status_task_alive;            /**< 1 while the status-dump debug task is running */
 	u8 dump_status_task_exit;             /**< Set to 0 to signal the status-dump debug task to exit */
 #endif
@@ -387,6 +371,8 @@ int usbh_uac_init(const usbh_uac_cb_t *cb, const usbh_uac_config_t *cfg);
 
 /**
   * @brief  De-initialize the UAC Class Driver and release resources.
+  * @note   Blocking: task context only, not from a class or host callback. No upper bound: waits for the host task
+  *         to leave the class, see @ref usbh_class_unregister().
   */
 void usbh_uac_deinit(void);
 
@@ -404,7 +390,10 @@ bool usbh_uac_is_record_supported(void);
 
 /**
   * @brief  Configure the UAC Audio Format.
-  *         Finds the matching Alternate Setting and sends the SET_INTERFACE request.
+  *         Finds the matching Alternate Setting and sends the SET_INTERFACE request, then
+  *         SET_CUR(sampling frequency) when the device has the control.
+  * @note   Blocking: task context only, not from a class or host callback. The control requests run in the caller
+  *         thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS.
   * @note   An asynchronous playback endpoint with a feedback endpoint (UAC1 4.6.2) has its feedback
   *         polled while playing, and usbh_uac_write() then sizes each packet by the device rate.
   * @param  dir: Direction (0: Playback/OUT, 1: Record/IN).
@@ -446,8 +435,9 @@ u32 usbh_uac_get_frame_size(u8 dir);
 
 /**
   * @brief  Synchronously read the current mute state from the device.
-  *         Issues a UAC1 GET_CUR(MUTE) on the selected channel and blocks until
-  *         the response arrives or a 6 s timeout elapses.
+  *         Issues a GET_CUR(MUTE) on the selected channel in the caller thread and blocks until
+  *         the response arrives or the 5 s control timeout of the host core elapses.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
   * @param  dir:  Direction (USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR).
   * @param  ch:   Channel index (0 = master, 1..N = individual channels).
   * @param  mute: Output pointer that receives the device's mute state.
@@ -457,6 +447,8 @@ int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute);
 
 /**
   * @brief  Set the mute state.
+  * @note   Blocking: task context only, not from a class or host callback. One SET_CUR(MUTE) per channel runs in
+  *         the caller thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS; the first failure ends the sequence.
   * @param  dir: Direction.
   * @param  mute: 1 to mute, 0 to unmute.
   * @return 0 on success, non-zero on failure.
@@ -465,9 +457,10 @@ int usbh_uac_set_mute(u8 dir, u8 mute);
 
 /**
   * @brief  Synchronously read the current volume from the device.
-  *         Issues a UAC1 GET_CUR(VOLUME) on the selected channel and blocks until
-  *         the response arrives or a 6 s timeout elapses. The min/max range is
-  *         returned from the cache populated at attach time.
+  *         Issues a GET_CUR(VOLUME) on the selected channel in the caller thread and blocks until
+  *         the response arrives or the 5 s control timeout of the host core elapses. The min/max
+  *         range is returned from the cache populated at attach time.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
   * @param  dir:     Direction (USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR).
   * @param  ch:      Channel index (0 = master, 1..N = individual channels).
   * @param  volume:  Output pointer that receives the current volume in raw dB units.
@@ -480,6 +473,8 @@ int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max);
 /**
   * @brief  Set the volume level percentage.
   * @note   A channel whose volume range could not be read at attach is skipped with a warning.
+  * @note   Blocking: task context only, not from a class or host callback. One SET_CUR(VOLUME) per channel runs in
+  *         the caller thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS; the first failure ends the sequence.
   * @param  dir: Direction.
   * @param  volume: Volume level (0-100).
   * @return 0 on success, non-zero on failure.
@@ -503,17 +498,20 @@ const usbh_uac_fu_info_t *usbh_uac_get_volume_ctrl_info(u8 dir);
 
 /**
   * @brief  Start the audio playback process.
-  *         Enables SOF handling and prepares for data transmission.
+  *         Opens the playback stream: ISOC OUT transfers start once usbh_uac_write() queues data and pause
+  *         while the ring buffer is empty; the feedback endpoint, if any, is polled meanwhile.
   */
 void usbh_uac_start_playback(void);
 
 /**
   * @brief  Stop the audio playback process.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by the ISOC transfer in flight.
   */
 void usbh_uac_stop_playback(void);
 
 /**
   * @brief  Write audio data to the UAC driver ring buffer.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by timeout_ms, see below.
   * @note   Single writer: call it from one thread at a time.
   * @param  buffer: Pointer to the PCM data buffer.
   * @param  size: Size of data to write (in bytes), at most 0x7FFFFFFF.
@@ -530,17 +528,19 @@ int usbh_uac_write(const u8 *buffer, u32 size, u32 timeout_ms);
 
 /**
   * @brief  Start the audio capture process (microphone recording).
-  *         Enables SOF handling and prepares for data reception.
+  *         Starts the ISOC IN transfers, which fill the ring buffer read by usbh_uac_read().
   */
 void usbh_uac_start_record(void);
 
 /**
   * @brief  Stop the audio capture process.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by the ISOC transfer in flight.
   */
 void usbh_uac_stop_record(void);
 
 /**
   * @brief  Read audio data from UAC IN (microphone)
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by timeout_ms.
   * @param  buffer: Pointer to the data buffer to store read data
   * @param  size: Size of data to read (in bytes)
   * @param  timeout_ms: Total budget in milliseconds this call may spend waiting for data, not a

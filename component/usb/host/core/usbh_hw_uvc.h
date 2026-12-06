@@ -7,6 +7,8 @@
 #ifndef USBH_HW_UVC_H
 #define USBH_HW_UVC_H
 
+#if CONFIG_SUPPORT_USBH_UVC_HW_DEC
+
 /* Includes ------------------------------------------------------------------*/
 
 #include "usbh.h"
@@ -14,8 +16,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#if CONFIG_SUPPORT_USBH_UVC_HW_DEC
 
 /** @addtogroup USB_Host_API USB Host API
  *  @{
@@ -74,7 +74,6 @@ typedef struct {
 
 /** @brief Hardware UVC decoder channel context. */
 typedef struct {
-	void *priv;                /**< Opaque context of the owning class layer. */
 	/**
 	 * @brief Called when the HW UVC decoder reports an error condition.
 	 * @note   This function is called within an interrupt service routine (ISR) context;
@@ -83,7 +82,7 @@ typedef struct {
 	 */
 	void (*err_cb)(u32 err);
 
-	__IO u32 frame_done_idx;   /**< Buffer index (0..MAX_BUF_NUM-1) of the last completed frame. */
+	__IO u32 frame_done_idx;   /**< Buffer index (0..USBH_HW_UVC_MAX_BUF_NUM-1) of the last completed frame. */
 	__IO u32 frame_done_size;  /**< Byte size of the last completed frame. */
 	__IO u32 frame_rx_cnt;     /**< Total frames the HW decoder completed (produced). */
 	__IO u32 frame_drop_cnt;   /**< Frames dropped: no free buffer to hand off, or larger than their buffer. */
@@ -214,10 +213,10 @@ void usbh_hw_uvc_dump(usbh_hw_uvc_dec_t *dec);
 
 /** @} End of USB_Host_API group */
 
-#endif /* CONFIG_SUPPORT_USBH_UVC_HW_DEC */
-
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* CONFIG_SUPPORT_USBH_UVC_HW_DEC */
 
 #endif /* USBH_HW_UVC_H */

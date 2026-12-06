@@ -282,7 +282,7 @@ static void usbd_msc_abort(usb_dev_t *dev)
 	 * `wedged`, so the halt survives a plain CLEAR_FEATURE and only Reset Recovery, a Bulk-Only Mass Storage
 	 * Reset followed by CLEAR_FEATURE on both endpoints, resumes communication. */
 	usbd_ep_set_stall(dev, &cdev->ep_bulk_out);
-	/* Arm OUT while halted, as send_csw() does: the controller keeps answering
+	/* Arm OUT while halted, as usbd_msc_send_csw() does: the controller keeps answering
 	 * STALL until the host clears the halt, then this transfer picks up the next
 	 * CBW. Without it the EP is neither stalled nor listening once the halt is
 	 * cleared by CLEAR_FEATURE or SET_CONFIGURATION. A failure means the device is no longer ready
@@ -381,7 +381,9 @@ static int usbd_msc_set_config(usb_dev_t *dev, u8 config)
 	cdev->prevent_removal = 0U;
 	cdev->ro = 0U;
 	cdev->phase_error = 0U;
+#if USBD_MSC_FIX_CV_TEST_ISSUE
 	cdev->bot_reset_pending = 0U;
+#endif
 	cdev->wedged = 0U;
 	cdev->csw_pending = 0U;
 	cdev->csw_in_flight = 0U;
@@ -437,9 +439,6 @@ static int usbd_msc_setup(usb_dev_t *dev, usb_setup_req_t *req)
 	usbd_ep_t *ep0_in = &dev->ep0_in;
 	u8 ep_addr = USB_LOW_BYTE(req->wIndex);
 	int ret = RTK_SUCCESS;
-
-	//RTK_LOGS(TAG, RTK_LOG_DEBUG, "SETUP: bmRequestType=0x%02x bRequest=0x%02x wLength=0x%04x wValue=%x\n",
-	//		 req->bmRequestType, req->bRequest, req->wLength, req->wValue);
 
 	switch (req->bmRequestType & USB_REQ_TYPE_MASK) {
 	/* Standard request */
@@ -564,7 +563,9 @@ static int usbd_msc_setup(usb_dev_t *dev, usb_setup_req_t *req)
 			if ((req->wValue  == 0U) && (req->wLength == 0U) &&
 				((req->bmRequestType & USB_REQ_DIR_MASK) != USB_D2H)) {
 				cdev->bot_state  = USBD_MSC_IDLE;
+#if USBD_MSC_FIX_CV_TEST_ISSUE
 				cdev->bot_reset_pending = 1U;
+#endif
 				/* Ref BOT 5.3.4: the reset is the first step of Reset Recovery, the CLEAR_FEATURE requests
 				   that follow shall now clear the halts again */
 				cdev->wedged = 0U;

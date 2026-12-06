@@ -31,11 +31,11 @@ extern "C" {
  * @{
  */
 
-#define USBD_TP_TRACE_DEBUG             0U  /**<This define is used to trace transfer performance */
+#define USBD_TP_TRACE_DEBUG             0U  /**< This define is used to trace transfer performance */
 
 /* USB descriptor configurations */
 #define USBD_MAX_NUM_ITFS			16U
-#define USBD_MAX_NUM_CONFIGURATION		16U
+#define USBD_MAX_NUM_CONFIGURATION	16U
 
 /** @brief Minimum EP0 control transfer buffer length in bytes.
  *  @details Used when @ref usbd_config_t::ctrl_xfer_buf_len is 0 or smaller.
@@ -69,7 +69,7 @@ extern "C" {
  *         terminator.
  *  @note  This sizes the buffer for that helper only. A serial number assigned to
  *         @ref usbd_dev_info_t::sn_str is referenced by pointer, so it may be of any length
- *         that still fits a string descriptor, refer to @ref usbd_get_str_desc.
+ *         that still fits a string descriptor (USB 2.0 9.6.7: up to 126 UTF-16LE code units).
  */
 #define USBD_SN_STR_LEN					16U
 
@@ -288,7 +288,7 @@ typedef struct {
 	usbd_dev_info_t info;
 
 #if USBD_TP_TRACE_DEBUG
-	/* Device task time debug params, enable by `tp_trace` in @ref usbd_config_t */
+	/* Device task time debug params, enabled by USBD_TP_TRACE_DEBUG */
 	__IO u64 isr_process_time_max;           /**< [Debug] Maximum ISR handler processing time */
 	__IO u64 isr_process_time;               /**< [Debug] Current ISR handler processing time */
 	__IO u64 isr_enter_period_max;           /**< [Debug] Maximum interval between two consecutive ISR processing */
@@ -316,7 +316,7 @@ typedef struct _usbd_class_driver_t {
 	 *     - `USB_DESC_TYPE_OTHER_SPEED_CONFIGURATION`: Other Speed Configuration Descriptor, required for dual-speed (FS/HS) devices.
 	 *     - `USB_DESC_TYPE_STRING`: Not handled by the class: the core answers the language ID and the
 	 *       device strings from @ref usbd_dev_info_t, and the strings a class registers through
-	 *       @ref usbd_add_str. Only an index the core does not own (e.g. the 0xEE MS OS string) is
+	 *       @ref usbd_add_str. Only an index the core does not own (e.g. the USBD_IDX_MS_OS_STR/0xEE MS OS string) is
 	 *       forwarded here, return 0 if unsupported.
 	 * @param[in] dev: USB device.
 	 * @param[in] req: USB setup request.
@@ -755,20 +755,6 @@ usbd_dev_info_t *usbd_get_dev_info(void);
  *         is unprogrammed.
  */
 u8 usbd_get_uuid_sn_str(char *sn, u8 len);
-
-/**
- * @brief Converts UTF-8 strings to UNICODE16-encoded USB string descriptors.
- * @param[in] str: Pointer to the null-terminated source UTF-8 string.
- * @param[out] desc: Formatted unicode string descriptor buffer where the USB descriptor will be written.
- * @param[in] desc_len: Capacity of `desc` in bytes.
- * @note  The destination buffer must accommodate twice the source length plus 2 bytes
- *        (for the length, and type fields of string descriptor). Nothing is written when the
- *        descriptor does not fit, or when its length would exceed the 255-byte `bLength` field.
- *        Only the Basic Multilingual Plane is supported: a code point above U+FFFF, which
- *        UTF-16 would have to encode as a surrogate pair, is rejected.
- * @return The total length of the generated descriptor in bytes, or 0 on error.
- */
-u16 usbd_get_str_desc(const char *str, u8 *desc, u16 desc_len);
 
 /** @} End of Device_Core_Functions_For_Classes group */
 /** @} End of USB_Device_Functions group */

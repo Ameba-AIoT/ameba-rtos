@@ -91,11 +91,9 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[COMP-I] SETUP
 	[COMP-I] Play fmt list:
 	[COMP-I] [0] CH=2 BW=16 FREQ=48000
-	[COMP-I] Rec fmt list:
-	[COMP-I] [0] CH=1 BW=16 FREQ=48000
 	[COMP-I] Play start, data=192000 frame=<n>
-	[COMP-I] Rec start, frame=<n>
 	```
+	Recording is off after attach: `AT+USBHHIDUAC=record,1` starts it (`Rec fmt list` and `Rec start` are then printed).
 	A format with a continuous rate range (`bSamFreqType` 0) takes one line printed as `FREQ=<min>-<max>`, e.g. `[0] CH=2 BW=16 FREQ=8000-48000`; any rate within it can be selected.
 
 	- **Playback**: Put on the headset. A built-in 1-second PCM data (2 channel, 16 bit, 48 kHz) plays back in a loop. Playback statistics are reported on the console every 10 s, and sooner (at most once per second) whenever `err` grows; `err` counts the writes the device did not take in time:
@@ -104,7 +102,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 		[COMP-I] Play status loop=21 err=0
 		```
 
-	- **Recording**: If the headset exposes a microphone, speak into it. On RTL8730E connect a speaker to the board's audio output first: the captured PCM is rendered through it (`[COMP-I] Rec init ch=<n> rate=<n> bits=<n>` and `[COMP-I] Rec track started` are printed before `Rec start`). Recording statistics are reported on the console every 10 s, and sooner (at most once per second) whenever `empty` grows; `empty` counts the reads that got no data within 1 s:
+	- **Recording**: If the headset exposes a microphone, start it with `AT+USBHHIDUAC=record,1` and speak into it. On RTL8730E connect a speaker to the board's audio output first: the captured PCM is rendered through it (`[COMP-I] Rec init ch=<n> rate=<n> bits=<n>` and `[COMP-I] Rec track started` are printed before `Rec start`). Recording statistics are reported on the console every 10 s, and sooner (at most once per second) whenever `empty` grows; `empty` counts the reads that got no data within 1 s:
 		```
 		[COMP-I] Rec status loop=1225 bytes=1058400 empty=0
 		[COMP-I] Rec status loop=1334 bytes=1152576 empty=0
@@ -115,21 +113,21 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 	| Key | Log | Action |
 	| --- | --- | --- |
-	| Volume Up / Down | `Volume Up` / `Volume Down`, then `[COMP-I] Vol <0..100>` | Step the volume of the selected stream (see `AT+USBHHIDUAC=init`) by 20 (`CONFIG_USBH_COMP_HID_UAC_VOLUME_STEP`, a `#define` in the example), as `AT+USBHHIDUAC=vol,up\|down` does. Each stream starts at 50 |
-	| Mute | `Mute`, then `[COMP-I] Muted` / `[COMP-I] Unmuted` | Toggle mute of the selected stream, from the mute state the device reports |
+	| Volume Up / Down | `Volume Up` / `Volume Down`, then `[COMP-I] Play vol <0..100>` | Step the playback volume by 10 (`USBH_UAC_VOL_STEP`, a `#define` in the example), as `AT+USBHHIDUAC=vol,up\|down` does. Playback starts at 50 |
+	| Mute | `Mute`, then `[COMP-I] Play mute on` / `[COMP-I] Play mute off` | Toggle the playback mute, from the mute state the device reports, as `AT+USBHHIDUAC=mute` does |
 	| Play/Pause | `Play/Pause`, then `[COMP-I] Play paused` / `[COMP-I] Play resumed` | Pause playback, press again to resume where it stopped |
 	| Stop | `Stop`, then `[COMP-I] Play paused` | Stop playback, Play/Pause then restarts it from the beginning |
 
 	```
 	Volume Up
-	[COMP-I] Vol 70
+	[COMP-I] Play vol 60
 	Play/Pause
 	[COMP-I] Play paused
 	Play/Pause
 	[COMP-I] Play resumed
 	```
 
-	A paused playback stops the ISOC OUT stream. A volume or mute key prints `[COMP-E] Set vol fail: <err>` / `[COMP-E] Set mute fail: <err>` when the device has no such control. A newly attached device starts playing; its mute state is left as the device keeps it.
+	A paused playback stops the ISOC OUT stream. A volume or mute key prints `[COMP-E] Vol fail <err>` / `[COMP-E] Mute fail <err>` when the device has no such control. A newly attached device starts playing; its mute state is left as the device keeps it.
 
 5. Hotplug check: the example tears down and re-inits the USB stack on every detach, so unplug and re-plug the headset, following log shall be printed for each cycle, followed by `Play wait setup` / `Rec wait setup` and the log of step 3 (lines of different threads may interleave):
 	```
@@ -143,29 +141,53 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[COMP-I] INIT
 	[COMP-I] Reinit done
 	```
-	A `[COMP-W] Play write err <n>` or `[COMP-W] Rec read err <n>` right after `DETACH` is expected: the stream is stopped by the detach. The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. When the host core resets or power-cycles the device by itself (e.g. after a transfer error, or `AT+USBHHIDUAC=hotplug`), the stack is kept: `DETACH` is followed by `[COMP-I] Reset, stack kept` and the log of step 3, without `DEINIT`/`Free heap`/`INIT`.
+	A `[COMP-W] Play write err <n>` or `[COMP-W] Rec read err <n>` right after `DETACH` is expected: the stream is stopped by the detach. The same error on a device still attached gets the stream set up and started again after 500 ms (`USBH_COMP_HID_UAC_RECOVER_DELAY_MS`), `Stream recover` is printed. The `Free heap` value shall stay stable across cycles, a value that keeps dropping indicates a memory leak. When the host core resets or power-cycles the device by itself (e.g. after a transfer error, or `AT+USBHHIDUAC=hotplug`), the stack is kept: `DETACH` is followed by `[COMP-I] Reset, stack kept` and the log of step 3, without `DEINIT`/`Free heap`/`INIT`.
 
 6. Make sure there is no error reported during the whole test.
 
-# Shell commands
+# AT commands
 
-Type the AT commands on the LOGUART console. Parameters are comma separated; the command name is case-sensitive, the parameters are not. `AT+USBHHIDUAC=help` (or `AT+USBHHIDUAC=?`) prints the usage, every command ends with `OK` or `ERROR: <code>`. Except `help`, the commands are refused with `Not running` while the example is not running.
+Type the AT commands on the LOGUART console. Parameters are comma separated; the command name is case-sensitive, the parameters are not. Booleans take `0|1|on|off`. Every command ends with `OK` or `ERROR: <code>`.
 
-| Command | Description |
-| --- | --- |
-| `AT+USBHHIDUAC=init[,<play\|record>]` | Select the stream the following `mute`/`vol` act on, default `play`. Prints `Playback Control` or `Record Control`. |
-| `AT+USBHHIDUAC=mute,<0\|1>` | Mute (`1`) or unmute (`0`) the selected stream. Prints `Mute` / `UnMute`, then reads the mute control of every channel back (`Verify mute(<dir>) ...` lines). |
-| `AT+USBHHIDUAC=vol,<0..100\|up\|down>` | Set the volume of the selected stream in percent, or step it by 20. Each stream starts at 50. The volume of every channel is read back (`Verify vol(<dir>) ...` lines). |
-| `AT+USBHHIDUAC=hotplug` | Have the host core power-cycle the device through VBUS (`usbh_dev_power_cycle()`), to exercise re-enumeration with the stack kept. Prints `[COMP-E] Not support` and `ERROR: -2` unless `CONFIG_USBH_COMP_HID_UAC_GPIO_POWER_CTRL` is set to 1. It is a `#define` in `example_usbh_composite_hid_uac.c` (default 0), not a Kconfig option; when set, the power-control GPIO `USB_DEV_PWR_CTRL_GPIO` (`_PA_3`) is registered as the VBUS switch of the host core (`usbh_cb_t::set_vbus`). |
+`play` / `record` as the first token is the stream switch; as the last token of `vol` / `mute` it selects the direction (default `play`).
 
-`mute`/`vol` need an attached and set up device. Examples:
+| Command | Range | Default | Notes |
+| --- | --- | --- | --- |
+| `AT+USBHHIDUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback, the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
+| `AT+USBHHIDUAC=record,<0\|1\|on\|off>` | bool | off after attach | `1` starts capture, `0` stops it. A device without microphone returns `Not support`. Prints `Record on` / `Record off`. |
+| `AT+USBHHIDUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | 50 after attach | `up` / `down` step by 10 from the last accepted value. The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
+| `AT+USBHHIDUAC=mute[,<0\|1\|on\|off>][,<play\|record>]` | bool | off after attach | Without a value the mute is toggled: the device state is read (`GET_CUR`), inverted and written; if it can not be read, the last accepted value is used with a `[COMP-W]` log. The mute of every channel is read back (`Verify mute(<dir>) ...` lines), then `Play mute on\|off` / `Record mute on\|off` is printed. With both arguments the order is fixed: `mute,<bool>,<dir>`. |
+| `AT+USBHHIDUAC=status` | - | - | Prints `attached`, `play`, `record`, `play mute`, `play vol`, `record mute`, `record vol`, one `key: value` per line. Works without a device. |
+| `AT+USBHHIDUAC=hotplug` | - | - | Have the host core power-cycle the device through VBUS (`usbh_dev_power_cycle()`), the stack is kept. Prints `Hotplug start`. Without `USBH_COMP_HID_UAC_GPIO_POWER_CTRL` set to 1 (a `#define` in `example_usbh_composite_hid_uac.c`, default 0) it returns `Not support`. |
+| `AT+USBHHIDUAC=help` or `AT+USBHHIDUAC=?` | - | - | Print the usage. |
+
+The step and the start volume come from `USBH_UAC_VOL_STEP` and `USBH_UAC_VOL_INIT` in `example_usbh_composite_hid_uac.c`.
+
 ```
-AT+USBHHIDUAC=init,play
+AT+USBHHIDUAC=status
+AT+USBHHIDUAC=record,1
 AT+USBHHIDUAC=vol,80
 AT+USBHHIDUAC=mute,1
-AT+USBHHIDUAC=init,record
-AT+USBHHIDUAC=vol,down
+AT+USBHHIDUAC=vol,down,record
+AT+USBHHIDUAC=mute,record
+AT+USBHHIDUAC=play,0
 ```
+
+# Errors
+
+Checked in this order, the first match is reported:
+
+| Case | Log | Return |
+| --- | --- | --- |
+| No parameter | usage | `ERROR: -2` |
+| `help` / `?` | usage | `OK` |
+| Demo not running | `[COMP-E] Not running` | `ERROR: -7` |
+| Unknown subcommand | `[COMP-E] Invalid cmd: <cmd>, try AT+USBHHIDUAC=help` | `ERROR: -2` |
+| No device set up (all but `status`) | `[COMP-E] No device` | `ERROR: -7` |
+| Bad arguments | `[COMP-E] Usage: AT+USBHHIDUAC=<syntax>` | `ERROR: -2` |
+| Stream or control missing on the device, or `hotplug` without GPIO power control | `[COMP-E] Not support` | `ERROR: -2` |
+| Device refused the request | `[COMP-E] Vol fail <err>` / `[COMP-E] Mute fail <err>` / `[COMP-E] Hotplug fail <err>` | `ERROR: -7` |
+| Success | one result line, e.g. `[COMP-I] Play vol 60` | `OK` |
 
 # Supported IC
 

@@ -19,13 +19,13 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_CDC_NCM_HOTPLUG                            1     /* Hot plug */
+#define USBH_CDC_NCM_HOTPLUG                                   1     /* Hot plug */
 
-#define CONFIG_USBH_CDC_NCM_MAIN_THREAD_PRIORITY               5
-#define CONFIG_USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY            6
-#define CONFIG_USBH_CDC_NCM_ISR_PRIORITY                       INT_PRI_MIDDLE
+#define USBH_CDC_NCM_MAIN_THREAD_PRIORITY                      5
+#define USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY                   6
+#define USBH_CDC_NCM_ISR_PRIORITY                              INT_PRI_MIDDLE
 
-#define CONFIG_USBH_CDC_NCM_USER_SET_DONGLE_MAC                1
+#define USBH_CDC_NCM_USER_SET_DONGLE_MAC                       1
 
 /* Private types -------------------------------------------------------------*/
 
@@ -52,7 +52,7 @@ static int ncm_cb_validate(usb_host_t *host, u8 cfg_max);
 
 static const char *const TAG = "NCM";
 
-#if CONFIG_USBH_CDC_NCM_USER_SET_DONGLE_MAC
+#if USBH_CDC_NCM_USER_SET_DONGLE_MAC
 static const u8 cdc_ncm_mac_valid[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
 #endif
 
@@ -100,9 +100,9 @@ static volatile u8 cdc_ncm_dhcp_pending = 0;
 static const usbh_config_t ncm_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.ext_intr_enable = 0, //USBH_SOF_INTR
-	.isr_priority = CONFIG_USBH_CDC_NCM_ISR_PRIORITY,
+	.isr_priority = USBH_CDC_NCM_ISR_PRIORITY,
 	.main_task_stack_size = 1280U,
-	.main_task_priority = CONFIG_USBH_CDC_NCM_MAIN_THREAD_PRIORITY,
+	.main_task_priority = USBH_CDC_NCM_MAIN_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.hub_support = 1U,
 #if defined(CONFIG_AMEBAGREEN2)
@@ -140,7 +140,7 @@ static const usbh_cb_t ncm_usr_cb = {
 };
 
 static const usbh_cdc_ncm_config_t cdc_ncm_class_cfg = {
-#if CONFIG_USBH_CDC_NCM_USER_SET_DONGLE_MAC
+#if USBH_CDC_NCM_USER_SET_DONGLE_MAC
 	.mac_value = cdc_ncm_mac_valid,
 #else
 	/* mac_value left NULL: the MAC is taken from the dongle during enumeration. */
@@ -201,7 +201,7 @@ static void ncm_cb_detached(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
 
 	cdc_ncm_detach_pending = 1;
-#if CONFIG_USBH_CDC_NCM_HOTPLUG
+#if USBH_CDC_NCM_HOTPLUG
 	rtos_sema_give(cdc_ncm_detach_sema);
 #endif
 }
@@ -501,7 +501,7 @@ static void ncm_release(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH CDC NCM demo stop\n");
 }
 
-#if CONFIG_USBH_CDC_NCM_HOTPLUG
+#if USBH_CDC_NCM_HOTPLUG
 static void ncm_hotplug_thread(void *param)
 {
 	u8 fatal = 0U;
@@ -634,19 +634,19 @@ static int ncm_start(void)
 	}
 	workers++;
 
-#if CONFIG_USBH_CDC_NCM_HOTPLUG
+#if USBH_CDC_NCM_HOTPLUG
 	/* Created last: it owns the stack once running, so nothing after it can fail. Counted
 	   before it runs, its own fatal teardown joins the others through this. */
 	cdc_ncm_workers = workers + 1U;
 	status = rtos_task_create(&task, "ncm_hotplug_thread", ncm_hotplug_thread, NULL, 1536U,
-							  CONFIG_USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY);
+							  USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug check task fail\n");
 		goto exit_join;
 	}
 #endif
 
-#if !CONFIG_USBH_CDC_NCM_HOTPLUG
+#if !USBH_CDC_NCM_HOTPLUG
 	cdc_ncm_workers = workers;
 #endif
 	return RTK_SUCCESS;
@@ -749,7 +749,7 @@ int example_usbh_cdc_ncm_stop(void)
 
 	/* quit is set and TX refused: the link change thread stops DHCP, restores the default route and
 	   takes the netif down within its 1 s poll, before the stack goes; the others leave through quit */
-#if CONFIG_USBH_CDC_NCM_HOTPLUG
+#if USBH_CDC_NCM_HOTPLUG
 	rtos_sema_give(cdc_ncm_detach_sema);
 #endif
 	if (ncm_join_workers(cdc_ncm_workers) != RTK_SUCCESS) {

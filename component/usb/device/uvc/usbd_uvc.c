@@ -129,7 +129,7 @@ static const usbd_class_driver_t usbd_uvc_driver = {
 /* Private functions ---------------------------------------------------------*/
 
 /* --- Payload ring helpers (single-producer task / single-consumer ISR) -----
-   The shared usb_ringbuf copies data in/out; here we access node->buf directly
+   The shared usb_ring_buf copies data in/out; here we access node->buf directly
    so the producer fills a node in place (task context) and the TX DMA reads the
    same node in place (ISR context, zero-copy). Producer owns 'tail', consumer
    owns 'head'; both are updated with a memory barrier. */
@@ -138,9 +138,9 @@ static const usbd_class_driver_t usbd_uvc_driver = {
  *         Returns NULL if the ring is full.
  * @note   Producer (task) context only.
  */
-static usb_ringbuf_t *usbd_uvc_rb_write_node(usb_ringbuf_manager_t *rb)
+static usb_ring_buf_node_t *usbd_uvc_rb_write_node(usb_ring_buf_t *rb)
 {
-	if (usb_ringbuf_is_full(rb)) {
+	if (usb_ring_buf_is_full(rb)) {
 		return NULL;
 	}
 	return &rb->list_node[rb->tail];
@@ -150,9 +150,9 @@ static usb_ringbuf_t *usbd_uvc_rb_write_node(usb_ringbuf_manager_t *rb)
  * @brief  Commit a completed write: set buf_len, mark valid, advance tail.
  * @note   Memory barrier ensures ISR sees data before data_valid flag.
  */
-static void usbd_uvc_rb_commit_write(usb_ringbuf_manager_t *rb, u16 len)
+static void usbd_uvc_rb_commit_write(usb_ring_buf_t *rb, u16 len)
 {
-	usb_ringbuf_t *node = &rb->list_node[rb->tail];
+	usb_ring_buf_node_t *node = &rb->list_node[rb->tail];
 	node->buf_len = len;
 	node->data_valid = 1U;
 	usb_os_mem_sync();
@@ -164,9 +164,9 @@ static void usbd_uvc_rb_commit_write(usb_ringbuf_manager_t *rb, u16 len)
  *         Returns NULL if the ring is empty.
  * @note   Consumer (ISR) context only.
  */
-static usb_ringbuf_t *usbd_uvc_rb_read_node(usb_ringbuf_manager_t *rb)
+static usb_ring_buf_node_t *usbd_uvc_rb_read_node(usb_ring_buf_t *rb)
 {
-	if (usb_ringbuf_is_empty(rb)) {
+	if (usb_ring_buf_is_empty(rb)) {
 		return NULL;
 	}
 	return &rb->list_node[rb->head];
@@ -176,9 +176,9 @@ static usb_ringbuf_t *usbd_uvc_rb_read_node(usb_ringbuf_manager_t *rb)
  * @brief  Release the head node after DMA transmission: clear flags, advance head.
  * @note   ISR context only.
  */
-static void usbd_uvc_rb_pop_read(usb_ringbuf_manager_t *rb)
+static void usbd_uvc_rb_pop_read(usb_ring_buf_t *rb)
 {
-	usb_ringbuf_t *node = &rb->list_node[rb->head];
+	usb_ring_buf_node_t *node = &rb->list_node[rb->head];
 	node->buf_len = 0;
 	node->data_valid = 0U;
 	usb_os_mem_sync();
@@ -303,8 +303,8 @@ usbd_uvc_video_produce_frame(usb_dev_t *dev, const u8 *mem, u32 len)
 {
 	usbd_uvc_dev_t *cdev = &usbd_uvc_dev;
 	usbd_uvc_video_t *video = &cdev->video;
-	usb_ringbuf_manager_t *rb = &video->in_rb;
-	usb_ringbuf_t *node = NULL;
+	usb_ring_buf_t *rb = &video->in_rb;
+	usb_ring_buf_node_t *node = NULL;
 	const u32 data_cap = USBD_UVC_IN_BUF_SIZE - USBD_UVC_PAYLOAD_HEADER_LEN;
 	u32 sent = 0U;
 	u32 data_len = 0U;
@@ -345,7 +345,7 @@ usbd_uvc_video_produce_frame(usb_dev_t *dev, const u8 *mem, u32 len)
 
 	while (sent < len) {
 		/* Wait for a usb_os_mfree ring node */
-		while (usb_ringbuf_is_full(rb)) {
+		while (usb_ring_buf_is_full(rb)) {
 			if (cdev->running == 0U) {
 				return;
 			}
@@ -388,7 +388,7 @@ usbd_uvc_video_try_arm(usb_dev_t *dev)
 	usbd_uvc_dev_t *cdev = &usbd_uvc_dev;
 	usbd_uvc_video_t *video = &cdev->video;
 	usbd_ep_t *ep_isoc_in = &cdev->ep_isoc_in;
-	usb_ringbuf_t *node;
+	usb_ring_buf_node_t *node;
 
 	if ((cdev->running == 0U) || (video->armed != 0U)) {
 		return;
@@ -513,7 +513,7 @@ static int usbd_uvc_handle_ep_data_in(usb_dev_t *dev, u8 ep_addr, int status)
 	video->armed = 0U;
 	video->tx_payloads++;
 
-	if (!usb_ringbuf_is_empty(&video->in_rb)) {
+	if (!usb_ring_buf_is_empty(&video->in_rb)) {
 		usbd_uvc_rb_pop_read(&video->in_rb);
 		usb_os_sema_give(video->in_rb_space_sema);
 	}
@@ -556,7 +556,7 @@ static void usbd_uvc_handle_sof(usb_dev_t *dev)
 		if (video->stall_sof >= USBD_UVC_STALL_SOF_MAX) {
 			video->armed = 0U;
 			video->incomp_cnt++;
-			if (!usb_ringbuf_is_empty(&video->in_rb)) {
+			if (!usb_ring_buf_is_empty(&video->in_rb)) {
 				usbd_uvc_rb_pop_read(&video->in_rb);
 				usb_os_sema_give(video->in_rb_space_sema);
 			}
@@ -789,7 +789,7 @@ static void usbd_uvc_stop_streaming(usbd_uvc_dev_t *cdev)
 	/* Stop the payload ring and wake the producer if it is blocked on ring space. */
 	video->armed = 0U;
 	video->stall_sof = 0U;
-	usb_ringbuf_reset(&video->in_rb);
+	usb_ring_buf_reset(&video->in_rb);
 	usb_os_sema_give(video->in_rb_space_sema);
 
 	video->uvc_buffer.bytesused = 0U; /* reset for next frame */
@@ -989,7 +989,7 @@ static u8 usbd_uvc_set_itf(usb_dev_t *dev, u8 interface, u8 alt)
 			info->binterval = USBD_UVC_ISOC_EP_BINTERVAL;
 			usbd_ep_init(dev, ep_isoc_in);
 			/* Start with an empty payload ring; SOF/XFRC will arm once the producer fills it. */
-			usb_ringbuf_reset(&video->in_rb);
+			usb_ring_buf_reset(&video->in_rb);
 			video->armed = 0U;
 			video->stall_sof = 0U;
 			video->buf_used = 0U;
@@ -1233,7 +1233,7 @@ static int usbd_uvc_private_init(const usbd_uvc_cb_t *cb, const usbd_uvc_config_
 
 	/* Payload ring: USBD_UVC_IN_SLOT_CNT nodes of one microframe payload each,
 	   cache-line aligned so the TX DMA can read each node in place. */
-	if (usb_ringbuf_manager_init(&video->in_rb, USBD_UVC_IN_SLOT_CNT, USBD_UVC_IN_BUF_SIZE, 1) != RTK_SUCCESS) {
+	if (usb_ring_buf_mgr_init(&video->in_rb, USBD_UVC_IN_SLOT_CNT, USBD_UVC_IN_BUF_SIZE, 1) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "UVC payload ring alloc fail\n");
 		ret = -1;
 		goto exit;
@@ -1540,7 +1540,7 @@ void usbd_uvc_deinit(void)
 		usb_os_lock_delete(cdev->bod_mutex);
 		usb_os_lock_delete(video->input_lock);
 		usb_os_lock_delete(video->output_lock);
-		usb_ringbuf_manager_deinit(&video->in_rb);
+		usb_ring_buf_mgr_deinit(&video->in_rb);
 		INIT_LIST_HEAD(&video->input_queue);
 		INIT_LIST_HEAD(&video->output_queue);
 		INIT_LIST_HEAD(&cdev->bod_list);

@@ -26,7 +26,7 @@
  *                      stack is fully torn down and rebuilt to guarantee
  *                      clean transfer state across plug/unplug cycles
  */
-#define CONFIG_USBH_MSC_HOTPLUG              1
+#define USBH_MSC_HOTPLUG                     1
 
 // Thread priorities
 #define USBH_MSC_INIT_THREAD_PRIORITY        2
@@ -42,10 +42,10 @@
 
 #define USBH_MSC_TEST_BUF_SIZE               4096
 #define USBH_MSC_TEST_ROUNDS                 20
-#define USBH_MSC_CHECK_DATA                  0
+#define USBH_MSC_CHECK_DATA                  1
 #define USBH_MSC_MAX_FILES                   10
 
-/* Bound of the "wait until the class is set up" step. setup() only returns once
+/* Bound of the "wait until the class is set up" step. The setup callback only comes once
    every LUN init has ended, which the class bounds by its own 10 s LUN budget plus
    one BOT Reset Recovery and, as a last resort, a device reset and re-enumeration.
    Twice that keeps this wait from expiring while the class is still recovering. */
@@ -82,15 +82,15 @@ static u32 filenum = 0;
 static u8 *msc_wt_buf;
 static u8 *msc_rd_buf;
 
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 static rtos_sema_t msc_detach_sema;
 #endif
 
 /* Serializes the FatFs I/O path against the hotplug thread's deinit/reinit.
    Every f_read/f_write lands in usbh_msc_disk_read/usbh_msc_disk_write, which call
-   usbh_msc_read/usbh_msc_write; those poll the BOT state machine for the whole
-   duration of a sector transfer. Meanwhile usbh_msc_deinit() frees the CBW/CSW
-   and bounce buffers that poll loop walks, and usbh_deinit() memset()s the host
+   usbh_msc_read/usbh_msc_write; those run the BOT commands in the calling thread for
+   the whole duration of a sector transfer. Meanwhile usbh_msc_deinit() frees the
+   CBW/CSW and bounce buffers those commands use, and usbh_deinit() memset()s the host
    handle. The class API only checks host != NULL and the unit state on entry, so
    under SMP the test thread on core 1 can be deep inside a transfer while core 0
    frees it out from under it. The test thread must be excluded by lock, not by
@@ -339,7 +339,7 @@ static void msc_cb_detached(void)
 		/* The core is resetting the device, which re-attaches by itself: no rebuild. */
 		return;
 	}
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	rtos_sema_give(msc_detach_sema);
 #endif
 }
@@ -483,7 +483,7 @@ static int msc_file_test(void)
 
 	/* Write / read up to USBH_MSC_MAX_FILES files */
 	for (filenum = 0; filenum < USBH_MSC_MAX_FILES; filenum++) {
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 		if (!msc_is_ready) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "Device detached during test\n");
 			ret = RTK_FAIL;
@@ -515,7 +515,7 @@ static int msc_file_test(void)
 			start = SYSTIMER_TickGet();
 			for (round = 0; round < USBH_MSC_TEST_ROUNDS; ++round) {
 				res = msc_fs_write(&f, (void *)msc_wt_buf, test_size, (UINT *)&bw);
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 				if (res == FR_DISK_ERR) {
 					RTK_LOGS(TAG, RTK_LOG_WARN, "W err: device disconnected (rc=%d)\n", res);
 					break;
@@ -527,7 +527,7 @@ static int msc_file_test(void)
 					break;
 				}
 			}
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 			if (res == FR_DISK_ERR) {
 				break;
 			}
@@ -555,7 +555,7 @@ static int msc_file_test(void)
 			start = SYSTIMER_TickGet();
 			for (round = 0; round < USBH_MSC_TEST_ROUNDS; ++round) {
 				res = msc_fs_read(&f, (void *)msc_rd_buf, test_size, (UINT *)&br);
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 				if (res == FR_DISK_ERR) {
 					RTK_LOGS(TAG, RTK_LOG_WARN, "R err: device disconnected (rc=%d)\n", res);
 					break;
@@ -567,7 +567,7 @@ static int msc_file_test(void)
 					break;
 				}
 			}
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 			if (res == FR_DISK_ERR) {
 				break;
 			}
@@ -601,7 +601,7 @@ static int msc_file_test(void)
 #endif
 		}
 
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 		if (res == FR_DISK_ERR) {
 			(void)msc_fs_close(&f);
 			ret = RTK_FAIL;
@@ -665,7 +665,7 @@ static void msc_free_resource(void)
 		rtos_sema_delete(msc_ready_sema);
 		msc_ready_sema = NULL;
 	}
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	if (msc_detach_sema != NULL) {
 		rtos_sema_delete(msc_detach_sema);
 		msc_detach_sema = NULL;
@@ -673,7 +673,7 @@ static void msc_free_resource(void)
 #endif
 }
 
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 /* Hotplug thread: re-init USB stack after detach */
 static void example_usbh_msc_hotplug_thread(void *param)
 {
@@ -812,7 +812,7 @@ static void example_usbh_msc_test_thread(void *param)
 	UNUSED(param);
 
 	/* I/O test loop */
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	for (;;) {
 		ret = msc_file_test();
 		if (msc_app.quit != 0U) {
@@ -896,7 +896,7 @@ static int msc_start(void)
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create sema fail\n");
 		goto exit_free;
 	}
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	ret = rtos_sema_create(&msc_detach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create sema fail\n");
@@ -943,7 +943,7 @@ static int msc_start(void)
 		goto exit_deinit;
 	}
 
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	/* Start hotplug thread (waits on detach_sema, re-inits USB stack). Created last: it owns
 	   the stack once running, so nothing after it can fail. */
 	ret = rtos_task_create(&task, "usbh_msc_hotplug_thread",
@@ -1028,7 +1028,7 @@ int example_usbh_msc_stop(void)
 	/* Test thread: parked on attach, on setup, or failing fast on the closed gate */
 	rtos_sema_give(msc_attach_sema);
 	rtos_sema_give(msc_ready_sema);
-#if CONFIG_USBH_MSC_HOTPLUG
+#if USBH_MSC_HOTPLUG
 	rtos_sema_give(msc_detach_sema);
 	workers++;
 #endif

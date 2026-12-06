@@ -11,8 +11,6 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 
 # You may use if-else condition to set or update predefined variable above
 
-#FIXME: miss role for public_libraries
-
 # Component public part, user config end
 #----------------------------------------#
 
@@ -42,6 +40,10 @@ set(private_compile_options)         #private compile_options
 include(device/class.cmake)
 
 include(host/class.cmake)
+
+# Both class lists add the shared class sources and include directories, keep one of each
+list(REMOVE_DUPLICATES private_sources)
+list(REMOVE_DUPLICATES private_includes)
 
 # Component private part, user config end
 #------------------------------#
