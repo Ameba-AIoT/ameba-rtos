@@ -121,7 +121,7 @@ static mesh_msg_send_cause_t dprov_server_send(const mesh_model_info_p pmodel_in
 static void dprov_send_grant_status(const mesh_model_info_p pmodel_info, uint16_t dst,
                                     uint16_t net_key_index, dprov_stat_t status)
 {
-    dprov_grant_status_t msg;
+    dprov_grant_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DPROV_GRANT_STATUS);
     msg.status = status;
     dprov_server_send(pmodel_info, dst, net_key_index, (uint8_t *)&msg,
@@ -131,7 +131,7 @@ static void dprov_send_grant_status(const mesh_model_info_p pmodel_info, uint16_
 static void dprov_send_cap_status(const mesh_model_info_p pmodel_info, uint16_t dst,
                                   uint16_t net_key_index, uint8_t willing)
 {
-    dprov_cap_status_t msg;
+    dprov_cap_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DPROV_CAP_STATUS);
     msg.willing = willing;
     dprov_server_send(pmodel_info, dst, net_key_index, (uint8_t *)&msg,
@@ -141,7 +141,7 @@ static void dprov_send_cap_status(const mesh_model_info_p pmodel_info, uint16_t 
 static void dprov_send_server_status(const mesh_model_info_p pmodel_info,
                                      dprov_server_reason_t reason)
 {
-    dprov_server_status_t msg;
+    dprov_server_status_t msg = {};
 
     /* self-granted bench path: no real Manager to notify */
     if (!MESH_IS_UNICAST_ADDR(dprov_ctx.manager_addr))
@@ -268,7 +268,7 @@ static void dprov_server_fail_note(const uint8_t uuid[16])
 
 static void dprov_send_report(dprov_record_t *prec)
 {
-    dprov_node_report_t msg;
+    dprov_node_report_t msg = {};
 
     if (NULL == prec)
     {
@@ -375,7 +375,7 @@ static void dprov_retry_timeout(void *ptimer)
                prec->unicast_addr);
         if ((NULL != pmodel_info) && (NULL != pmodel_info->model_data_cb))
         {
-            dprov_server_report_stalled_t cb_data;
+            dprov_server_report_stalled_t cb_data = {};
             cb_data.unicast_addr = prec->unicast_addr;
             cb_data.element_count = prec->element_count;
             pmodel_info->model_data_cb(pmodel_info, DPROV_SERVER_REPORT_STALLED, &cb_data);
@@ -609,7 +609,7 @@ static void dprov_inactive_timeout(void *ptimer)
 
     if ((NULL != pmodel_info) && (NULL != pmodel_info->model_data_cb))
     {
-        dprov_server_inactive_t cb_data;
+        dprov_server_inactive_t cb_data = {};
         cb_data.records_reported = dprov_ctx.records_reported;
         pmodel_info->model_data_cb(pmodel_info, DPROV_SERVER_INACTIVE, &cb_data);
     }
@@ -958,7 +958,7 @@ bool dprov_server_prov_cb(prov_cb_type_t cb_type, prov_cb_data_t cb_data)
 static void dprov_handle_grant(mesh_msg_p pmesh_msg)
 {
     dprov_grant_t *pmsg = (dprov_grant_t *)(pmesh_msg->pbuffer + pmesh_msg->msg_offset);
-    dprov_server_grant_t cb_data;
+    dprov_server_grant_t cb_data = {};
     mesh_model_info_p pmodel_info = pmesh_msg->pmodel_info;
     uint8_t prefix_len;
     uint32_t old_inactive_ms = dprov_ctx.inactive_ms;

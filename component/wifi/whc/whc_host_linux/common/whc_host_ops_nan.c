@@ -95,6 +95,11 @@ static int whc_host_start_nan_ops(struct wiphy *wiphy,
 
 	printk(" => %s: master_pref = %d, bands = %d\n", __func__, conf->master_pref, conf->bands);
 
+	/* nl80211 start requires MP but does not check its value; 0 here is set by the app, reject it (0 to the FW = not set) */
+	if (conf->master_pref == 0) {
+		return -EINVAL;
+	}
+
 	/* prepare neccessary parameters */
 	band_support = ((conf->bands & BIT(NL80211_BAND_2GHZ)) ? RTW_SUPPORT_BAND_2_4G : 0)
 				   | ((conf->bands & BIT(NL80211_BAND_5GHZ)) ? RTW_SUPPORT_BAND_5G : 0);

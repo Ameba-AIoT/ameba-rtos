@@ -143,6 +143,7 @@ struct nan_service_mgnt {
 struct basic_config {
 	char device_mac[MAC_STR_LEN + 1];	/* +1 for the NUL that strcpy() writes */
 	uint8_t band;
+	uint8_t master_pref;	/* 0 = default (240) */
 };
 
 static int __main_terminated;
@@ -1568,6 +1569,20 @@ int get_basic_from_json(json_object *obj, struct basic_config *basic_info)
 		RTW_INFO("band : %s \n", band_str);
 	}
 
+	/* master_pref (optional): 2-254, kept as given; absent = default (240). 1 / 255 (test only) also accepted */
+	if (json_object_object_get_ex(obj, "master_pref", &tmp_obj)) {
+		const char *mp_str = json_object_get_string(tmp_obj);
+		char *end = NULL;
+		long mp = mp_str ? strtol(mp_str, &end, 10) : 0;
+
+		if (!mp_str || end == mp_str || *end != '\0' || mp < 1 || mp > 255) {
+			RTW_INFO("wrong master_pref %s, use 2-254\n", mp_str ? mp_str : "(null)");
+			return false;
+		}
+		basic_info->master_pref = (uint8_t)mp;
+		RTW_INFO("master_pref : %ld \n", mp);
+	}
+
 	return true;
 }
 
@@ -1821,6 +1836,7 @@ int main(int argc, char *argv[])
 	}
 	dns_register_evt_cb(dns_evt_hdr);
 	dns_set_band(basic_info.band);
+	dns_set_master_pref(basic_info.master_pref);
 
 	/* start service */
 	if (aware_role == RTW_AWARE_ROLE_PUBLISH) {

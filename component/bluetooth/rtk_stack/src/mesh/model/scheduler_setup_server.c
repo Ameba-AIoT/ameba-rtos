@@ -88,8 +88,7 @@ static bool scheduler_setup_server_receive(mesh_msg_p pmesh_msg)
             scheduler_action_set_t *pmsg = (scheduler_action_set_t *)pbuffer;
             if (scheduler_check_parameter(&pmsg->scheduler))
             {
-                scheduler_server_get_action_t get_data;
-                memset(&get_data, 0, sizeof(scheduler_server_get_action_t));
+                scheduler_server_get_action_t get_data = {};
                 get_data.index = pmsg->scheduler.index;
                 if (NULL != pmodel_info->model_data_cb)
                 {
