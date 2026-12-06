@@ -24,12 +24,12 @@ target_sources(${c_CURRENT_IMAGE} PRIVATE
     ${c_CMPT_FWLIB_DIR}/ram_km4/ameba_flashclk.c
 
     ${c_CMPT_SWLIB_DIR}/log.c
-    ${c_CMPT_USB_DIR}/hal/amebadplus_usb.c
-    ${c_CMPT_USB_DIR}/common/usb_hal.c
-    ${c_CMPT_USB_DIR}/common/usb_os.c
+    ${c_CMPT_USB_DIR}/common/hal/amebadplus_usb.c
+    ${c_CMPT_USB_DIR}/common/core/usb_hal.c
+    ${c_CMPT_USB_DIR}/common/core/usb_os.c
 )
 
-target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common)
+target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common/core)
 
 # NOR chip handling: this image picks single fwlib sources by name, so it needs
 # the same either/or as fwlib/ram_km4/CMakeLists.txt.

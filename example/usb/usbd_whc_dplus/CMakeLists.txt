@@ -10,7 +10,8 @@ target_sources(
 target_include_directories(
     ${CURRENT_LIB_NAME} PRIVATE
 
-    ${BASEDIR}/component/usb/common
+    ${BASEDIR}/component/usb/common/core
+    ${BASEDIR}/component/usb/common/class
     ${BASEDIR}/component/usb/device/core
     ${BASEDIR}/component/usb/device/whc_dplus
 

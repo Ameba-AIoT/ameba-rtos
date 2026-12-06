@@ -1286,6 +1286,12 @@ int usbd_hid_send_report(const u8 *data, u32 len)
 		return ret;
 	}
 
+	/* data is copied into the endpoint buffer below */
+	if ((data == NULL) && (len != 0U)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x NULL buf, len %u\n", ep_intr_in->info.addr, len);
+		return -RTK_ERR_BADARG;
+	}
+
 	if (len > ep_intr_in->xfer_buf_len) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "len %u > buf %u, truncated\n", len, ep_intr_in->xfer_buf_len);
 		len = ep_intr_in->xfer_buf_len;

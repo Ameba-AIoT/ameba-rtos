@@ -65,7 +65,7 @@ if("${c_MCU_PROJECT_NAME}" STREQUAL "km4tz" AND loader_condition)
     )
 
     ameba_list_append_if(CONFIG_WHC_INTF_USB private_includes
-        ${c_CMPT_USB_DIR}/common
+        ${c_CMPT_USB_DIR}/common/core
         hci/usb
     )
 

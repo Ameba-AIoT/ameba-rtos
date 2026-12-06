@@ -197,7 +197,7 @@ static DRESULT usbh_msc_disk_ioctl(BYTE cmd, void *buff)
 	usbh_msc_lun_t info = {0};
 
 	switch (cmd) {
-	/* Make sure that no pending write process */
+	/* Every write completes before disk_write() returns, nothing to flush */
 	case CTRL_SYNC:
 		res = RES_OK;
 		break;

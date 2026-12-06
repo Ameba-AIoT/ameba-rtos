@@ -21,13 +21,13 @@ target_sources(${c_CURRENT_IMAGE} PRIVATE
     ${c_CMPT_FWLIB_DIR}/ram_common/ameba_tim.c
     ${c_CMPT_FWLIB_DIR}/ram_hp/ameba_codec.c
 
-    ${c_CMPT_USB_DIR}/hal/amebasmart_usb.c
-    ${c_CMPT_USB_DIR}/common/usb_hal.c
-    ${c_CMPT_USB_DIR}/common/usb_os.c
-    ${c_CMPT_USB_DIR}/common/usb_phy.c
+    ${c_CMPT_USB_DIR}/common/hal/amebasmart_usb.c
+    ${c_CMPT_USB_DIR}/common/core/usb_hal.c
+    ${c_CMPT_USB_DIR}/common/core/usb_os.c
+    ${c_CMPT_USB_DIR}/common/core/usb_phy.c
 )
 
-target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common)
+target_include_directories(${c_CURRENT_IMAGE} PRIVATE ${c_CMPT_USB_DIR}/common/core)
 
 ###############################  GENERATE IMAGE  ###################################
 

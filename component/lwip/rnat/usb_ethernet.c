@@ -453,7 +453,7 @@ static void usb_eth_hotplug_thread(void *param)
 
 
 	for (;;) {
-		usb_os_sema_take(cdc_ecm_detach_sema, USB_OS_SEMA_TIMEOUT);
+		usb_os_sema_take(cdc_ecm_detach_sema, USB_OS_WAIT_FOREVER);
 
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Hot plug\n");
 

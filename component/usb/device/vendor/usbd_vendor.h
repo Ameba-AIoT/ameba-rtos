@@ -264,7 +264,7 @@ void usbd_vendor_deinit(void);
 /**
  * @brief Transmits data to the host over the BULK IN endpoint.
  * @note  A payload longer than bulk_in_xfer_size is cut to it, the rest is not sent.
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @return 0 on success, non-zero on failure.
  */
@@ -273,7 +273,7 @@ int usbd_vendor_bulk_transmit(u8 *buf, u32 len);
 /**
  * @brief Transmits data to the host over the INTR IN endpoint.
  * @note  A payload longer than intr_in_xfer_size is cut to it, the rest is not sent.
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @return 0 on success, non-zero on failure.
  */
@@ -286,7 +286,7 @@ int usbd_vendor_intr_transmit(u8 *buf, u32 len);
  *        interval, e.g. from the isoc_transmitted callback, to keep every packet intact.
  *        One call sends one packet: a payload above the endpoint MPS of the current speed is
  *        rejected, after being cut to isoc_in_xfer_size.
- * @param[in] buf: Pointer to the data buffer to be transmitted.
+ * @param[in] buf: Pointer to the data buffer to be transmitted, must be non-NULL if len is not zero.
  * @param[in] len: Length of the data in bytes.
  * @return 0 on success, non-zero on failure.
  */

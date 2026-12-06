@@ -25,7 +25,7 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST 1     /* Hot plug / memory leak test */
+#define USBH_CDC_ACM_HOT_PLUG_TEST        1     /* Hot plug / memory leak test */
 
 #define USBH_CDC_ACM_LOOPBACK_BUF_SIZE    2048  /* Buffer size for loopback test, which should match with device loopback buffer size */
 
@@ -66,7 +66,7 @@ static rtos_sema_t atcmd_usbh_tx_sema;
 
 static rtos_sema_t tt_mode_tx_sema;
 
-static rtos_mutex_t usbh_rx_ringbuf_mutex = NULL;
+static rtos_mutex_t usbh_rx_ring_buf_mutex = NULL;
 
 static __IO u32 atcmd_usbh_rx_len = 0;
 static __IO u32 atcmd_cdc_acm_total_rx_len = 0;
@@ -334,9 +334,9 @@ WAIT_CONNECT:
 		} else {
 			space = RingBuffer_Space(at_usbh_rx_ring_buf);
 			if (space >= atcmd_usbh_rx_len) {
-				rtos_mutex_take(usbh_rx_ringbuf_mutex, MUTEX_WAIT_TIMEOUT);
+				rtos_mutex_take(usbh_rx_ring_buf_mutex, MUTEX_WAIT_TIMEOUT);
 				RingBuffer_Write(at_usbh_rx_ring_buf, cdc_acm_loopback_rx_buf, atcmd_usbh_rx_len);
-				rtos_mutex_give(usbh_rx_ringbuf_mutex);
+				rtos_mutex_give(usbh_rx_ring_buf_mutex);
 				rtos_sema_give(atcmd_usbh_rx_sema);
 			} else {
 				RTK_LOGW(TAG, "at_usbh_rx_ring_buf is full, drop data\n");
@@ -347,7 +347,7 @@ WAIT_CONNECT:
 	rtos_task_delete(NULL);
 }
 
-#if CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST
+#if USBH_CDC_ACM_HOT_PLUG_TEST
 static void cdc_acm_hotplug_thread(void *param)
 {
 	int ret = 0;
@@ -436,7 +436,7 @@ static void atcmd_usbh_cdc_acm_task(void *param)
 		goto error_exit;
 	}
 
-#if CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST
+#if USBH_CDC_ACM_HOT_PLUG_TEST
 
 	status = xTaskCreate((void *)cdc_acm_hotplug_thread, ((const char *)"cdc_acm_hotplug_thread"), 1024 / sizeof(portSTACK_TYPE), NULL, 3, NULL);
 	if (status != pdPASS) {
@@ -479,7 +479,7 @@ void atcmd_usbh_input_handler_task(void)
 			continue;
 		}
 
-		rtos_mutex_take(usbh_rx_ringbuf_mutex, MUTEX_WAIT_TIMEOUT);
+		rtos_mutex_take(usbh_rx_ring_buf_mutex, MUTEX_WAIT_TIMEOUT);
 		if (actual_len > CMD_BLOCK_SIZE) {
 			RingBuffer_Read(at_usbh_rx_ring_buf, pShellRxBuf->UARTLogBuf, CMD_BLOCK_SIZE);
 			pShellRxBuf->BufCount = CMD_BLOCK_SIZE;
@@ -487,15 +487,15 @@ void atcmd_usbh_input_handler_task(void)
 			RingBuffer_Read(at_usbh_rx_ring_buf, pShellRxBuf->UARTLogBuf, actual_len);
 			pShellRxBuf->BufCount = actual_len;
 		}
-		rtos_mutex_give(usbh_rx_ringbuf_mutex);
+		rtos_mutex_give(usbh_rx_ring_buf_mutex);
 
 recv_again:
 		if (shell_cmd_chk(pShellRxBuf->UARTLogBuf[i++], (UART_LOG_CTL *)&shell_ctl, ENABLE) == 2) {
 			if (pCmdLogBuf != NULL) {
 				if (RingBuffer_Available(at_usbh_rx_ring_buf) > 0) {
-					rtos_mutex_take(usbh_rx_ringbuf_mutex, MUTEX_WAIT_TIMEOUT);
+					rtos_mutex_take(usbh_rx_ring_buf_mutex, MUTEX_WAIT_TIMEOUT);
 					RingBuffer_Reset(at_usbh_rx_ring_buf);
-					rtos_mutex_give(usbh_rx_ringbuf_mutex);
+					rtos_mutex_give(usbh_rx_ring_buf_mutex);
 				}
 
 				ret = atcmd_service((char *)(pCmdLogBuf->UARTLogBuf));
@@ -553,7 +553,7 @@ void atio_usbd_output(char *buf, int len)
 void atio_usbh_init(void)
 {
 	rtos_sema_create(&tt_mode_tx_sema, 1U, 1U);
-	rtos_mutex_create(&usbh_rx_ringbuf_mutex);
+	rtos_mutex_create(&usbh_rx_ring_buf_mutex);
 	rtos_sema_create(&atcmd_usbh_rx_sema, 0, 0xFFFF);
 	rtos_sema_create(&atcmd_usbh_tx_sema, 0, 0xFFFF);
 

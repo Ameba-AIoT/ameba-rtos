@@ -66,8 +66,8 @@
 
 /* Private function prototypes -----------------------------------------------*/
 
-static int ncm_cmd_link(u16 argc, char *argv[]);
-static void ncm_cmd_link_at(u16 argc, char **argv);
+static int ncm_cmd(u16 argc, char *argv[]);
+static void ncm_atcmd(u16 argc, char **argv);
 
 int usb_ethernet_transmit(u8 *buf, u32 len, u8 block);
 
@@ -174,8 +174,8 @@ static volatile u8 cdc_ncm_stack_ready = 0;
 
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbd_cdc_ncm_cmd_table[] = {
-	{"+USBDNCM", ncm_cmd_link_at},
+const log_item_t ncm_cmd_table[] = {
+	{"+USBDNCM", ncm_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -579,7 +579,7 @@ static int ncm_start(void)
 		goto exit_usbd_init_fail;
 	}
 	/* The class starts with the uplink down; this example serves the host locally
-	 * (DHCP server on the device), so report it up.  The USBDNCM link command can
+	 * (DHCP server on the device), so report it up. AT+USBDNCM=link,<0|1> can
 	 * still change it to exercise the link notification. */
 	ret = usbd_cdc_ncm_set_link_status(1U);
 	if (ret != RTK_SUCCESS) {
@@ -663,26 +663,57 @@ static void ncm_init_thread(void *param)
 	rtos_task_delete(NULL);
 }
 
-/* Shell command USBDNCM link <0|1> -- report the upper-layer network link state
- * to the host. Mirrors the ECM example's USBDECM. Edge-triggered:
- * calling repeatedly with the same value is a no-op inside the class driver. */
-static int ncm_cmd_link(u16 argc, char *argv[])
+/**
+  * @brief  Parse a boolean AT parameter
+  * @param  arg: Parameter, 0|1|on|off, case-insensitive
+  * @param  val: Parsed value, 0 or 1
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG for anything else
+  */
+static int ncm_parse_bool(const char *arg, u8 *val)
 {
-	const char *cmd = (argc != 0U) ? argv[0] : NULL;
-	const char *val = (argc > 1U) ? argv[1] : NULL;
-	u8 link_up;
-
-	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDNCM=<cmd>[,<args>]\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  link,<0|1>  Report the upper-layer network link to the host, 1: up, 0: down\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "              Edge-triggered: the same value twice sends no notification\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  help        Print this help\n");
-		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
+	if (arg == NULL) {
+		return -RTK_ERR_BADARG;
+	}
+	if ((_stricmp(arg, "1") == 0) || (_stricmp(arg, "on") == 0)) {
+		*val = 1U;
+	} else if ((_stricmp(arg, "0") == 0) || (_stricmp(arg, "off") == 0)) {
+		*val = 0U;
+	} else {
+		return -RTK_ERR_BADARG;
 	}
 
-	if ((_stricmp(cmd, "link") != 0) || (argc != 2U) || (val[1] != '\0') || ((val[0] != '0') && (val[0] != '1'))) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDNCM=link,<0|1>\n");
-		return -RTK_ERR_BADARG;
+	return RTK_SUCCESS;
+}
+
+/**
+  * @brief  Print the AT+USBDNCM usage
+  * @retval None
+  */
+static void ncm_cmd_usage(void)
+{
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDNCM=<cmd>[,<args>]\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  link,<0|1|on|off>  Report the upper-layer network link to the host, edge-triggered\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status             Print the host and link state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help               Print this help\n");
+}
+
+/**
+  * @brief  AT+USBDNCM handler
+  * @note   link wraps usbd_cdc_ncm_set_link_status(), which only notifies the host when the state changes. It
+  *         sends the NETWORK_CONNECTION notification only and leaves the DHCP/lwIP path of the example alone.
+  * @param  argc: Parameter count
+  * @param  argv: Parameters, argv[0] is the sub command
+  * @retval RTK_SUCCESS or a negated RTK error code
+  */
+static int ncm_cmd(u16 argc, char *argv[])
+{
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
+	u8 link_up;
+	int ret;
+
+	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
+		ncm_cmd_usage();
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 
 	if ((cdc_ncm_app.state != USB_APP_STATE_RUNNING) || (cdc_ncm_stack_ready == 0U)) {
@@ -690,17 +721,41 @@ static int ncm_cmd_link(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
-	link_up = (val[0] == '1') ? 1U : 0U;
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDNCM=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "host: %s\n", (usbd_get_attach_status() == USBD_ATTACH_STATUS_ATTACHED) ? "attached" : "detached");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "link: %s\n", usbd_cdc_ncm_get_link_status() ? "up" : "down");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "dhcp: %s\n", (cdc_ncm_dhcp_server_started != 0U) ? "on" : "off");
+		return RTK_SUCCESS;
+	}
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Set NCM link status -> %s\n", link_up ? "UP" : "DOWN");
+	if (_stricmp(cmd, "link") != 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDNCM=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
 
-	return usbd_cdc_ncm_set_link_status(link_up);
+	if ((argc != 2U) || (ncm_parse_bool(argv[1], &link_up) != RTK_SUCCESS)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDNCM=link,<0|1|on|off>\n");
+		return -RTK_ERR_BADARG;
+	}
+
+	ret = usbd_cdc_ncm_set_link_status(link_up);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Link fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Link %s\n", (link_up != 0U) ? "up" : "down");
+
+	return RTK_SUCCESS;
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void ncm_cmd_link_at(u16 argc, char **argv)
+static void ncm_atcmd(u16 argc, char **argv)
 {
-	int ret = ncm_cmd_link((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
+	int ret = ncm_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);

@@ -117,17 +117,12 @@ static void wifi_set_platform_rom_os_func(void)
 	p_wifi_rom2flash->rtos_mutex_delete_static_t = rtos_mutex_delete_static;
 	p_wifi_rom2flash->rtos_mutex_create_static_t = rtos_mutex_create_static;
 
-	/* sema */
-	p_wifi_rom2flash->rtos_sema_give = rtos_sema_give;
-	p_wifi_rom2flash->rtos_sema_take = rtos_sema_take;
-
 	/* critical */
 	p_wifi_rom2flash->rtw_rtos_critical_enter_t = rtos_critical_enter_wifi_rom2flash;
 	p_wifi_rom2flash->rtw_rtos_critical_exit_t = rtos_critical_exit_wifi_rom2flash;
 
 	/* os */
 	p_wifi_rom2flash->rtos_time_delay_ms_t = rtos_time_delay_ms;
-	p_wifi_rom2flash->rtos_time_get_current_system_time_ms = rtos_time_get_current_system_time_ms;
 
 	/* timer */
 	p_wifi_rom2flash->rtw_init_timer_t = rtw_init_timer;
@@ -138,7 +133,6 @@ static void wifi_set_platform_rom_os_func(void)
 
 	/* pmu */
 	p_wifi_rom2flash->pmu_set_sysactive_time_t = pmu_set_sysactive_time;
-	p_wifi_rom2flash->rtw_wakelock_timeout = rtw_wakelock_timeout;
 
 	/* wakelock */
 	p_wifi_rom2flash->rtw_acquire_wakelock_t = rtw_acquire_wakelock;

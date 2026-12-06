@@ -327,6 +327,95 @@ static rtk_bt_evt_cb_ret_t ble_throughput_gap_app_callback(uint8_t evt_code, voi
 	}
 #endif
 
+	case RTK_BT_LE_GAP_EVT_AUTH_PAIRING_CONFIRM_IND: {
+		rtk_bt_le_auth_pair_cfm_ind_t *pair_cfm_ind =
+			(rtk_bt_le_auth_pair_cfm_ind_t *)param;
+		BT_LOGA("[APP] Just work pairing need user to confirm, conn_handle: %d!\r\n",
+				pair_cfm_ind->conn_handle);
+		BT_AT_PRINT("+BLEGAP:pair_cfm,%d\r\n", pair_cfm_ind->conn_handle);
+		rtk_bt_le_pair_cfm_t pair_cfm_param = {0};
+		uint16_t ret = 0;
+		pair_cfm_param.conn_handle = pair_cfm_ind->conn_handle;
+		pair_cfm_param.confirm = 1;
+		ret = rtk_bt_le_sm_pairing_confirm(&pair_cfm_param);
+		if (RTK_BT_OK == ret) {
+			BT_LOGA("[APP] Just work pairing auto confirm succcess\r\n");
+		}
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_AUTH_PASSKEY_DISPLAY_IND: {
+		rtk_bt_le_auth_key_display_ind_t *key_dis_ind =
+			(rtk_bt_le_auth_key_display_ind_t *)param;
+		BT_LOGA("[APP] Auth passkey display: %d, conn_handle:%d\r\n",
+				key_dis_ind->passkey,
+				key_dis_ind->conn_handle);
+		BT_AT_PRINT("+BLEGAP:passkey_display,%d,%d\r\n",
+					(int)key_dis_ind->conn_handle,
+					(int)key_dis_ind->passkey);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_AUTH_PASSKEY_INPUT_IND: {
+		rtk_bt_le_auth_key_input_ind_t *key_input_ind =
+			(rtk_bt_le_auth_key_input_ind_t *)param;
+		BT_LOGA("[APP] Please input the auth passkey get from remote, conn_handle: %d\r\n",
+				key_input_ind->conn_handle);
+		BT_AT_PRINT("+BLEGAP:passkey_input,%d\r\n", key_input_ind->conn_handle);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_AUTH_PASSKEY_CONFIRM_IND: {
+		rtk_bt_le_auth_key_cfm_ind_t *key_cfm_ind =
+			(rtk_bt_le_auth_key_cfm_ind_t *)param;
+		BT_LOGA("[APP] Auth passkey confirm: %d, conn_handle: %d. "  \
+				"Please comfirm if the passkeys are equal!\r\n",
+				key_cfm_ind->passkey,
+				key_cfm_ind->conn_handle);
+		BT_AT_PRINT("+BLEGAP:passkey_cfm,%d,%d\r\n",
+					(int)key_cfm_ind->conn_handle,
+					(int)key_cfm_ind->passkey);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_AUTH_OOB_KEY_INPUT_IND: {
+		rtk_bt_le_auth_oob_input_ind_t *oob_input_ind =
+			(rtk_bt_le_auth_oob_input_ind_t *)param;
+		BT_LOGA("[APP] Bond use oob key, conn_handle: %d. Please input the oob tk \r\n",
+				oob_input_ind->conn_handle);
+		BT_AT_PRINT("+BLEGAP:oobkey_input,%d\r\n", oob_input_ind->conn_handle);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_AUTH_COMPLETE_IND: {
+		rtk_bt_le_auth_complete_ind_t *auth_cplt_ind =
+			(rtk_bt_le_auth_complete_ind_t *)param;
+		BT_AT_PRINT("+BLEGAP:sec,%d,%d\r\n",
+					auth_cplt_ind->conn_handle,
+					(auth_cplt_ind->err == 0) ? 0 : -1);
+		if (auth_cplt_ind->err) {
+			BT_LOGE("[APP] Pairing failed(err: 0x%x), conn_handle: %d\r\n",
+					auth_cplt_ind->err, auth_cplt_ind->conn_handle);
+		} else {
+			BT_LOGA("[APP] Pairing success, conn_handle: %d\r\n", auth_cplt_ind->conn_handle);
+			BT_DUMPHEXA("[APP] long term key is 0x", auth_cplt_ind->dev_ltk, auth_cplt_ind->dev_ltk_length, true);
+		}
+		break;
+	}
+
+	case RTK_BT_LE_GAP_EVT_BOND_MODIFY_IND: {
+		rtk_bt_le_bond_modify_ind_t *bond_mdf_ind =
+			(rtk_bt_le_bond_modify_ind_t *)param;
+		char ident_addr[30] = {0};
+		rtk_bt_le_addr_to_str(&(bond_mdf_ind->remote_addr), le_addr, sizeof(le_addr));
+		rtk_bt_le_addr_to_str(&(bond_mdf_ind->ident_addr), ident_addr, sizeof(ident_addr));
+		BT_LOGA("[APP] Bond info modified, op: %d, addr: %s, ident_addr: %s\r\n",
+				bond_mdf_ind->op, le_addr, ident_addr);
+		BT_AT_PRINT("+BLEGAP:bond_modify,%d,%s,%s\r\n", bond_mdf_ind->op, le_addr, ident_addr);
+
+		break;
+	}
+
 	default:
 		BT_LOGE("[APP] Unknown gap cb evt type: %d\r\n", evt_code);
 		break;

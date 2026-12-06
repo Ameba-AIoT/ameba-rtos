@@ -2374,9 +2374,11 @@ static void bt_stack_le_gap_handle_conn_state_evt(T_LE_GAP_MSG *p_gap_msg)
 			}
 
 			memset(&bt_stack_le_link_tbl[conn_id], 0, sizeof(bt_stack_le_link_info_t));
-			if (RTK_BT_LE_ROLE_SLAVE == p_disconn_ind->role && bt_stack_profile_check(RTK_BT_PROFILE_GATTS)) {
+#if defined(RTK_BLE_GATTS_SUPPORT) && RTK_BLE_GATTS_SUPPORT
+			if (bt_stack_profile_check(RTK_BT_PROFILE_GATTS)) {
 				bt_stack_gatts_disconnect_queue_clear(conn_id);
 			}
+#endif
 
 			rtk_bt_evt_indicate(p_evt, NULL);
 		} else if (GAP_CONN_STATE_CONNECTING == prev_state) {

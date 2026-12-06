@@ -604,7 +604,7 @@ static void usbd_rndis_data_stop(void)
 {
 	usbd_rndis_dev_t *rndis = &usbd_rndis_dev;
 
-	usb_ringbuf_drop_all(&rndis->bulk_tx_rb);
+	usb_ring_buf_drop_all(&rndis->bulk_tx_rb);
 	if (rndis->bulk_tx_slot_sema != NULL) {
 		usb_os_sema_give(rndis->bulk_tx_slot_sema);
 	}
@@ -626,12 +626,12 @@ static void usbd_rndis_bulk_tx_start(void)
 	u32 frame_len;
 	int ret;
 
-	if ((ep_bulk_in->xfer_state != 0U) || (usb_ringbuf_is_empty(&rndis->bulk_tx_rb))) {
+	if ((ep_bulk_in->xfer_state != 0U) || (usb_ring_buf_is_empty(&rndis->bulk_tx_rb))) {
 		return;
 	}
 
-	frame_len = usb_ringbuf_remove_head(&rndis->bulk_tx_rb, rndis->bulk_tx_dma_buf + USB_RNDIS_PACKET_MSG_HDR_SIZE,
-										USB_RNDIS_MAX_FRAME_SIZE, NULL);
+	frame_len = usb_ring_buf_remove_head(&rndis->bulk_tx_rb, rndis->bulk_tx_dma_buf + USB_RNDIS_PACKET_MSG_HDR_SIZE,
+										 USB_RNDIS_MAX_FRAME_SIZE, NULL);
 	if (frame_len == 0U) {
 		return;
 	}
@@ -677,7 +677,7 @@ static int usbd_rndis_tx_enqueue(const u8 *buf, u32 len, u8 block)
 	u32 tx_timeout_ms;
 	int ret;
 
-	ret = usb_ringbuf_add_tail(&rndis->bulk_tx_rb, buf, len, 1U);
+	ret = usb_ring_buf_add_tail(&rndis->bulk_tx_rb, buf, len, 1U);
 	if ((ret == RTK_SUCCESS) || (block == 0U)) {
 		return (ret == RTK_SUCCESS) ? RTK_SUCCESS : -RTK_ERR_BUSY;
 	}
@@ -693,7 +693,7 @@ static int usbd_rndis_tx_enqueue(const u8 *buf, u32 len, u8 block)
 		if ((usbd_rndis_data_on() == 0U) || (rndis->is_closing != 0U)) {
 			return -RTK_ERR_BUSY;
 		}
-		ret = usb_ringbuf_add_tail(&rndis->bulk_tx_rb, buf, len, 1U);
+		ret = usb_ring_buf_add_tail(&rndis->bulk_tx_rb, buf, len, 1U);
 	} while (ret != RTK_SUCCESS);
 
 	return RTK_SUCCESS;
@@ -1380,7 +1380,7 @@ static void usbd_rndis_free_resources(void)
 	rndis->ep_bulk_out.xfer_buf = NULL;
 	usb_os_mfree((void *)rndis->bulk_tx_dma_buf);
 	rndis->bulk_tx_dma_buf = NULL;
-	usb_ringbuf_manager_deinit(&rndis->bulk_tx_rb);
+	usb_ring_buf_mgr_deinit(&rndis->bulk_tx_rb);
 }
 
 /**
@@ -1422,7 +1422,7 @@ static int usbd_rndis_private_init(const usbd_rndis_cb_t *cb, const usbd_rndis_c
 	usb_os_memcpy((void *)rndis->mac, (const void *)((cfg->mac != NULL) ? cfg->mac : usbd_rndis_default_mac), USB_RNDIS_MAC_ADDR_LEN);
 
 	tx_depth = (cfg->bulk_tx_queue_depth != 0U) ? cfg->bulk_tx_queue_depth : USBD_RNDIS_DEFAULT_BULK_TX_QUEUE_DEPTH;
-	ret = usb_ringbuf_manager_init(&rndis->bulk_tx_rb, tx_depth, USB_RNDIS_MAX_FRAME_SIZE, 1U);
+	ret = usb_ring_buf_mgr_init(&rndis->bulk_tx_rb, tx_depth, USB_RNDIS_MAX_FRAME_SIZE, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Init TX ring fail\n");
 		return -RTK_ERR_NOMEM;

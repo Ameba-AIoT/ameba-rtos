@@ -3,6 +3,29 @@
 
 #include "rom_wpa_lite_intf.h"
 
+#ifdef CONFIG_80211BE_MLO
+#define WPA_MLO_MAX_LINKS		2
+#else
+#define WPA_MLO_MAX_LINKS		1	/* non-MLO has only the assoc link */
+#endif
+
+#ifdef CONFIG_80211BE_MLO
+struct wpa_mlo_link_param {
+	u8	link_id;
+	u8	ap_link_addr[6];
+	u8	sta_link_addr[6];
+	u8	rsne[INFO_ELEMENT_SIZE];	/* AP RSNE of this link */
+	u8	rsnxe[RSNXE_MAX_LEN];		/* AP RSNXE of this link */
+};
+
+struct wpa_mlo_param {
+	u8	is_mlo;				/* MLO connection */
+	u8	assoc_link_id;
+	u8	link_num;			/* valid entries in link[], setup links only, in any order */
+	struct wpa_mlo_link_param	link[WPA_MLO_MAX_LINKS];
+};
+#endif
+
 struct wpa_param_t {
 	unsigned char 		peer_mac[6];
 	unsigned char 		self_mac[6];
@@ -20,6 +43,9 @@ struct wpa_param_t {
 	u8					ap_gbl_info;
 	u8					eapol_key_rsnd_limit;
 	u32					rom_rsvd;
+#ifdef CONFIG_80211BE_MLO
+	struct wpa_mlo_param	mlo;
+#endif
 };
 
 /**

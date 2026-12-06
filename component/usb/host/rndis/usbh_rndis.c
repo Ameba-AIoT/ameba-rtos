@@ -22,12 +22,14 @@
 /* GET_ENCAPSULATED_RESPONSE polls of one command before the device is given up, 1 ms apart */
 #define USBH_RNDIS_RESP_RETRY_MAX_CNT          200U
 
-/* Pipe timeouts in ticks, a tick being a (micro)frame, the same budgets as CDC ECM */
-#define USBH_RNDIS_BULK_OUT_IDLE_MAX_CNT       (8U * 50U)
+/* BUSY budget of a BULK transfer in host ticks (125 us at HS), after which the core retries a NAKed
+ * one, see usbh_pipe_t::max_timeout_tick. The same budgets as CDC ECM. */
 #define USBH_RNDIS_BULK_OUT_BUSY_MAX_CNT       (8U * 10U)
 #define USBH_RNDIS_BULK_IN_IDLE_MAX_CNT        (8U * 10U)
-#define USBH_RNDIS_BULK_IN_NAK_CHECK_MAX_CNT   (8U * 5U)
-#define USBH_RNDIS_INTR_BUSY_MAX_CNT           (8U * 5U)
+
+/* INTR IN poll period in host ticks: fixed, independent of a tiny bInterval, see
+ * usbh_pipe_t::max_timeout_tick */
+#define USBH_RNDIS_INTR_POLL_MAX_CNT           (8U * 5U)
 
 /* CLEAR_FEATURE(ENDPOINT_HALT) attempts before the device is re-enumerated */
 #define USBH_RNDIS_HALT_RETRY_MAX_CNT          3U
@@ -38,41 +40,31 @@
 typedef enum {
 	USBH_RNDIS_STATE_IDLE = 0U,
 	USBH_RNDIS_STATE_XFER,
-	USBH_RNDIS_STATE_ERROR,
+	USBH_RNDIS_STATE_ERROR,      /* Clearing a halted endpoint, or given up and waiting for the re-enumeration */
 } usbh_rndis_state_t;
 
-/* Setup sequence: every command is a SEND_ENCAPSULATED_COMMAND followed by
- * GET_ENCAPSULATED_RESPONSE polls, so an even step sends and the odd one after it reads */
+/* Setup commands, in order: each is a SEND_ENCAPSULATED_COMMAND followed by GET_ENCAPSULATED_RESPONSE polls */
 typedef enum {
-	USBH_RNDIS_SETUP_SEND_INIT = 0U,
-	USBH_RNDIS_SETUP_GET_INIT,
-	USBH_RNDIS_SETUP_SEND_QUERY_MAC,
-	USBH_RNDIS_SETUP_GET_QUERY_MAC,
-	USBH_RNDIS_SETUP_SEND_SET_FILTER,
-	USBH_RNDIS_SETUP_GET_SET_FILTER,
-	USBH_RNDIS_SETUP_SEND_QUERY_MEDIA,
-	USBH_RNDIS_SETUP_GET_QUERY_MEDIA,
-	USBH_RNDIS_SETUP_DONE,
-} usbh_rndis_setup_step_t;
-
-/* Control step in the transfer state */
-typedef enum {
-	USBH_RNDIS_CTRL_IDLE = 0U,
-	USBH_RNDIS_CTRL_GET_RESP,          /* Read the message RESPONSE_AVAILABLE announced */
-	USBH_RNDIS_CTRL_SEND_KEEPALIVE,    /* Answer a device keepalive */
-} usbh_rndis_ctrl_step_t;
+	USBH_RNDIS_CMD_INIT = 0U,
+	USBH_RNDIS_CMD_QUERY_MAC,
+	USBH_RNDIS_CMD_SET_FILTER,
+	USBH_RNDIS_CMD_QUERY_MEDIA,
+	USBH_RNDIS_CMD_MAX,
+} usbh_rndis_cmd_t;
 
 /* Private macros ------------------------------------------------------------*/
-
-#define USBH_RNDIS_FREE_MEM(x)  do { if ((x) != NULL) { usb_os_mfree((void *)(x)); (x) = NULL; } } while (0)
 
 /* Private function prototypes -----------------------------------------------*/
 
 static int usbh_rndis_attach(usb_host_t *host);
 static void usbh_rndis_detach(usb_host_t *host);
-static void usbh_rndis_process(usb_host_t *host, usbh_drv_msg_t *msg);
 static int usbh_rndis_setup(usb_host_t *host);
-static void usbh_rndis_sof(usb_host_t *host);
+static void usbh_rndis_start_rx(usb_host_t *host);
+static void usbh_rndis_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_rndis_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_rndis_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer);
+static void usbh_rndis_ctrl_kick(usb_host_t *host);
+static void usbh_rndis_ctrl_response_done(usb_host_t *host, usbh_ctrl_xfer_t *xfer);
 static void usbh_rndis_deinit_all_pipe(void);
 
 /* Private variables ---------------------------------------------------------*/
@@ -110,8 +102,6 @@ static const usbh_class_driver_t usbh_rndis_driver = {
 	.attach  = usbh_rndis_attach,
 	.detach  = usbh_rndis_detach,
 	.setup   = usbh_rndis_setup,
-	.process = usbh_rndis_process,
-	.sof = usbh_rndis_sof,
 };
 
 static usbh_rndis_host_t usbh_rndis_host;
@@ -119,32 +109,6 @@ static usbh_rndis_host_t usbh_rndis_host;
 /* Exported variables --------------------------------------------------------*/
 
 /* Private functions ---------------------------------------------------------*/
-
-/**
-  * @brief  Find the class-specific descriptor of one subtype in the communication interface
-  * @note   raw_data comes from the device: every descriptor is bounds-checked before it is read.
-  * @param  itf_data: Communication interface data
-  * @param  subtype: bDescriptorSubtype to look for
-  * @param  min_len: Smallest bLength the caller reads
-  * @retval The descriptor, NULL if absent or truncated
-  */
-static const u8 *usbh_rndis_find_func_desc(const usbh_itf_t *itf_data, u8 subtype, u8 min_len)
-{
-	const u8 *end;
-	const u8 *desc;
-
-	if (itf_data->raw_data == NULL) {
-		return NULL;
-	}
-
-	end = itf_data->raw_data + itf_data->raw_data_len;
-	desc = usbh_desc_find(itf_data->raw_data, end, USB_CDC_CS_INTERFACE, subtype);
-	while ((desc != NULL) && (desc[0] < min_len)) {
-		desc = usbh_desc_find(usbh_desc_next(desc, end), end, USB_CDC_CS_INTERFACE, subtype);
-	}
-
-	return desc;
-}
 
 /**
   * @brief  Check that an interface setting carries exactly one BULK IN and one BULK OUT endpoint
@@ -205,7 +169,7 @@ static int usbh_rndis_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_it
 
 	for (i = 0U; (usbh_rndis_devs[i].mMatchFlags != 0U) && (itf_data == NULL); i++) {
 		usb_os_memcpy((void *)&dev_id, (const void *)&usbh_rndis_devs[i], sizeof(dev_id));
-		itf_data = usbh_itf_find(host, &dev_id);
+		itf_data = usbh_desc_find_itf(host, &dev_id);
 	}
 	if ((itf_data == NULL) || (itf_data->itf_desc_array == NULL)) {
 		return -RTK_ERR_BADARG;
@@ -220,13 +184,13 @@ static int usbh_rndis_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_it
 	}
 	*ctrl = itf_data;
 
-	union_desc = usbh_rndis_find_func_desc(itf_data, USB_CDC_FUNC_DESC_UNION, USB_CDC_UNION_FUNC_DESC_MIN_SIZE);
+	union_desc = usbh_desc_find_cs_itf(itf_data, USB_CDC_FUNC_DESC_UNION, USB_CDC_UNION_FUNC_DESC_MIN_SIZE);
 	data_itf_num = (union_desc != NULL) ? union_desc[4] : (u8)(itf_desc->bInterfaceNumber + 1U);
 
 	usb_os_memset((void *)&dev_id, 0, sizeof(dev_id));
 	dev_id.bInterfaceClass = USB_CDC_DATA_INTERFACE_CLASS_CODE;
 	dev_id.mMatchFlags = USBH_DEV_ID_MATCH_ITF_CLASS;
-	itf_data = usbh_itf_find(host, &dev_id);
+	itf_data = usbh_desc_find_itf(host, &dev_id);
 	while ((itf_data != NULL) && (itf_data->itf_desc_array != NULL) && (itf_data->itf_desc_array[0].bInterfaceNumber != data_itf_num)) {
 		itf_data = itf_data->next;
 	}
@@ -253,22 +217,19 @@ static int usbh_rndis_find_function(usb_host_t *host, usbh_itf_t **ctrl, usbh_it
 static void usbh_rndis_set_random_mac(void)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	u32 ts;
 
-	if (TRNG_get_random_bytes(cdc->mac, USB_RNDIS_MAC_ADDR_LEN) != RTK_SUCCESS) {
-		ts = usb_os_get_timestamp_ms();
-		usb_os_memcpy((void *)&cdc->mac[2], (const void *)&ts, sizeof(ts));
+	if (usbh_cdc_mac_random(cdc->mac) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "TRNG fail, MAC from time\n");
 	}
-	cdc->mac[0] = (u8)((cdc->mac[0] & 0xFEU) | 0x02U);
 	cdc->mac_valid = 1U;
 	RTK_LOGS(TAG, RTK_LOG_WARN, "Random MAC\n");
 }
 
 /**
-  * @brief  Send the encapsulated command held in ctrl_buf
+  * @brief  Send the encapsulated command held in ctrl_buf, waited for
   * @param  host: Host handle
   * @param  len: Message length
-  * @retval usbh_ctrl_request() status
+  * @retval usbh_ctrl_xfer() status
   */
 static int usbh_rndis_send_command(usb_host_t *host, u16 len)
 {
@@ -281,15 +242,16 @@ static int usbh_rndis_send_command(usb_host_t *host, u16 len)
 	setup.req.wIndex = cdc->ctrl_itf_id;
 	setup.req.wLength = len;
 
-	return usbh_ctrl_request(host, &setup, cdc->ctrl_buf);
+	return usbh_ctrl_xfer(host, &setup, cdc->ctrl_buf, NULL, 0U);
 }
 
 /**
-  * @brief  Read one encapsulated response into ctrl_buf
+  * @brief  Read one encapsulated response into ctrl_buf, waited for
   * @param  host: Host handle
-  * @retval usbh_ctrl_request() status
+  * @param  len: Bytes received
+  * @retval usbh_ctrl_xfer() status
   */
-static int usbh_rndis_get_response(usb_host_t *host)
+static int usbh_rndis_get_response(usb_host_t *host, u32 *len)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
 	usbh_setup_req_t setup;
@@ -300,17 +262,15 @@ static int usbh_rndis_get_response(usb_host_t *host)
 	setup.req.wIndex = cdc->ctrl_itf_id;
 	setup.req.wLength = USBH_RNDIS_CTRL_BUF_SIZE;
 
-	return usbh_ctrl_request(host, &setup, cdc->ctrl_buf);
+	return usbh_ctrl_xfer(host, &setup, cdc->ctrl_buf, len, 0U);
 }
 
 /**
-  * @brief  Build the command of a setup step in ctrl_buf
-  * @note   A pure function of the step and request_id: the core may call setup() again with the
-  *         request in flight, which then has to carry the same bytes.
-  * @param  step: Even setup step
+  * @brief  Build a setup command in ctrl_buf
+  * @param  cmd: Command, see usbh_rndis_cmd_t
   * @retval Message length
   */
-static u16 usbh_rndis_build_command(u8 step)
+static u16 usbh_rndis_build_command(u8 cmd)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
 	usb_rndis_initialize_msg_t *init = (usb_rndis_initialize_msg_t *)(void *)cdc->ctrl_buf;
@@ -319,7 +279,7 @@ static u16 usbh_rndis_build_command(u8 step)
 
 	usb_os_memset((void *)cdc->ctrl_buf, 0, USBH_RNDIS_CTRL_BUF_SIZE);
 
-	if (step == USBH_RNDIS_SETUP_SEND_INIT) {
+	if (cmd == USBH_RNDIS_CMD_INIT) {
 		init->MessageType = USB_RNDIS_MSG_INITIALIZE;
 		init->MessageLength = sizeof(usb_rndis_initialize_msg_t);
 		init->RequestId = cdc->request_id;
@@ -331,7 +291,7 @@ static u16 usbh_rndis_build_command(u8 step)
 
 	query->RequestId = cdc->request_id;
 	len = (u16)sizeof(usb_rndis_query_msg_t);
-	if (step == USBH_RNDIS_SETUP_SEND_SET_FILTER) {
+	if (cmd == USBH_RNDIS_CMD_SET_FILTER) {
 		query->MessageType = USB_RNDIS_MSG_SET;
 		query->Oid = USB_RNDIS_OID_GEN_CURRENT_PACKET_FILTER;
 		query->InformationBufferLength = sizeof(cdc->packet_filter);
@@ -340,7 +300,7 @@ static u16 usbh_rndis_build_command(u8 step)
 		len += (u16)sizeof(cdc->packet_filter);
 	} else {
 		query->MessageType = USB_RNDIS_MSG_QUERY;
-		query->Oid = (step == USBH_RNDIS_SETUP_SEND_QUERY_MAC) ? USB_RNDIS_OID_802_3_PERMANENT_ADDRESS : USB_RNDIS_OID_GEN_MEDIA_CONNECT_STATUS;
+		query->Oid = (cmd == USBH_RNDIS_CMD_QUERY_MAC) ? USB_RNDIS_OID_802_3_PERMANENT_ADDRESS : USB_RNDIS_OID_GEN_MEDIA_CONNECT_STATUS;
 	}
 	query->MessageLength = len;
 
@@ -372,19 +332,18 @@ static void usbh_rndis_handle_status(u32 len)
 }
 
 /**
-  * @brief  Check the response in ctrl_buf against the command of a setup step and apply it
-  * @param  host: Host handle
-  * @param  step: Odd setup step
-  * @retval RTK_SUCCESS when the step is done, -RTK_ERR_BUSY to poll again, other errors terminal
+  * @brief  Check the response in ctrl_buf against a setup command and apply it
+  * @param  cmd: Command, see usbh_rndis_cmd_t
+  * @param  len: Bytes received
+  * @retval RTK_SUCCESS when the command is done, -RTK_ERR_BUSY to poll again, other errors terminal
   */
-static int usbh_rndis_parse_response(usb_host_t *host, u8 step)
+static int usbh_rndis_parse_response(u8 cmd, u32 len)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
 	const usb_rndis_query_cmplt_t *cmplt = (const usb_rndis_query_cmplt_t *)(const void *)cdc->ctrl_buf;
 	const usb_rndis_initialize_cmplt_t *init;
-	u32 len = usbh_ctrl_get_xfer_len(host);
-	u32 expect = (step == USBH_RNDIS_SETUP_GET_INIT) ? USB_RNDIS_MSG_INITIALIZE_CMPLT :
-				 ((step == USBH_RNDIS_SETUP_GET_SET_FILTER) ? USB_RNDIS_MSG_SET_CMPLT : USB_RNDIS_MSG_QUERY_CMPLT);
+	u32 expect = (cmd == USBH_RNDIS_CMD_INIT) ? USB_RNDIS_MSG_INITIALIZE_CMPLT :
+				 ((cmd == USBH_RNDIS_CMD_SET_FILTER) ? USB_RNDIS_MSG_SET_CMPLT : USB_RNDIS_MSG_QUERY_CMPLT);
 	const u8 *mac;
 	u32 info_off;
 	u32 val;
@@ -406,8 +365,8 @@ static int usbh_rndis_parse_response(usb_host_t *host, u8 step)
 		return -RTK_ERR_BUSY;
 	}
 
-	switch (step) {
-	case USBH_RNDIS_SETUP_GET_INIT:
+	switch (cmd) {
+	case USBH_RNDIS_CMD_INIT:
 		init = (const usb_rndis_initialize_cmplt_t *)(const void *)cdc->ctrl_buf;
 		if ((len < sizeof(usb_rndis_initialize_cmplt_t)) || (init->Status != USB_RNDIS_STATUS_SUCCESS) ||
 			(init->Medium != USB_RNDIS_MEDIUM_802_3)) {
@@ -418,7 +377,7 @@ static int usbh_rndis_parse_response(usb_host_t *host, u8 step)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Init ok, ver %d.%d max %d\n", init->MajorVersion, init->MinorVersion, init->MaxTransferSize);
 		break;
 
-	case USBH_RNDIS_SETUP_GET_SET_FILTER:
+	case USBH_RNDIS_CMD_SET_FILTER:
 		if (cmplt->Status != USB_RNDIS_STATUS_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set filter fail %08x\n", cmplt->Status);
 			return -RTK_ERR_IO;
@@ -434,7 +393,7 @@ static int usbh_rndis_parse_response(usb_host_t *host, u8 step)
 		} else {
 			val = cmplt->InformationBufferLength;
 		}
-		if (step == USBH_RNDIS_SETUP_GET_QUERY_MAC) {
+		if (cmd == USBH_RNDIS_CMD_QUERY_MAC) {
 			mac = cdc->ctrl_buf + info_off;
 			/* An all-zero address is no address, as the CDC ECM class treats it */
 			if ((val >= USB_RNDIS_MAC_ADDR_LEN) && ((mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]) != 0U)) {
@@ -462,7 +421,7 @@ static int usbh_rndis_parse_response(usb_host_t *host, u8 step)
 
 /**
   * @brief  Check whether the device is set up and data may flow
-  * @note   Also called from the SOF ISR: the host pointer is read once.
+  * @note   Called by the sender tasks too: the host pointer is read once.
   * @retval true if ready, false otherwise
   */
 static bool usbh_rndis_data_ready(void)
@@ -536,15 +495,16 @@ static int usbh_rndis_attach(usb_host_t *host)
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Open intr pipe fail\n");
 			goto attach_fail;
 		}
-		pipe->xfer_buf_len = usb_get_dma_len(pipe->ep_mps, pipe->ep_mps);
-		pipe->xfer_buf = (u8 *)usb_os_malloc(pipe->xfer_buf_len);
-		if (pipe->xfer_buf == NULL) {
+		cdc->intr_rx.xfer.buf_len = usb_get_dma_len(pipe->ep_mps, pipe->ep_mps);
+		cdc->intr_rx.xfer.buf = (u8 *)usb_os_malloc(cdc->intr_rx.xfer.buf_len);
+		if (cdc->intr_rx.xfer.buf == NULL) {
 			status = -RTK_ERR_NOMEM;
 			goto attach_fail;
 		}
-		pipe->xfer_len = pipe->ep_mps;
-		pipe->max_timeout_tick = USBH_RNDIS_INTR_BUSY_MAX_CNT;
-		pipe->xfer_state = USBH_PIPE_XFER_IDLE;
+		pipe->max_timeout_tick = USBH_RNDIS_INTR_POLL_MAX_CNT;
+		cdc->intr_rx.xfer.pipe = pipe;
+		cdc->intr_rx.xfer.len = pipe->ep_mps;
+		cdc->intr_rx.xfer.complete = usbh_rndis_intr_in_done;
 	}
 
 	pipe = &cdc->bulk_tx.pipe;
@@ -553,27 +513,28 @@ static int usbh_rndis_attach(usb_host_t *host)
 		goto attach_fail;
 	}
 	pipe->max_timeout_tick = USBH_RNDIS_BULK_OUT_BUSY_MAX_CNT;
-	pipe->xfer_state = USBH_PIPE_XFER_IDLE;
+	cdc->bulk_tx.xfer.pipe = pipe;
+	cdc->bulk_tx.xfer.complete = usbh_rndis_bulk_out_done;
+	cdc->bulk_tx.xfer.flags = USBH_XFER_ZLP;
 
 	pipe = &cdc->bulk_rx.pipe;
 	if (usbh_pipe_open(host, pipe, &cdc->bulk_rx.ep_desc, &usbh_rndis_driver) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Open bulk in pipe fail\n");
 		goto attach_fail;
 	}
-	pipe->xfer_buf = (u8 *)usb_os_malloc(USBH_RNDIS_RX_BUF_SIZE);
-	if (pipe->xfer_buf == NULL) {
+	cdc->bulk_rx.xfer.buf = (u8 *)usb_os_malloc(USBH_RNDIS_RX_BUF_SIZE);
+	if (cdc->bulk_rx.xfer.buf == NULL) {
 		status = -RTK_ERR_NOMEM;
 		goto attach_fail;
 	}
-	pipe->xfer_len = usb_get_max_payload_len(USBH_RNDIS_RX_BUF_SIZE, pipe->ep_mps);
-	pipe->xfer_buf_len = USBH_RNDIS_RX_BUF_SIZE;
 	pipe->max_timeout_tick = USBH_RNDIS_BULK_IN_IDLE_MAX_CNT;
-	pipe->xfer_state = USBH_PIPE_XFER_IDLE;
+	cdc->bulk_rx.xfer.pipe = pipe;
+	cdc->bulk_rx.xfer.len = usb_get_max_payload_len(USBH_RNDIS_RX_BUF_SIZE, pipe->ep_mps);
+	cdc->bulk_rx.xfer.buf_len = USBH_RNDIS_RX_BUF_SIZE;
+	cdc->bulk_rx.xfer.complete = usbh_rndis_bulk_in_done;
 
 	cdc->state = USBH_RNDIS_STATE_IDLE;
-	cdc->setup_step = USBH_RNDIS_SETUP_SEND_INIT;
-	cdc->ctrl_step = USBH_RNDIS_CTRL_IDLE;
-	cdc->cmd_len = 0U;
+	cdc->ctrl_busy = 0U;
 	cdc->resp_avail = 0U;
 	cdc->halt_retry_cnt = 0U;
 	cdc->link_up = 0U;
@@ -610,6 +571,8 @@ static void usbh_rndis_detach(usb_host_t *host)
 
 	usbh_rndis_deinit_all_pipe();
 	cdc->host = NULL;
+	/* The closed pipe withdrew its transfer, no completion clears the claim */
+	cdc->tx_inflight = 0U;
 
 	/* Fail a blocked sender: the closed pipe never completes its TX */
 	cdc->bulk_tx_err = 1U;
@@ -621,81 +584,77 @@ static void usbh_rndis_detach(usb_host_t *host)
 }
 
 /**
-  * @brief  Usb Setup callback function: data alternate setting, INITIALIZE, MAC query, packet filter and media query
-  * @note   Non-blocking, one control transfer per call. A command is built once per step, so a
-  *         call while it is in flight resubmits nothing.
+  * @brief  Run one command of the setup sequence: SEND_ENCAPSULATED_COMMAND, then GET_ENCAPSULATED_RESPONSE
+  *         polls until its completion, each waited for
+  * @note   Host task, from setup(). The response is polled 1 ms apart, up to USBH_RNDIS_RESP_RETRY_MAX_CNT
+  *         times, rather than waited for on RESPONSE_AVAILABLE: Ref RNDIS USB 2.2.2, a device with nothing to
+  *         report answers a single 0x00 byte. The INTR IN only starts once setup() is done, and its completion
+  *         could not run in the middle of setup() anyway, the host task being busy here.
   * @param  host: Host handle
-  * @retval RTK_SUCCESS when done, -RTK_ERR_BUSY in progress, other errors terminal
+  * @param  cmd: Command, see usbh_rndis_cmd_t
+  * @retval RTK_SUCCESS, -RTK_ERR_TIMEOUT when the device never answered, other errors terminal
+  */
+static int usbh_rndis_setup_cmd(usb_host_t *host, u8 cmd)
+{
+	usbh_rndis_host_t *cdc = &usbh_rndis_host;
+	u32 len = 0U;
+	u8 retry;
+	int status;
+
+	cdc->request_id++;
+	status = usbh_rndis_send_command(host, usbh_rndis_build_command(cmd));
+	if (status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Send cmd %d err %d\n", cmd, status);
+		return -RTK_ERR_IO;
+	}
+
+	for (retry = 0U; retry < USBH_RNDIS_RESP_RETRY_MAX_CNT; retry++) {
+		if (retry != 0U) {
+			/* The device is still working on the command: poll again a little later */
+			usb_os_sleep_ms(1U);
+		}
+		status = usbh_rndis_get_response(host, &len);
+		if (status != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Get resp %d err %d\n", cmd, status);
+			return -RTK_ERR_IO;
+		}
+		status = usbh_rndis_parse_response(cmd, len);
+		if (status != -RTK_ERR_BUSY) {
+			return status;
+		}
+	}
+
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Resp %d timeout\n", cmd);
+	return -RTK_ERR_TIMEOUT;
+}
+
+/**
+  * @brief  Usb Setup callback function: data alternate setting, INITIALIZE, MAC query, packet filter and media query
+  * @note   The control requests are waited for in place, so setup is done in one call.
+  * @param  host: Host handle
+  * @retval RTK_SUCCESS when done, other errors terminal
   */
 static int usbh_rndis_setup(usb_host_t *host)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
+	u8 cmd;
 	int status;
 
 	/* A BULK pair outside the default setting only works once selected (Ref USB 2.0 9.4.10).
 	   Alt 0 is already in effect after SET_CONFIGURATION, so no request is sent for it */
 	if (cdc->data_alt_set != 0U) {
-		status = usbh_itf_set_alt(host, cdc->data_itf_id, cdc->data_alt_set);
-		if (status == RTK_SUCCESS) {
-			cdc->data_alt_set = 0U;
-		} else if (status != -RTK_ERR_BUSY) {
+		status = usbh_ctrl_set_itf_alt(host, cdc->data_itf_id, cdc->data_alt_set);
+		if (status != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set if %d alt %d err %d\n", cdc->data_itf_id, cdc->data_alt_set, status);
 			return -RTK_ERR_IO;
-		} else {
-			/* In flight */
 		}
-		return -RTK_ERR_BUSY;
 	}
 
-	if (cdc->setup_step >= USBH_RNDIS_SETUP_DONE) {
-		return RTK_SUCCESS;
-	}
-
-	if ((cdc->setup_step & 0x1U) == 0U) {
-		if (cdc->cmd_len == 0U) {
-			cdc->request_id++;
-			cdc->cmd_len = usbh_rndis_build_command(cdc->setup_step);
+	for (cmd = USBH_RNDIS_CMD_INIT; cmd < USBH_RNDIS_CMD_MAX; cmd++) {
+		status = usbh_rndis_setup_cmd(host, cmd);
+		if (status != RTK_SUCCESS) {
+			return status;
 		}
-		status = usbh_rndis_send_command(host, cdc->cmd_len);
-		if (status == RTK_SUCCESS) {
-			cdc->cmd_len = 0U;
-			cdc->resp_retry = USBH_RNDIS_RESP_RETRY_MAX_CNT;
-			cdc->setup_step++;
-		} else if (status != -RTK_ERR_BUSY) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Send cmd %d err %d\n", cdc->setup_step, status);
-			return -RTK_ERR_IO;
-		} else {
-			/* In flight */
-		}
-		return -RTK_ERR_BUSY;
-	}
-
-	status = usbh_rndis_get_response(host);
-	if (status == -RTK_ERR_BUSY) {
-		return status;
-	}
-	if (status != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Get resp %d err %d\n", cdc->setup_step, status);
-		return -RTK_ERR_IO;
-	}
-
-	status = usbh_rndis_parse_response(host, cdc->setup_step);
-	if (status == -RTK_ERR_BUSY) {
-		if (--cdc->resp_retry == 0U) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Resp %d timeout\n", cdc->setup_step);
-			return -RTK_ERR_TIMEOUT;
-		}
-		/* The device is still working on the command: poll again a little later */
-		usb_os_sleep_ms(1U);
-		return -RTK_ERR_BUSY;
-	}
-	if (status != RTK_SUCCESS) {
-		return status;
-	}
-
-	cdc->setup_step++;
-	if (cdc->setup_step < USBH_RNDIS_SETUP_DONE) {
-		return -RTK_ERR_BUSY;
 	}
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Setup done, link %d\n", cdc->link_up);
@@ -704,13 +663,18 @@ static int usbh_rndis_setup(usb_host_t *host)
 		cdc->cb->setup();
 	}
 
+	/* Frames and notifications flow once the device is initialized */
+	usbh_rndis_start_rx(host);
+
 	return RTK_SUCCESS;
 }
 
 /**
-  * @brief  Start the recovery of a halted endpoint
-  * @note   Re-submitting to a halted endpoint only repeats the STALL (Ref USB 2.0 8.4.5), the
-  *         error state keeps the SOF from re-arming any pipe until it is cleared.
+  * @brief  Clear a halted endpoint and start the receive pipes again, re-enumerate the device if that keeps failing
+  * @note   Host task, from the completion of the halted pipe: CLEAR_FEATURE(ENDPOINT_HALT) is waited for in place,
+  *         the other completions being deferred for that time. Re-submitting to a halted endpoint only repeats the
+  *         STALL (Ref USB 2.0 8.4.5), the error state keeps every completion from re-submitting and the TX API
+  *         from sending meanwhile.
   * @param  host: Host handle
   * @param  pipe: Halted pipe
   * @retval None
@@ -718,50 +682,32 @@ static int usbh_rndis_setup(usb_host_t *host)
 static void usbh_rndis_halt(usb_host_t *host, const usbh_pipe_t *pipe)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
+	int ret = -RTK_ERR_IO;
 
+	/* Given up already: wait for the detach the re-enumeration brings */
 	if (cdc->state == USBH_RNDIS_STATE_ERROR) {
 		return;
 	}
-
-	cdc->halt_ep_addr = pipe->ep_addr;
 	cdc->state = USBH_RNDIS_STATE_ERROR;
-	usbh_notify(host, 0U, &usbh_rndis_driver);
-}
 
-/**
-  * @brief  Clear the halted endpoint, re-enumerate the device if that keeps failing
-  * @param  host: Host handle
-  * @retval None
-  */
-static void usbh_rndis_process_halt(usb_host_t *host)
-{
-	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	int ret;
-
-	if (cdc->halt_retry_cnt >= USBH_RNDIS_HALT_RETRY_MAX_CNT) {
-		return;
+	while (cdc->halt_retry_cnt < USBH_RNDIS_HALT_RETRY_MAX_CNT) {
+		ret = usbh_ctrl_clear_halt(host, pipe->ep_addr);
+		if (ret == RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "EP%02x halt cleared\n", pipe->ep_addr);
+			cdc->halt_retry_cnt = 0U;
+			cdc->state = USBH_RNDIS_STATE_XFER;
+			/* A receive completion seen in USBH_RNDIS_STATE_ERROR was not re-submitted, a TX one was
+			 * reported to its sender already, and a message announced meanwhile is read now */
+			usbh_rndis_start_rx(host);
+			usbh_rndis_ctrl_kick(host);
+			return;
+		}
+		cdc->halt_retry_cnt++;
 	}
 
-	ret = usbh_pipe_clear_halt(host, cdc->halt_ep_addr);
-	if (ret == RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_WARN, "EP%02x halt cleared\n", cdc->halt_ep_addr);
-		cdc->halt_retry_cnt = 0U;
-		cdc->state = USBH_RNDIS_STATE_XFER;
-		/* This state swallowed any pipe message that arrived meanwhile: re-drive the pipes */
-		usbh_notify(host, cdc->bulk_rx.pipe.pipe_num, &usbh_rndis_driver);
-		usbh_notify(host, cdc->bulk_tx.pipe.pipe_num, &usbh_rndis_driver);
-	} else if (ret != -RTK_ERR_BUSY) {
-		cdc->halt_retry_cnt++;
-		if (cdc->halt_retry_cnt >= USBH_RNDIS_HALT_RETRY_MAX_CNT) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt fail, re-enum\n", cdc->halt_ep_addr);
-			if (usbh_dev_reset() != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "Re-enum refused\n");
-			}
-		} else {
-			usbh_notify(host, 0U, &usbh_rndis_driver);
-		}
-	} else {
-		/* In flight: the EP0 completion re-drives process() */
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x clear halt fail %d, re-enum\n", pipe->ep_addr, ret);
+	if (usbh_dev_reset() != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Re-enum refused\n");
 	}
 }
 
@@ -781,30 +727,23 @@ static void usbh_rndis_tx_done(int state)
 }
 
 /**
-  * @brief  Bulk Out handling function
+  * @brief  BULK OUT completion
   * @param  host: Host handle
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_rndis_process_bulk_out(usb_host_t *host)
+static void usbh_rndis_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
-	usbh_pipe_t *pipe = &usbh_rndis_host.bulk_tx.pipe;
-	int status;
-
-	status = usbh_xfer_process(host, pipe);
-	if ((status == RTK_SUCCESS) && (pipe->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		usbh_rndis_tx_done(RTK_SUCCESS);
-	} else if (pipe->xfer_state == USBH_PIPE_XFER_START) {
-		usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-	} else if (pipe->xfer_state == USBH_PIPE_XFER_ERROR) {
-		if (usbh_get_urb_state(host, pipe) == USBH_URB_STALL) {
-			usbh_rndis_halt(host, pipe);
+	if (xfer->status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX fail %d\n", xfer->status);
+		if (xfer->status == -RTK_ERR_USB_STALL) {
+			usbh_rndis_halt(host, xfer->pipe);
 		}
-		/* Drop the frame (Ethernet is best effort) and release the sender */
-		pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_rndis_tx_done(-RTK_ERR_IO);
-	} else {
-		/* Idle or still in flight */
 	}
+
+	/* A failed frame is dropped (Ethernet is best effort), and the sender released either way */
+	usbh_rndis_host.tx_inflight = 0U;
+	usbh_rndis_tx_done(xfer->status);
 }
 
 /**
@@ -843,261 +782,207 @@ static void usbh_rndis_deliver(u8 *buf, u32 len)
 }
 
 /**
-  * @brief  Bulk In handling function
+  * @brief  BULK IN completion, receives the next transfer
   * @param  host: Host handle
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_rndis_process_bulk_in(usb_host_t *host)
+static void usbh_rndis_bulk_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
-	usbh_pipe_t *pipe = &usbh_rndis_host.bulk_rx.pipe;
-	int status = usbh_xfer_process(host, pipe);
-
-	if ((status == RTK_SUCCESS) && (pipe->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		usbh_rndis_deliver(pipe->xfer_buf, usbh_pipe_get_xfer_len(host, pipe));
-		pipe->xfer_state = USBH_PIPE_XFER_START;
-		usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-	} else if (pipe->xfer_state == USBH_PIPE_XFER_START) {
-		/* A retry reads 0 and delivers nothing; a non-zero length is data that landed just as
-		   the retry fired, see the CDC ECM class */
-		usbh_rndis_deliver(pipe->xfer_buf, usbh_pipe_get_xfer_len(host, pipe));
-		usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-	} else if (pipe->xfer_state == USBH_PIPE_XFER_ERROR) {
-		if (usbh_get_urb_state(host, pipe) == USBH_URB_STALL) {
-			/* Re-armed by the SOF once the halt is cleared */
-			pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-			usbh_rndis_halt(host, pipe);
-		} else {
-			pipe->xfer_state = USBH_PIPE_XFER_START;
-			usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-		}
+	if (xfer->status == RTK_SUCCESS) {
+		usbh_rndis_deliver(xfer->buf, xfer->actual_len);
+	} else if (xfer->status == -RTK_ERR_USB_STALL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX stall\n");
+		/* Started again once the halt is cleared */
+		usbh_rndis_halt(host, xfer->pipe);
+		return;
 	} else {
-		/* Still in flight */
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX fail %d\n", xfer->status);
+	}
+
+	/* Stopped while a halt is being cleared, started again from there */
+	if (usbh_rndis_host.state == USBH_RNDIS_STATE_XFER) {
+		usbh_xfer_submit(host, xfer);
 	}
 }
 
 /**
-  * @brief  Intr In handling function: RESPONSE_AVAILABLE
-  * @note   A completed IN shows as latched URB_DONE while xfer_state is BUSY, consumed here
-  *         rather than through usbh_xfer_process(), as the CDC ECM class does.
+  * @brief  Queue GET_ENCAPSULATED_RESPONSE for a message RESPONSE_AVAILABLE announced
+  * @note   Host task. Asynchronous: the response chain is driven by the device at any time, and a request
+  *         waited for in a completion would hold every other completion back for as long as EP0 takes.
   * @param  host: Host handle
   * @retval None
   */
-static void usbh_rndis_process_intr_in(usb_host_t *host)
+static void usbh_rndis_ctrl_get_response(usb_host_t *host)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	usbh_pipe_t *pipe = &cdc->intr_rx.pipe;
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, pipe);
-	int status;
+	usbh_ctrl_xfer_t *xfer = &cdc->ctrl_xfer;
+	int ret;
 
-	if ((pipe->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state == USBH_URB_DONE)) {
-		pipe->retry_cnt = 0U;
-		pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-		/* Ref RNDIS USB 2.2.3: the first 32-bit word is RESPONSE_AVAILABLE */
-		if ((usbh_pipe_get_xfer_len(host, pipe) >= 4U) && (pipe->xfer_buf[0] == (u8)USB_RNDIS_NOTIFY_RESPONSE_AVAILABLE)) {
-			cdc->resp_avail = 1U;
-			usbh_notify(host, 0U, &usbh_rndis_driver);
-		}
-		return;
-	}
-
-	if ((pipe->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state == USBH_URB_STALL)) {
-		pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-		usbh_rndis_halt(host, pipe);
-		return;
-	}
-
-	/* Never re-submit a BUSY INTR channel, only arm on START */
-	if (pipe->xfer_state == USBH_PIPE_XFER_START) {
-		status = usbh_xfer_process(host, pipe);
-		if ((status != RTK_SUCCESS) || (pipe->xfer_state == USBH_PIPE_XFER_ERROR)) {
-			pipe->xfer_state = USBH_PIPE_XFER_IDLE;
-		}
+	cdc->resp_avail = 0U;
+	xfer->setup.req.bmRequestType = USB_D2H | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
+	xfer->setup.req.bRequest = USB_RNDIS_GET_ENCAPSULATED_RESPONSE;
+	xfer->setup.req.wValue = 0U;
+	xfer->setup.req.wIndex = cdc->ctrl_itf_id;
+	xfer->setup.req.wLength = USBH_RNDIS_CTRL_BUF_SIZE;
+	xfer->buf = cdc->ctrl_buf;
+	xfer->complete = usbh_rndis_ctrl_response_done;
+	ret = usbh_ctrl_submit(host, xfer);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Get resp err %d\n", ret);
+		cdc->ctrl_busy = 0U;
 	}
 }
 
 /**
-  * @brief  Drive the control step of the transfer state: read an announced message, answer a keepalive
+  * @brief  Start the runtime control chain for an announced message, unless it runs already
+  * @note   Host task. One message is read at a time on ctrl_xfer, the chain reads the next one when it ends.
   * @param  host: Host handle
   * @retval None
   */
-static void usbh_rndis_process_ctrl(usb_host_t *host)
+static void usbh_rndis_ctrl_kick(usb_host_t *host)
+{
+	usbh_rndis_host_t *cdc = &usbh_rndis_host;
+
+	if ((cdc->resp_avail != 0U) && (cdc->ctrl_busy == 0U) && (cdc->state == USBH_RNDIS_STATE_XFER)) {
+		cdc->ctrl_busy = 1U;
+		usbh_rndis_ctrl_get_response(host);
+	}
+}
+
+/**
+  * @brief  End of the runtime control chain: read the next announced message, or release ctrl_xfer
+  * @param  host: Host handle
+  * @retval None
+  */
+static void usbh_rndis_ctrl_next(usb_host_t *host)
+{
+	usbh_rndis_host_t *cdc = &usbh_rndis_host;
+
+	if ((cdc->resp_avail != 0U) && (cdc->state == USBH_RNDIS_STATE_XFER)) {
+		usbh_rndis_ctrl_get_response(host);
+	} else {
+		cdc->ctrl_busy = 0U;
+	}
+}
+
+/**
+  * @brief  Completion of the KEEPALIVE_CMPLT sent back to the device
+  * @param  host: Host handle
+  * @param  xfer: Request
+  * @retval None
+  */
+static void usbh_rndis_ctrl_keepalive_done(usb_host_t *host, usbh_ctrl_xfer_t *xfer)
+{
+	if (xfer->status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Keepalive err %d\n", xfer->status);
+	}
+
+	usbh_rndis_ctrl_next(host);
+}
+
+/**
+  * @brief  Completion of GET_ENCAPSULATED_RESPONSE in the transfer state: take a status indication, answer a
+  *         device keepalive
+  * @param  host: Host handle
+  * @param  xfer: Request
+  * @retval None
+  */
+static void usbh_rndis_ctrl_response_done(usb_host_t *host, usbh_ctrl_xfer_t *xfer)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
 	usb_rndis_request_msg_t *req = (usb_rndis_request_msg_t *)(void *)cdc->ctrl_buf;
 	usb_rndis_status_cmplt_t *cmplt = (usb_rndis_status_cmplt_t *)(void *)cdc->ctrl_buf;
+	u32 len = xfer->actual_len;
 	u32 request_id;
-	u32 len;
-	int status;
+	int ret;
 
-	if ((cdc->ctrl_step == USBH_RNDIS_CTRL_IDLE) && (cdc->resp_avail != 0U)) {
-		cdc->resp_avail = 0U;
-		cdc->ctrl_step = USBH_RNDIS_CTRL_GET_RESP;
+	if (xfer->status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Get resp err %d\n", xfer->status);
+		len = 0U;
 	}
 
-	switch (cdc->ctrl_step) {
-	case USBH_RNDIS_CTRL_GET_RESP:
-		status = usbh_rndis_get_response(host);
-		if (status == -RTK_ERR_BUSY) {
+	if (len < sizeof(usb_rndis_msg_hdr_t)) {
+		/* Nothing, or no response yet */
+	} else if (req->MessageType == USB_RNDIS_MSG_INDICATE_STATUS) {
+		usbh_rndis_handle_status(len);
+	} else if ((req->MessageType == USB_RNDIS_MSG_KEEPALIVE) && (len >= sizeof(usb_rndis_request_msg_t))) {
+		/* Ref RNDIS 1.0: a device keepalive is answered with KEEPALIVE_CMPLT */
+		request_id = req->RequestId;
+		usb_os_memset((void *)cdc->ctrl_buf, 0, sizeof(usb_rndis_status_cmplt_t));
+		cmplt->MessageType = USB_RNDIS_MSG_KEEPALIVE_CMPLT;
+		cmplt->MessageLength = sizeof(usb_rndis_status_cmplt_t);
+		cmplt->RequestId = request_id;
+		cmplt->Status = USB_RNDIS_STATUS_SUCCESS;
+		xfer->setup.req.bmRequestType = USB_H2D | USB_REQ_TYPE_CLASS | USB_REQ_RECIPIENT_INTERFACE;
+		xfer->setup.req.bRequest = USB_RNDIS_SEND_ENCAPSULATED_COMMAND;
+		xfer->setup.req.wLength = (u16)sizeof(usb_rndis_status_cmplt_t);
+		xfer->complete = usbh_rndis_ctrl_keepalive_done;
+		ret = usbh_ctrl_submit(host, xfer);
+		if (ret == RTK_SUCCESS) {
 			return;
 		}
-		cdc->ctrl_step = USBH_RNDIS_CTRL_IDLE;
-		if (status != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_WARN, "Get resp err %d\n", status);
-			return;
-		}
-		len = usbh_ctrl_get_xfer_len(host);
-		if (len < sizeof(usb_rndis_msg_hdr_t)) {
-			return;
-		}
-		if (req->MessageType == USB_RNDIS_MSG_INDICATE_STATUS) {
-			usbh_rndis_handle_status(len);
-		} else if ((req->MessageType == USB_RNDIS_MSG_KEEPALIVE) && (len >= sizeof(usb_rndis_request_msg_t))) {
-			/* Ref RNDIS 1.0: a device keepalive is answered with KEEPALIVE_CMPLT */
-			request_id = req->RequestId;
-			usb_os_memset((void *)cdc->ctrl_buf, 0, sizeof(usb_rndis_status_cmplt_t));
-			cmplt->MessageType = USB_RNDIS_MSG_KEEPALIVE_CMPLT;
-			cmplt->MessageLength = sizeof(usb_rndis_status_cmplt_t);
-			cmplt->RequestId = request_id;
-			cmplt->Status = USB_RNDIS_STATUS_SUCCESS;
-			cdc->ctrl_step = USBH_RNDIS_CTRL_SEND_KEEPALIVE;
-			usbh_notify(host, 0U, &usbh_rndis_driver);
-		} else {
-			/* A late completion nobody waits for */
-		}
-		break;
-
-	case USBH_RNDIS_CTRL_SEND_KEEPALIVE:
-		status = usbh_rndis_send_command(host, (u16)sizeof(usb_rndis_status_cmplt_t));
-		if (status != -RTK_ERR_BUSY) {
-			cdc->ctrl_step = USBH_RNDIS_CTRL_IDLE;
-			if (cdc->resp_avail != 0U) {
-				usbh_notify(host, 0U, &usbh_rndis_driver);
-			}
-		}
-		break;
-
-	default:
-		break;
+		RTK_LOGS(TAG, RTK_LOG_WARN, "Keepalive err %d\n", ret);
+	} else {
+		/* A late completion nobody waits for */
 	}
+
+	usbh_rndis_ctrl_next(host);
 }
 
 /**
-  * @brief  Usb State Machine handling callback
+  * @brief  INTR IN completion: RESPONSE_AVAILABLE, waits for the next notification
+  * @note   The core polls the NAKed endpoint again every max_timeout_tick, so one transfer stays in
+  *         flight for as long as the device sends nothing.
   * @param  host: Host handle
-  * @param  msg: Driver message
+  * @param  xfer: Completed transfer
   * @retval None
   */
-static void usbh_rndis_process(usb_host_t *host, usbh_drv_msg_t *msg)
+static void usbh_rndis_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	u8 pipe_num;
 
-	switch (cdc->state) {
-	case USBH_RNDIS_STATE_XFER:
-		if (msg == NULL) {
-			break;
+	if (xfer->status == RTK_SUCCESS) {
+		/* Ref RNDIS USB 2.2.3: the first 32-bit word is RESPONSE_AVAILABLE */
+		if ((xfer->actual_len >= 4U) && (xfer->buf[0] == (u8)USB_RNDIS_NOTIFY_RESPONSE_AVAILABLE)) {
+			cdc->resp_avail = 1U;
+			usbh_rndis_ctrl_kick(host);
 		}
-		pipe_num = msg->pipe_num;
-		if ((pipe_num != 0U) && (pipe_num == cdc->bulk_tx.pipe.pipe_num)) {
-			usbh_rndis_process_bulk_out(host);
-		} else if ((pipe_num != 0U) && (pipe_num == cdc->bulk_rx.pipe.pipe_num)) {
-			usbh_rndis_process_bulk_in(host);
-		} else if ((pipe_num != 0U) && (pipe_num == cdc->intr_rx.pipe.pipe_num)) {
-			usbh_rndis_process_intr_in(host);
-		} else {
-			usbh_rndis_process_ctrl(host);
-		}
-		break;
+	} else if (xfer->status == -RTK_ERR_USB_STALL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX stall\n");
+		usbh_rndis_halt(host, xfer->pipe);
+		return;
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX fail %d\n", xfer->status);
+	}
 
-	case USBH_RNDIS_STATE_ERROR:
-		usbh_rndis_process_halt(host);
-		break;
-
-	case USBH_RNDIS_STATE_IDLE:
-	default:
-		usb_os_sleep_ms(1U);
-		break;
+	if (cdc->state == USBH_RNDIS_STATE_XFER) {
+		usbh_xfer_submit(host, xfer);
 	}
 }
 
 /**
-  * @brief  Tell whether an armed pipe is due to be driven again
-  * @note   ISR context. Same budgets as the CDC ECM class: an idle URB past the idle budget, a busy
-  *         one past the NAK budget, or a finished one.
+  * @brief  Start the receive pipes that are not running yet
+  * @note   Host task. Both run once setup() is done and while no halt is being cleared. A pipe that
+  *         still carries its transfer refuses the submit, so calling it again is harmless.
   * @param  host: Host handle
-  * @param  pipe: Pipe
-  * @param  idle_max: Idle budget in ticks
-  * @param  busy_max: Busy budget in ticks
-  * @retval 1 if due, 0 otherwise
-  */
-static u8 usbh_rndis_pipe_due(usb_host_t *host, usbh_pipe_t *pipe, u32 idle_max, u32 busy_max)
-{
-	usbh_urb_state_t urb_state = usbh_get_urb_state(host, pipe);
-	u32 elapsed = usbh_tick_elapsed(host, pipe->tick);
-
-	if (((urb_state == USBH_URB_IDLE) && (elapsed >= idle_max)) || ((urb_state == USBH_URB_BUSY) && (elapsed >= busy_max))) {
-		return 1U;
-	}
-
-	return ((urb_state == USBH_URB_ERROR) || (urb_state == USBH_URB_STALL) || (urb_state == USBH_URB_DONE)) ? 1U : 0U;
-}
-
-/**
-  * @brief  SOF callback: keep the INTR IN and BULK IN pipes armed and re-drive a pending BULK OUT
-  * @note   This function is called within an interrupt service routine (ISR) context;
-  *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
-  * @param  host: USB host handle
   * @retval None
   */
-static void usbh_rndis_sof(usb_host_t *host)
+static void usbh_rndis_start_rx(usb_host_t *host)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	usbh_urb_state_t urb_state;
-	usbh_pipe_t *pipe;
-	u32 interval;
 
-	if (!usbh_rndis_data_ready()) {
+	if ((host == NULL) || (cdc->state != USBH_RNDIS_STATE_XFER)) {
 		return;
 	}
 
-	pipe = &cdc->intr_rx.pipe;
-	if (pipe->pipe_num != 0U) {
-		/* Widened past the bInterval=1 case, else the re-arm fires on an INTR IN still in flight */
-		interval = (u32)pipe->ep_interval + USBH_RNDIS_INTR_BUSY_MAX_CNT;
-		urb_state = usbh_get_urb_state(host, pipe);
-		if (pipe->xfer_state == USBH_PIPE_XFER_IDLE) {
-			if (usbh_tick_elapsed(host, pipe->tick) >= pipe->ep_interval) {
-				pipe->xfer_state = USBH_PIPE_XFER_START;
-				usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-			}
-		} else if ((pipe->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state == USBH_URB_STALL)) {
-			/* Reported only: re-submitting to a halted endpoint repeats the STALL */
-			usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-		} else if ((pipe->xfer_state == USBH_PIPE_XFER_BUSY) && (urb_state != USBH_URB_DONE) &&
-				   ((urb_state == USBH_URB_ERROR) || (usbh_tick_elapsed(host, pipe->tick) >= interval))) {
-			/* NAKed past its window: poll again. A DONE is consumed by process() */
-			pipe->xfer_state = USBH_PIPE_XFER_START;
-			usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-		} else {
-			/* In flight */
-		}
+	/* pipe_num 0 is a pipe that is not open, see attach() */
+	if (cdc->intr_rx.pipe.pipe_num != 0U) {
+		usbh_xfer_submit(host, &(cdc->intr_rx.xfer));
 	}
 
-	pipe = &cdc->bulk_rx.pipe;
-	if (pipe->pipe_num != 0U) {
-		if ((pipe->xfer_state == USBH_PIPE_XFER_IDLE) ||
-			(usbh_rndis_pipe_due(host, pipe, USBH_RNDIS_BULK_IN_IDLE_MAX_CNT, USBH_RNDIS_BULK_IN_NAK_CHECK_MAX_CNT) != 0U)) {
-			if (pipe->xfer_state == USBH_PIPE_XFER_IDLE) {
-				pipe->xfer_state = USBH_PIPE_XFER_START;
-			}
-			usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
-		}
-	}
-
-	pipe = &cdc->bulk_tx.pipe;
-	if ((pipe->pipe_num != 0U) && (pipe->xfer_state != USBH_PIPE_XFER_IDLE) &&
-		(usbh_rndis_pipe_due(host, pipe, USBH_RNDIS_BULK_OUT_IDLE_MAX_CNT, USBH_RNDIS_BULK_OUT_BUSY_MAX_CNT) != 0U)) {
-		usbh_notify(host, pipe->pipe_num, &usbh_rndis_driver);
+	if (cdc->bulk_rx.pipe.pipe_num != 0U) {
+		usbh_xfer_submit(host, &(cdc->bulk_rx.xfer));
 	}
 }
 
@@ -1117,12 +1002,14 @@ static void usbh_rndis_deinit_all_pipe(void)
 	if (cdc->intr_rx.pipe.pipe_num != 0U) {
 		usbh_pipe_close(host, &cdc->intr_rx.pipe);
 	}
-	USBH_RNDIS_FREE_MEM(cdc->intr_rx.pipe.xfer_buf);
+	usb_os_mfree((void *)cdc->intr_rx.xfer.buf);
+	cdc->intr_rx.xfer.buf = NULL;
 
 	if (cdc->bulk_rx.pipe.pipe_num != 0U) {
 		usbh_pipe_close(host, &cdc->bulk_rx.pipe);
 	}
-	USBH_RNDIS_FREE_MEM(cdc->bulk_rx.pipe.xfer_buf);
+	usb_os_mfree((void *)cdc->bulk_rx.xfer.buf);
+	cdc->bulk_rx.xfer.buf = NULL;
 
 	if (cdc->bulk_tx.pipe.pipe_num != 0U) {
 		usbh_pipe_close(host, &cdc->bulk_tx.pipe);
@@ -1159,19 +1046,31 @@ static void usbh_rndis_tx_wait_exit(void)
 static int usbh_rndis_tx_frame(const u8 *buf, u32 len, u8 block)
 {
 	usbh_rndis_host_t *cdc = &usbh_rndis_host;
-	usbh_pipe_t *pipe = &cdc->bulk_tx.pipe;
+	usbh_rndis_pipe_info_t *pipe_info = &cdc->bulk_tx;
 	usb_rndis_packet_msg_t *pkt = (usb_rndis_packet_msg_t *)(void *)cdc->tx_buf;
 	u32 msg_len = USB_RNDIS_PACKET_MSG_HDR_SIZE + len;
 	u32 retry_cnt = 0U;
-	int ret = -RTK_ERR_BUSY;
+	int ret;
 
 	if ((cdc->dev_max_xfer != 0U) && (msg_len > cdc->dev_max_xfer)) {
 		return -RTK_ERR_BADARG;
 	}
 
-	/* One sender at a time and tx_buf is single: wait for the previous transfer to retire */
-	while (pipe->xfer_state != USBH_PIPE_XFER_IDLE) {
-		if ((block == 0U) || (++retry_cnt > 100U) || (!usbh_rndis_data_ready())) {
+	/* tx_buf is single: claimed before it is written, so the frame in flight is never overwritten. Only
+	 * in the transfer state, the host task may have just entered the error state to clear a halt. */
+	for (;;) {
+		usb_os_enter_critical();
+		if (!usbh_rndis_data_ready() || (pipe_info->pipe.pipe_num == 0U) || (pipe_info->pipe.ep_mps == 0U)) {
+			usb_os_exit_critical();
+			return -RTK_ERR_BUSY;
+		}
+		if (cdc->tx_inflight == 0U) {
+			cdc->tx_inflight = 1U;
+			usb_os_exit_critical();
+			break;
+		}
+		usb_os_exit_critical();
+		if ((block == 0U) || (++retry_cnt > 100U)) {
 			return -RTK_ERR_BUSY;
 		}
 		usb_os_sleep_ms(1U);
@@ -1191,30 +1090,23 @@ static int usbh_rndis_tx_frame(const u8 *buf, u32 len, u8 block)
 		cdc->bulk_tx_block = 1U;
 	}
 
-	/* Published before START: the SOF on another core notifies the host task once it sees START */
-	usb_os_enter_critical();
-	if ((usbh_rndis_data_ready()) && (pipe->pipe_num != 0U) && (pipe->ep_mps != 0U) && (pipe->xfer_state == USBH_PIPE_XFER_IDLE)) {
-		pipe->xfer_buf = cdc->tx_buf;
-		pipe->xfer_len = msg_len;
-		/* Ref RNDIS USB 3.1: a transfer of N*MPS bytes is ended by a ZLP */
-		pipe->trx_zlp = ((msg_len % pipe->ep_mps) == 0U) ? 1U : 0U;
-		pipe->xfer_state = USBH_PIPE_XFER_START;
-		ret = RTK_SUCCESS;
-	}
-	usb_os_exit_critical();
-
-	if (ret == RTK_SUCCESS) {
-		usbh_notify(cdc->host, pipe->pipe_num, &usbh_rndis_driver);
-		if (block != 0U) {
-			/* No timeout: every submitted TX ends in tx_done() or detach, and returning earlier
-			   would let the next call overwrite tx_buf under the DMA. Deinit ends it too. */
-			while ((usb_os_sema_take(cdc->bulk_tx_sema, USB_OS_SEMA_TIMEOUT) != RTK_SUCCESS) && (cdc->tx_open != 0U)) {
-				usb_os_sleep_ms(1U);
-			}
-			if (cdc->bulk_tx_err != 0U) {
-				ret = -RTK_ERR_IO;
-			}
+	/* Ref RNDIS USB 3.1: the core ends an N*MPS transfer with a ZLP */
+	pipe_info->xfer.buf = cdc->tx_buf;
+	pipe_info->xfer.len = msg_len;
+	ret = usbh_xfer_submit(cdc->host, &(pipe_info->xfer));
+	if (ret != RTK_SUCCESS) {
+		cdc->tx_inflight = 0U;
+	} else if (block != 0U) {
+		/* No timeout: every submitted TX ends in its completion or detach, and returning earlier
+		   would let the next call overwrite tx_buf under the DMA. Deinit ends it too. */
+		while ((usb_os_sema_take(cdc->bulk_tx_sema, USB_OS_WAIT_FOREVER) != RTK_SUCCESS) && (cdc->tx_open != 0U)) {
+			usb_os_sleep_ms(1U);
 		}
+		if (cdc->bulk_tx_err != 0U) {
+			ret = -RTK_ERR_IO;
+		}
+	} else {
+		/* Submitted, the completion releases tx_buf */
 	}
 
 	cdc->bulk_tx_block = 0U;
@@ -1285,8 +1177,10 @@ int usbh_rndis_init(const usbh_rndis_cb_t *cb, const usbh_rndis_config_t *cfg)
 	return RTK_SUCCESS;
 
 init_fail:
-	USBH_RNDIS_FREE_MEM(cdc->tx_buf);
-	USBH_RNDIS_FREE_MEM(cdc->ctrl_buf);
+	usb_os_mfree((void *)cdc->tx_buf);
+	cdc->tx_buf = NULL;
+	usb_os_mfree((void *)cdc->ctrl_buf);
+	cdc->ctrl_buf = NULL;
 	usb_os_sema_delete(cdc->bulk_tx_sema);
 	cdc->bulk_tx_sema = NULL;
 
@@ -1320,8 +1214,10 @@ void usbh_rndis_deinit(void)
 	cdc->bulk_tx_sema = NULL;
 	cdc->host = NULL;
 
-	USBH_RNDIS_FREE_MEM(cdc->tx_buf);
-	USBH_RNDIS_FREE_MEM(cdc->ctrl_buf);
+	usb_os_mfree((void *)cdc->tx_buf);
+	cdc->tx_buf = NULL;
+	usb_os_mfree((void *)cdc->ctrl_buf);
+	cdc->ctrl_buf = NULL;
 
 	cb = cdc->cb;
 	cdc->cb = NULL;
@@ -1340,7 +1236,7 @@ int usbh_rndis_choose_config(usb_host_t *host)
 	   Linux gadget offering both */
 	for (i = 0U; usbh_rndis_devs[i].mMatchFlags != 0U; i++) {
 		usb_os_memcpy((void *)&dev_id, (const void *)&usbh_rndis_devs[i], sizeof(dev_id));
-		if (usbh_itf_find(host, &dev_id) != NULL) {
+		if (usbh_desc_find_itf(host, &dev_id) != NULL) {
 			cfg_idx = usbh_config_find(host, &dev_id);
 			break;
 		}

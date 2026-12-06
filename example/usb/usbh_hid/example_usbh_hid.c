@@ -25,7 +25,7 @@
 #define USBH_HID_APP_VENDOR                         4   /* Vendor reports: loopback against usbd_hid VENDOR */
 
 /* Choose which application example */
-#define CONFIG_USBH_HID_APP                         USBH_HID_APP_MEDIA
+#define USBH_HID_APP                                USBH_HID_APP_MEDIA
 
 /**
  * @brief Enable hot-plug support.
@@ -33,7 +33,7 @@
  * tears down the HID class driver and the USB host core, then reinitializes
  * so a freshly plugged device is re-enumerated automatically.
  */
-#define CONFIG_USBH_HID_HOTPLUG                     1
+#define USBH_HID_HOTPLUG                            1
 
 /* Thread priorities */
 #define USBH_HID_INIT_THREAD_PRIORITY               4U
@@ -57,7 +57,13 @@
 #define USBH_HID_BOOT_KBD_REPORT_LEN                8U      /* Modifiers, reserved, 6 key codes */
 #define USBH_HID_BOOT_KBD_KEY_CNT                   6U
 #define USBH_HID_BOOT_MOUSE_REPORT_LEN              3U      /* Buttons, X, Y; a wheel byte may follow */
-#define USBH_HID_KBD_LED_MASK                       0x1FU   /* Num/Caps/Scroll Lock, Compose, Kana, Ref HID Usage Tables 11 */
+/* Report protocol mouse fields: Button 1..3, then X, Y and Wheel of the Generic Desktop page, Ref HID Usage Tables 4 */
+#define USBH_HID_MOUSE_BUTTON_CNT                   3U
+#define USBH_HID_MOUSE_FIELD_CNT                    6U
+#define USBH_HID_GD_X                               0x30U
+#define USBH_HID_GD_Y                               0x31U
+#define USBH_HID_GD_WHEEL                           0x38U
+#define USBH_HID_KBD_LED_MASK                       0x1FU   /* bit0 Num, bit1 Caps, bit2 Scroll Lock, bit3 Compose, bit4 Kana, Ref HID Usage Tables 11 */
 #define USBH_HID_KEY_ERR_ROLLOVER                   0x01U   /* ErrorRollOver, Ref HID Usage Tables 10 */
 
 /* Vendor reports of the usbd_hid VENDOR device: Report ID first, 64 bytes each */
@@ -65,11 +71,12 @@
 #define USBH_HID_VENDOR_OUT_REPORT_ID               0x02U
 #define USBH_HID_VENDOR_REPORT_LEN                  64U
 #define USBH_HID_VENDOR_PAYLOAD_LEN                 (USBH_HID_VENDOR_REPORT_LEN - 1U)
+#define USBH_HID_VENDOR_TX_LEN_DEFAULT              10U
 #define USBH_HID_VENDOR_USAGE_PAGE                  0xFF00U
 
 /* Private types -------------------------------------------------------------*/
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 /* One media key and where the device reports it */
 typedef struct {
 	usbh_hid_field_t field;     /* Field declaring the key */
@@ -77,6 +84,16 @@ typedef struct {
 	u16 usage;                  /* Consumer usage */
 	u8 found;                   /* The device declares the key */
 } usbh_hid_media_key_t;
+#endif
+
+#if (USBH_HID_APP == USBH_HID_APP_MOUSE)
+/* One mouse usage and where the device reports it */
+typedef struct {
+	usbh_hid_field_t field;     /* Field declaring the usage */
+	u16 usage_page;             /* Usage Page */
+	u16 usage;                  /* Usage ID */
+	u8 found;                   /* The device declares the usage */
+} usbh_hid_mouse_field_t;
 #endif
 
 /* Private macros ------------------------------------------------------------*/
@@ -88,17 +105,17 @@ static void hid_cb_attached(void);
 static void hid_cb_detached(void);
 static u8 hid_cb_setup(u8 idx, const usbh_hid_itf_info_t *info);
 static void hid_cb_process(usb_host_t *host, u8 msg);
-static void hid_cmd_at(u16 argc, char **argv);
+static void hid_atcmd(u16 argc, char **argv);
 
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "HID";
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 /**
  * @brief Application-level context for the HID demo.
  * @note  Both members exist only to run the hot-plug worker, and every use of
- *        them is already inside a CONFIG_USBH_HID_HOTPLUG block, so the whole
+ *        them is already inside a USBH_HID_HOTPLUG block, so the whole
  *        context is compiled out with it. Without this guard the instance is
  *        unreferenced when hot-plug is disabled, which the build treats as an
  *        error (-Werror=unused-variable).
@@ -131,7 +148,7 @@ static usb_app_ctx_t hid_app;
    thread and the AT command. 0xFF while none. */
 static volatile u8 hid_app_itf = 0xFFU;
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 /* Written in setup(), before the gate opens, read by the report thread */
 static usbh_hid_media_key_t hid_media_keys[USBH_HID_MEDIA_KEY_CNT] = {
 	{.usage = USBH_HID_CONSUMER_VOLUME_UP,   .name = "Volume Up"},
@@ -144,7 +161,21 @@ static usbh_hid_media_key_t hid_media_keys[USBH_HID_MEDIA_KEY_CNT] = {
 static u8 hid_media_held;
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#if (USBH_HID_APP == USBH_HID_APP_MOUSE)
+/* Written in setup(), before the gate opens, read by the report thread: Left, Right, Middle, X, Y, Wheel */
+static usbh_hid_mouse_field_t hid_mouse_fields[USBH_HID_MOUSE_FIELD_CNT] = {
+	{.usage_page = USBH_HID_UP_BUTTON,          .usage = 1U},
+	{.usage_page = USBH_HID_UP_BUTTON,          .usage = 2U},
+	{.usage_page = USBH_HID_UP_BUTTON,          .usage = 3U},
+	{.usage_page = USBH_HID_UP_GENERIC_DESKTOP, .usage = USBH_HID_GD_X},
+	{.usage_page = USBH_HID_UP_GENERIC_DESKTOP, .usage = USBH_HID_GD_Y},
+	{.usage_page = USBH_HID_UP_GENERIC_DESKTOP, .usage = USBH_HID_GD_WHEEL},
+};
+/* 1: the reports are decoded with hid_mouse_fields in the Report protocol, 0: in the fixed boot layout */
+static u8 hid_mouse_use_fields;
+#endif
+
+#if (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 /* Key codes held in the previous report, a key is printed on its press only */
 static u8 hid_kbd_prev[USBH_HID_BOOT_KBD_KEY_CNT];
 /* LED Output report, DMA source of the OUT pipe */
@@ -156,7 +187,7 @@ static const char hid_kbd_ascii[2][0x39 - 0x04] = {
 };
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
+#if (USBH_HID_APP == USBH_HID_APP_VENDOR)
 /* Vendor Output report, DMA source of the OUT pipe */
 static u8 hid_vendor_tx[USBH_HID_VENDOR_REPORT_LEN] USB_DMA_ALIGNED;
 /* Payload of the last Output report, compared with the Input report the device loops back */
@@ -210,8 +241,8 @@ static const usbh_cb_t usbh_usr_cb = {
 
 /* AT command "AT+USBHHID=<cmd>[,<args>]": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbh_hid_cmd_table[] = {
-	{"+USBHHID", hid_cmd_at},
+const log_item_t hid_cmd_table[] = {
+	{"+USBHHID", hid_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -225,7 +256,7 @@ static u8 hid_app_match(const usbh_hid_itf_info_t *info)
 {
 	usbh_hid_field_t field;
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 	for (u8 i = 0U; i < USBH_HID_MEDIA_KEY_CNT; i++) {
 		if ((info->report_desc != NULL) && (usbh_hid_find_field(info->report_desc, info->report_desc_len, USBH_HID_MAIN_ITEM_TAG_INPUT,
 											USBH_HID_UP_CONSUMER, hid_media_keys[i].usage, &field) == RTK_SUCCESS)) {
@@ -233,11 +264,11 @@ static u8 hid_app_match(const usbh_hid_itf_info_t *info)
 		}
 	}
 	return 0U;
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#elif (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 	UNUSED(field);
 	/* Boot protocol gives a fixed report layout, Ref HID 1.11 Appendix B.1 */
 	return ((info->subclass == USBH_HID_SUBCLASS_BOOT) && (info->protocol == USB_HID_PROTOCOL_KEYBOARD)) ? 1U : 0U;
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_MOUSE)
+#elif (USBH_HID_APP == USBH_HID_APP_MOUSE)
 	UNUSED(field);
 	/* Boot protocol gives a fixed report layout, Ref HID 1.11 Appendix B.2 */
 	return ((info->subclass == USBH_HID_SUBCLASS_BOOT) && (info->protocol == USB_HID_PROTOCOL_MOUSE)) ? 1U : 0U;
@@ -248,7 +279,7 @@ static u8 hid_app_match(const usbh_hid_itf_info_t *info)
 #endif
 }
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 /**
   * @brief  Print the media keys pressed in a report
   * @param  buf: Report
@@ -277,7 +308,7 @@ static void hid_media_report(const u8 *buf, u32 len)
 }
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#if (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 /**
   * @brief  Print the keys pressed in a boot keyboard report, Ref HID 1.11 Appendix B.1
   * @param  buf: Report
@@ -324,31 +355,50 @@ static void hid_kbd_report(const u8 *buf, u32 len)
 }
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MOUSE)
+#if (USBH_HID_APP == USBH_HID_APP_MOUSE)
 /**
-  * @brief  Print a boot mouse report, Ref HID 1.11 Appendix B.2
+  * @brief  Print a mouse report: from the Report descriptor fields, or in the boot layout, Ref HID 1.11 Appendix B.2
+  * @note   The boot layout has no wheel: a mouse running the Boot protocol often stops reporting it
   * @param  buf: Report
   * @param  len: Report length
   * @retval None
   */
 static void hid_mouse_report(const u8 *buf, u32 len)
 {
-	s8 wheel = 0;
+	s32 val[USBH_HID_MOUSE_FIELD_CNT] = {0};
+	int ret;
 
-	if (len < USBH_HID_BOOT_MOUSE_REPORT_LEN) {
-		return;
-	}
-	/* Boot mice commonly add the wheel as a fourth byte */
-	if (len > USBH_HID_BOOT_MOUSE_REPORT_LEN) {
-		wheel = (s8)buf[3];
+	if (hid_mouse_use_fields != 0U) {
+		for (u8 i = 0U; i < USBH_HID_MOUSE_FIELD_CNT; i++) {
+			if (hid_mouse_fields[i].found == 0U) {
+				continue;
+			}
+			ret = usbh_hid_get_field(buf, len, &(hid_mouse_fields[i].field), &val[i]);
+			if (ret != RTK_SUCCESS) {
+				/* Another Report ID than the pointer one, e.g. a vendor report */
+				return;
+			}
+		}
+	} else {
+		if (len < USBH_HID_BOOT_MOUSE_REPORT_LEN) {
+			return;
+		}
+		val[0] = buf[0] & 0x01U;
+		val[1] = (buf[0] >> 1) & 0x01U;
+		val[2] = (buf[0] >> 2) & 0x01U;
+		val[3] = (s8)buf[1];
+		val[4] = (s8)buf[2];
+		/* Boot mice commonly add the wheel as a fourth byte */
+		if (len > USBH_HID_BOOT_MOUSE_REPORT_LEN) {
+			val[5] = (s8)buf[3];
+		}
 	}
 
-	RTK_LOGS(NOTAG, RTK_LOG_INFO, "Mouse L%d R%d M%d x %d y %d wheel %d\n", buf[0] & 0x01U, (buf[0] >> 1) & 0x01U, (buf[0] >> 2) & 0x01U,
-			 (s8)buf[1], (s8)buf[2], wheel);
+	RTK_LOGS(NOTAG, RTK_LOG_INFO, "Mouse L%d R%d M%d x %d y %d wheel %d\n", val[0], val[1], val[2], val[3], val[4], val[5]);
 }
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
+#if (USBH_HID_APP == USBH_HID_APP_VENDOR)
 /**
   * @brief  Check an Input report the device looped back
   * @param  buf: Report
@@ -395,11 +445,11 @@ static void hid_cb_report(u8 idx, const u8 *buf, u32 len)
 		return;
 	}
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 	hid_media_report(buf, len);
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#elif (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 	hid_kbd_report(buf, len);
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_MOUSE)
+#elif (USBH_HID_APP == USBH_HID_APP_MOUSE)
 	hid_mouse_report(buf, len);
 #else
 	hid_vendor_report(buf, len);
@@ -413,11 +463,11 @@ static void hid_cb_attached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "ATTACH\n");
 	hid_app_itf = 0xFFU;
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 	hid_media_held = 0U;
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#elif (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 	memset((void *)hid_kbd_prev, 0, sizeof(hid_kbd_prev));
-#elif (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
+#elif (USBH_HID_APP == USBH_HID_APP_VENDOR)
 	hid_vendor_expect_len = 0U;
 #endif
 }
@@ -431,7 +481,7 @@ static void hid_cb_detached(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
 	hid_app_itf = 0xFFU;
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	rtos_sema_give(hid_ctx.detach_sema);
 #endif
 }
@@ -452,7 +502,7 @@ static u8 hid_cb_setup(u8 idx, const usbh_hid_itf_info_t *info)
 		return USBH_HID_PROTOCOL_REPORT;
 	}
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_MEDIA)
+#if (USBH_HID_APP == USBH_HID_APP_MEDIA)
 	for (u8 i = 0U; i < USBH_HID_MEDIA_KEY_CNT; i++) {
 		hid_media_keys[i].found = (usbh_hid_find_field(info->report_desc, info->report_desc_len, USBH_HID_MAIN_ITEM_TAG_INPUT,
 								   USBH_HID_UP_CONSUMER, hid_media_keys[i].usage, &(hid_media_keys[i].field)) == RTK_SUCCESS) ? 1U : 0U;
@@ -462,7 +512,17 @@ static u8 hid_cb_setup(u8 idx, const usbh_hid_itf_info_t *info)
 	hid_app_itf = idx;
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Use itf %d\n", info->itf_num);
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD) || (CONFIG_USBH_HID_APP == USBH_HID_APP_MOUSE)
+#if (USBH_HID_APP == USBH_HID_APP_MOUSE)
+	for (u8 i = 0U; i < USBH_HID_MOUSE_FIELD_CNT; i++) {
+		hid_mouse_fields[i].found = (usbh_hid_find_field(info->report_desc, info->report_desc_len, USBH_HID_MAIN_ITEM_TAG_INPUT,
+									 hid_mouse_fields[i].usage_page, hid_mouse_fields[i].usage, &(hid_mouse_fields[i].field)) == RTK_SUCCESS) ? 1U : 0U;
+	}
+	/* The Report protocol carries the wheel, the boot layout does not: keep it when the descriptor
+	   locates the pointer, fall back to the Boot protocol otherwise */
+	hid_mouse_use_fields = ((hid_mouse_fields[3].found != 0U) && (hid_mouse_fields[4].found != 0U)) ? 1U : 0U;
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Mouse %s protocol\n", (hid_mouse_use_fields != 0U) ? "report" : "boot");
+	return (hid_mouse_use_fields != 0U) ? USBH_HID_PROTOCOL_REPORT : USBH_HID_PROTOCOL_BOOT;
+#elif (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 	/* The reports are decoded in the fixed boot layout, Ref HID 1.11 Appendix B */
 	return USBH_HID_PROTOCOL_BOOT;
 #else
@@ -470,17 +530,22 @@ static u8 hid_cb_setup(u8 idx, const usbh_hid_itf_info_t *info)
 #endif
 }
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD) || (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
-/* Whole-string decimal in [min, max] */
-static int hid_parse_u32(const char *str, u32 min, u32 max, u32 *val)
+#if (USBH_HID_APP == USBH_HID_APP_KEYBOARD) || (USBH_HID_APP == USBH_HID_APP_VENDOR)
+/* Whole-string number in [min, max]: decimal, or hexadecimal with a 0x prefix when hex is set; never octal */
+static int hid_parse_u32(const char *str, u8 hex, u32 min, u32 max, u32 *val)
 {
 	char *end = NULL;
+	int base = 10;
 	u32 num;
 
-	if ((str == NULL) || (str[0] < '0') || (str[0] > '9')) {
+	if ((hex != 0U) && (str != NULL) && (str[0] == '0') && ((str[1] == 'x') || (str[1] == 'X'))) {
+		str += 2;
+		base = 16;
+	}
+	if ((str == NULL) || (str[0] == '\0') || (str[0] == '-') || (str[0] == '+') || (str[0] == ' ')) {
 		return -RTK_ERR_BADARG;
 	}
-	num = (u32)strtoul(str, &end, 0);
+	num = (u32)strtoul(str, &end, base);
 	if ((end == NULL) || (*end != '\0') || (num < min) || (num > max)) {
 		return -RTK_ERR_BADARG;
 	}
@@ -489,15 +554,15 @@ static int hid_parse_u32(const char *str, u32 min, u32 max, u32 *val)
 }
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+#if (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
 /* Set the keyboard LEDs from "led,<mask>": the OUT pipe if any, SET_REPORT(Output) otherwise, Ref HID 1.11 Appendix B.1 */
 static int hid_cmd_led(u16 argc, char *argv[])
 {
 	u32 mask;
 	int ret;
 
-	if ((argc != 2U) || (hid_parse_u32(argv[1], 0U, USBH_HID_KBD_LED_MASK, &mask) != RTK_SUCCESS)) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHHID=led,<mask>, mask: 0..0x%02x\n", USBH_HID_KBD_LED_MASK);
+	if ((argc != 2U) || (hid_parse_u32(argv[1], 1U, 0U, USBH_HID_KBD_LED_MASK, &mask) != RTK_SUCCESS)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHHID=led,<mask>, mask: 0..%d or 0x0..0x%02x\n", USBH_HID_KBD_LED_MASK, USBH_HID_KBD_LED_MASK);
 		return -RTK_ERR_BADARG;
 	}
 
@@ -507,20 +572,24 @@ static int hid_cmd_led(u16 argc, char *argv[])
 		/* No Interrupt OUT endpoint, the case of most keyboards */
 		ret = usbh_hid_set_report(hid_app_itf, USBH_HID_REPORT_OUTPUT, 0U, hid_kbd_led, 1U);
 	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "LED %02x: %d\n", mask, ret);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "LED fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "LED 0x%02x\n", mask);
 
-	return ret;
+	return RTK_SUCCESS;
 }
 #endif
 
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
+#if (USBH_HID_APP == USBH_HID_APP_VENDOR)
 /* Send one vendor Output report from "tx[,<len>]", the device loops it back as an Input report */
 static int hid_cmd_vendor_tx(u16 argc, char *argv[])
 {
-	u32 len = 10U;
+	u32 len = USBH_HID_VENDOR_TX_LEN_DEFAULT;
 	int ret;
 
-	if ((argc > 2U) || ((argc == 2U) && (hid_parse_u32(argv[1], 1U, USBH_HID_VENDOR_PAYLOAD_LEN, &len) != RTK_SUCCESS))) {
+	if ((argc > 2U) || ((argc == 2U) && (hid_parse_u32(argv[1], 0U, 1U, USBH_HID_VENDOR_PAYLOAD_LEN, &len) != RTK_SUCCESS))) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHHID=tx[,<len>], len: 1..%d\n", USBH_HID_VENDOR_PAYLOAD_LEN);
 		return -RTK_ERR_BADARG;
 	}
@@ -539,36 +608,35 @@ static int hid_cmd_vendor_tx(u16 argc, char *argv[])
 	}
 	if (ret != RTK_SUCCESS) {
 		hid_vendor_expect_len = 0U;
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "TX fail %d\n", ret);
+		return -RTK_ERR_IO;
 	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Vendor TX %d bytes: %d\n", len, ret);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "TX %d bytes\n", len);
 
-	return ret;
+	return RTK_SUCCESS;
 }
 #endif
 
 static void hid_cmd_usage(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHHID=<cmd>[,<args>]\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  status       Show the interface in use, needs a HID device set up\n");
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  led,<mask>   Set the keyboard LEDs, mask 0..0x%02x: bit0 Num, bit1 Caps, bit2 Scroll Lock\n", USBH_HID_KBD_LED_MASK);
-#endif
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  tx[,<len>]   Send one Output report, Report ID 0x%02x, carrying len bytes of value len & 0xFF\n",
-			 USBH_HID_VENDOR_OUT_REPORT_ID);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "               len: 1..%d, default 10; the device loops it back as Input report 0x%02x\n",
-			 USBH_HID_VENDOR_PAYLOAD_LEN, USBH_HID_VENDOR_IN_REPORT_ID);
-#endif
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  help         Print this help\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  led,<mask>  Keyboard app: set the LEDs, mask 0..0x%02x (decimal or 0x hex)\n", USBH_HID_KBD_LED_MASK);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              bit0 Num, bit1 Caps, bit2 Scroll Lock, bit3 Compose, bit4 Kana\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  tx[,<len>]  Vendor app: send one Output report 0x%02x of len bytes of value len & 0xFF\n", USBH_HID_VENDOR_OUT_REPORT_ID);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              len 1..%d, default %d; the device loops it back as Input report 0x%02x\n", USBH_HID_VENDOR_PAYLOAD_LEN,
+			 USBH_HID_VENDOR_TX_LEN_DEFAULT, USBH_HID_VENDOR_IN_REPORT_ID);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status      Print the app and the interface in use\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help        Print this help\n");
 }
 
 static int hid_cmd(u16 argc, char *argv[])
 {
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
 	int ret;
 
-	if ((argc == 0U) || (_stricmp(argv[0], "help") == 0) || (_stricmp(argv[0], "?") == 0)) {
+	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
 		hid_cmd_usage();
-		return (argc == 0U) ? -RTK_ERR_BADARG : RTK_SUCCESS;
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 	/* Refused while the app is not running, the command stays callable while another app runs */
 	if (hid_app.state != USB_APP_STATE_RUNNING) {
@@ -576,27 +644,48 @@ static int hid_cmd(u16 argc, char *argv[])
 		return -RTK_ERR_IO;
 	}
 
+	if ((_stricmp(cmd, "status") != 0) && (_stricmp(cmd, "led") != 0) && (_stricmp(cmd, "tx") != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHHID=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
+#if (USBH_HID_APP != USBH_HID_APP_KEYBOARD)
+	if (_stricmp(cmd, "led") == 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+		return -RTK_ERR_BADARG;
+	}
+#endif
+#if (USBH_HID_APP != USBH_HID_APP_VENDOR)
+	if (_stricmp(cmd, "tx") == 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+		return -RTK_ERR_BADARG;
+	}
+#endif
+
 	/* The class API is called under the lock the teardown takes, see hid_state_mutex */
 	rtos_mutex_take(hid_state_mutex, RTOS_MAX_TIMEOUT);
-	if ((hid_stack_ready == 0U) || (hid_app_itf == 0xFFU)) {
-		rtos_mutex_give(hid_state_mutex);
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "No HID device\n");
-		return -RTK_ERR_IO;
-	}
-
-	if (_stricmp(argv[0], "status") == 0) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "App %d, itf idx %d\n", CONFIG_USBH_HID_APP, hid_app_itf);
-		ret = RTK_SUCCESS;
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_KEYBOARD)
-	} else if (_stricmp(argv[0], "led") == 0) {
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHHID=status\n");
+			ret = -RTK_ERR_BADARG;
+		} else {
+			RTK_LOGS(TAG, RTK_LOG_INFO, "app: %d\n", USBH_HID_APP);
+			RTK_LOGS(TAG, RTK_LOG_INFO, "device: %s\n", ((hid_stack_ready != 0U) && (hid_app_itf != 0xFFU)) ? "attached" : "detached");
+			RTK_LOGS(TAG, RTK_LOG_INFO, "itf: %d\n", hid_app_itf);
+			ret = RTK_SUCCESS;
+		}
+	} else if ((hid_stack_ready == 0U) || (hid_app_itf == 0xFFU)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
+		ret = -RTK_ERR_IO;
+#if (USBH_HID_APP == USBH_HID_APP_KEYBOARD)
+	} else if (_stricmp(cmd, "led") == 0) {
 		ret = hid_cmd_led(argc, argv);
 #endif
-#if (CONFIG_USBH_HID_APP == USBH_HID_APP_VENDOR)
-	} else if (_stricmp(argv[0], "tx") == 0) {
+#if (USBH_HID_APP == USBH_HID_APP_VENDOR)
+	} else if (_stricmp(cmd, "tx") == 0) {
 		ret = hid_cmd_vendor_tx(argc, argv);
 #endif
 	} else {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHHID=help\n", argv[0]);
+		/* Every sub command is taken above */
 		ret = -RTK_ERR_BADARG;
 	}
 	rtos_mutex_give(hid_state_mutex);
@@ -605,7 +694,7 @@ static int hid_cmd(u16 argc, char *argv[])
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void hid_cmd_at(u16 argc, char **argv)
+static void hid_atcmd(u16 argc, char **argv)
 {
 	int ret = hid_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
@@ -645,7 +734,7 @@ static void hid_stack_deinit(void)
 	rtos_mutex_give(hid_state_mutex);
 }
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 /**
   * @brief  Hot-plug worker thread.
   *
@@ -751,7 +840,7 @@ static void example_usbh_hid_hotplug_thread(void *param)
 	usb_app_ctx_leave(&hid_app);
 	rtos_task_delete(NULL);
 }
-#endif /* CONFIG_USBH_HID_HOTPLUG */
+#endif /* USBH_HID_HOTPLUG */
 
 /**
   * @brief  Bring up the USB host stack, then start the hotplug thread
@@ -775,7 +864,7 @@ static int hid_start(void)
 		}
 	}
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	ret = rtos_sema_create(&hid_ctx.detach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create detach sema fail\n");
@@ -804,7 +893,7 @@ static int hid_start(void)
 	}
 	hid_stack_ready = 1U;
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	/* Created last: it owns the stack once running, so nothing after it can fail */
 	ret = rtos_task_create(&hid_ctx.hotplug_task, "usbh_hid_hotplug_thread",
 						   example_usbh_hid_hotplug_thread, NULL,
@@ -825,7 +914,7 @@ usb_deinit_exit:
 	usbh_deinit();
 
 free_sema_exit:
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	rtos_sema_delete(hid_ctx.detach_sema);
 	hid_ctx.detach_sema = NULL;
 #endif
@@ -886,7 +975,7 @@ int example_usbh_hid_stop(void)
 		return usb_app_ctx_wait_idle(&hid_app);
 	}
 
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	/* Hotplug thread: parked on detach, or inside a rebuild that checks quit */
 	rtos_sema_give(hid_ctx.detach_sema);
 	if (usb_app_ctx_join(&hid_app, 1U) != RTK_SUCCESS) {
@@ -898,7 +987,7 @@ int example_usbh_hid_stop(void)
 
 	/* No worker is left. The stack is down already if the hotplug thread left mid-rebuild. */
 	hid_stack_deinit();
-#if CONFIG_USBH_HID_HOTPLUG
+#if USBH_HID_HOTPLUG
 	rtos_sema_delete(hid_ctx.detach_sema);
 	hid_ctx.detach_sema = NULL;
 #endif
