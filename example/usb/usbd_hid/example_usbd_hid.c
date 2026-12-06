@@ -48,14 +48,28 @@
 #endif
 #define HID_CONSTANT_LOOP                        10
 
-// The AT command: the mouse report or the vendor report, headset and keyboard have none
+// The AT command sends a report: the mouse report or the vendor report, headset and keyboard have none
 #if (HID_MOUSE_CMD && defined(CONFIG_USBD_HID_MOUSE)) || HID_VENDOR_CMD
 #define HID_SHELL_CMD_EN                         1
 #else
 #define HID_SHELL_CMD_EN                         0
 #endif
 
-// hid_transmit_report() is referenced by the shell commands, by the constant
+// Device type printed by AT+USBDHID=status
+#if defined(CONFIG_USBD_HID_MOUSE)
+#define HID_TYPE_NAME                            "mouse"
+#elif defined(CONFIG_USBD_HID_HEADSET)
+#define HID_TYPE_NAME                            "headset"
+#elif defined(CONFIG_USBD_HID_VENDOR)
+#define HID_TYPE_NAME                            "vendor"
+#else
+#define HID_TYPE_NAME                            "keyboard"
+#endif
+
+// Vendor tx: length when the command gives none
+#define HID_VENDOR_TX_LEN_DEFAULT                10U
+
+// hid_transmit_report() is referenced by the report commands, by the constant
 // data test and by the vendor loopback only
 #if HID_CONSTANT_DATA || HID_SHELL_CMD_EN || HID_VENDOR_LOOPBACK
 #define HID_TX_EN                                1
@@ -117,10 +131,8 @@ static void hid_cb_received(u8 *buf, u32 len);
 #endif
 static void hid_cb_status_changed(u8 old_status, u8 status);
 
-#if HID_SHELL_CMD_EN
 static int hid_cmd(u16 argc, char *argv[]);
-static void hid_cmd_at(u16 argc, char **argv);
-#endif
+static void hid_atcmd(u16 argc, char **argv);
 
 #if HID_TX_EN
 static int hid_transmit_report(const void *data);
@@ -242,13 +254,11 @@ static const usbd_hid_cb_t hid_usr_cb = {
 
 /* Exported variables --------------------------------------------------------*/
 
-#if HID_SHELL_CMD_EN
 /* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t usbd_hid_cmd_table[] = {
-	{"+USBDHID", hid_cmd_at},
+const log_item_t hid_cmd_table[] = {
+	{"+USBDHID", hid_atcmd},
 };
-#endif
 
 /* Private functions ---------------------------------------------------------*/
 
@@ -439,28 +449,28 @@ static int hid_parse_s32(const char *str, s32 min, s32 max, s32 *val)
 #endif
 #endif  //HID_MOUSE_CMD
 
-#if HID_SHELL_CMD_EN
 static void hid_cmd_usage(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBDHID=<cmd>[,<args>]\n");
-#ifdef CONFIG_USBD_HID_MOUSE
+#if HID_MOUSE_CMD && defined(CONFIG_USBD_HID_MOUSE)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "        Send one mouse report. left/right/middle: 0|1 (1 = pressed)\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "        x/y/wheel: relative move -127..127; omitted args are 0. Needs the host to have configured the device\n");
-#else
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  tx[,<len>]  Send one vendor Input report, Report ID 0x%02x, carrying len bytes of value len & 0xFF\n",
-			 USBD_HID_VENDOR_IN_REPORT_ID);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "        len: 1..%d, default 10, the rest of the report is 0. Needs the host to have configured the device\n",
-			 USBD_HID_VENDOR_REPORT_PAYLOAD_LEN);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              Send one report. left/right/middle 0|1 (1 = pressed),\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              x/y/wheel relative move -127..127, omitted args are 0\n");
 #endif
-	RTK_LOGS(TAG, RTK_LOG_INFO, "  help  Print this help\n");
+#if HID_VENDOR_CMD
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  tx[,<len>]  Send one Input report 0x%02x of len bytes of value len & 0xFF\n", USBD_HID_VENDOR_IN_REPORT_ID);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "              len 1..%d, default %d, the rest of the report is 0\n", USBD_HID_VENDOR_REPORT_PAYLOAD_LEN,
+			 HID_VENDOR_TX_LEN_DEFAULT);
+#endif
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status      Print the device type and the host state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help        Print this help\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "mouse needs the mouse build, tx the vendor build, see CONFIG_USBD_HID_*\n");
 }
-#endif // HID_SHELL_CMD_EN
 
 #if HID_MOUSE_CMD
 #ifdef CONFIG_USBD_HID_MOUSE
 
-/* Fill a mouse report from "mouse <left> [<right> <middle> <x> <y> <wheel>]", argv[0] being "mouse" */
+/* Fill a mouse report from "mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]", argv[0] being "mouse" */
 static int hid_parse_mouse(u16 argc, char *argv[], usbd_hid_mouse_data_t *data)
 {
 	s32 val[6] = {0};
@@ -492,15 +502,21 @@ static int hid_parse_mouse(u16 argc, char *argv[], usbd_hid_mouse_data_t *data)
 static int hid_cmd_mouse_data(u16 argc, char *argv[])
 {
 	usbd_hid_mouse_data_t data;
+	int ret;
 
 	if (hid_parse_mouse(argc, argv, &data) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDHID=mouse,<left>[,<right>,<middle>,<x>,<y>,<wheel>]\n");
 		return -RTK_ERR_BADARG;
 	}
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Send mouse data\n");
+	ret = hid_transmit_report(&data);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Mouse fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Mouse sent\n");
 
-	return hid_transmit_report(&data);
+	return RTK_SUCCESS;
 }
 #endif
 #endif  //HID_MOUSE_CMD
@@ -523,11 +539,12 @@ static int hid_parse_u32(const char *str, u32 min, u32 max, u32 *val)
 	return RTK_SUCCESS;
 }
 
-/* Send one vendor Input report from "tx [<len>]", argv[0] being "tx" */
+/* Send one vendor Input report from "tx[,<len>]", argv[0] being "tx" */
 static int hid_cmd_vendor_tx(u16 argc, char *argv[])
 {
 	u8 report[USBD_HID_VENDOR_REPORT_LEN];
-	u32 len = 10U;
+	u32 len = HID_VENDOR_TX_LEN_DEFAULT;
+	int ret;
 
 	if ((argc > 2U) ||
 		((argc == 2U) && (hid_parse_u32(argv[1], 1U, USBD_HID_VENDOR_REPORT_PAYLOAD_LEN, &len) != RTK_SUCCESS))) {
@@ -540,40 +557,63 @@ static int hid_cmd_vendor_tx(u16 argc, char *argv[])
 	report[0] = USBD_HID_VENDOR_IN_REPORT_ID;
 	memset((void *)&report[1], (int)(len & 0xFFU), len);
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Send vendor report, %u bytes of payload\n", len);
+	ret = hid_transmit_report(report);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "TX fail %d\n", ret);
+		return -RTK_ERR_IO;
+	}
+	RTK_LOGS(TAG, RTK_LOG_INFO, "TX %u bytes\n", len);
 
-	return hid_transmit_report(report);
+	return RTK_SUCCESS;
 }
 #endif // HID_VENDOR_CMD
 
-#if HID_SHELL_CMD_EN
 static int hid_cmd(u16 argc, char *argv[])
 {
-	if ((argc == 0U) || (_stricmp(argv[0], "help") == 0) || (_stricmp(argv[0], "?") == 0)) {
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
+
+	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
 		hid_cmd_usage();
-		return (argc == 0U) ? -RTK_ERR_BADARG : RTK_SUCCESS;
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 	/* Refused while the app is not running, a hotplug reinit is fine */
 	if (hid_app.state != USB_APP_STATE_RUNNING) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not running\n");
 		return -RTK_ERR_IO;
 	}
-#ifdef CONFIG_USBD_HID_MOUSE
-	if (_stricmp(argv[0], "mouse") == 0) {
+
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBDHID=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "type: %s\n", HID_TYPE_NAME);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "host: %s\n", (usbd_get_attach_status() == USBD_ATTACH_STATUS_ATTACHED) ? "attached" : "detached");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "stack: %s\n", (hid_stack_ready != 0U) ? "ready" : "down");
+		return RTK_SUCCESS;
+	}
+
+	if ((_stricmp(cmd, "mouse") != 0) && (_stricmp(cmd, "tx") != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDHID=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
+#if HID_MOUSE_CMD && defined(CONFIG_USBD_HID_MOUSE)
+	if (_stricmp(cmd, "mouse") == 0) {
 		return hid_cmd_mouse_data(argc, argv);
 	}
-#else
-	if (_stricmp(argv[0], "tx") == 0) {
+#endif
+#if HID_VENDOR_CMD
+	if (_stricmp(cmd, "tx") == 0) {
 		return hid_cmd_vendor_tx(argc, argv);
 	}
 #endif
 
-	RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBDHID=help\n", argv[0]);
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
 	return -RTK_ERR_BADARG;
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void hid_cmd_at(u16 argc, char **argv)
+static void hid_atcmd(u16 argc, char **argv)
 {
 	int ret = hid_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
@@ -583,7 +623,6 @@ static void hid_cmd_at(u16 argc, char **argv)
 		at_printf(ATCMD_ERROR_END_STR, (int)ret);
 	}
 }
-#endif // HID_SHELL_CMD_EN
 
 #if HID_TX_EN
 /**

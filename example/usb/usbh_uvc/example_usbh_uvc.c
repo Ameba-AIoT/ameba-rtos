@@ -29,27 +29,27 @@
 /* User Configurations */
 
 /* Supported application example: USBH_UVC_APP_SIMPLE, USBH_UVC_APP_VFS, USBH_UVC_APP_HTTPC */
-#define CONFIG_USBH_UVC_APP                        USBH_UVC_APP_SIMPLE
+#define USBH_UVC_APP                               USBH_UVC_APP_SIMPLE
 
 /* Supported formats: USBH_UVC_FORMAT_MJPEG, USBH_UVC_FORMAT_YUV,
  *                    USBH_UVC_FORMAT_H264, USBH_UVC_FORMAT_H265
  * Note: Users must verify which formats their specific camera supports and
  * adjust the definition below accordingly. */
-#define CONFIG_USBH_UVC_FORMAT_TYPE                USBH_UVC_FORMAT_MJPEG
+#define USBH_UVC_FORMAT_TYPE                       USBH_UVC_FORMAT_MJPEG
 
 /* USBH_UVC_APP_SIMPLE supports all formats. HTTPC and VFS both support MJPEG, H264 and H265
- * (H265 reuses the H264 ringbuffer streaming path). YUV is SIMPLE-only; VFS/HTTPC drop YUV frames. */
-#if ((CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_YUV) && (CONFIG_USBH_UVC_APP != USBH_UVC_APP_SIMPLE))
-#error "USBH_UVC_FORMAT_YUV is only supported by USBH_UVC_APP_SIMPLE. Select MJPEG, H264 or H265 for VFS/HTTPC, or set CONFIG_USBH_UVC_APP to USBH_UVC_APP_SIMPLE."
+ * (H265 reuses the H264 ring buffer streaming path). YUV is SIMPLE-only; VFS/HTTPC drop YUV frames. */
+#if ((USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_YUV) && (USBH_UVC_APP != USBH_UVC_APP_SIMPLE))
+#error "USBH_UVC_FORMAT_YUV is only supported by USBH_UVC_APP_SIMPLE. Select MJPEG, H264 or H265 for VFS/HTTPC, or set USBH_UVC_APP to USBH_UVC_APP_SIMPLE."
 #endif
 
 /* Target resolution and compression ratio.
  * If the specific camera device does not support
  * these values, the host stack will automatically select the closest match.
  * Always check the logs to confirm the actual parameters applied. */
-#define CONFIG_USBH_UVC_WIDTH                      1280
-#define CONFIG_USBH_UVC_HEIGHT                     720
-#define CONFIG_USBH_UVC_FRAME_RATE                 30
+#define USBH_UVC_WIDTH                             1280
+#define USBH_UVC_HEIGHT                            720
+#define USBH_UVC_FRAME_RATE                        30
 
 /* Frame buffer size in bytes
  * Size depends on format, resolution, and scene complexity.
@@ -76,51 +76,55 @@
  *                            1080p YUY2 @ 30 fps requires ~950 Mbps; use MJPEG or H264 instead.
  * Note: Increase this value if an oversize error occurs; Ensure the target hardware has
  *       sufficient heap memory for this buffer. */
-#define CONFIG_USBH_UVC_FRAME_BUF_SIZE             (170 * 1024)
+#define USBH_UVC_FRAME_BUF_SIZE                    (170 * 1024)
 
 /* Most cameras have a single video stream interface, so use default 0.
  * If the camera supports dual streams, set this to 0 or 1.
  * Note: Current protocol stack supports a maximum of 2 video stream in HW UVC. */
-#define CONFIG_USBH_UVC_STREAM_INDEX               0
+#define USBH_UVC_STREAM_INDEX                      0
 
 /* Hot plug / memory leak test */
-#define CONFIG_USBH_UVC_HOT_PLUG                   1
+#define USBH_UVC_HOT_PLUG                          1
 
 /* Check image data validity (0: Disable, 1: Enable) */
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
-#define CONFIG_USBH_UVC_CHECK_MJEPG_DATA           1
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#define USBH_UVC_CHECK_MJEPG_DATA                  1
 #else
-#define CONFIG_USBH_UVC_CHECK_MJEPG_DATA           0
+#define USBH_UVC_CHECK_MJEPG_DATA                  0
 #endif
 
-/* Number of frames to capture in the loop */
-#define CONFIG_USBH_UVC_LOOP                       200
+/* Number of frames to capture in the loop. SIMPLE runs it as one cycle of a long run:
+ * set param -> start -> capture -> stop, then again on the same device until it is gone. */
+#define USBH_UVC_LOOP                              200
 
 /* Maximum continuous error count before stopping */
-#define CONFIG_USBH_UVC_MAX_FAIL_COUNT             5
+#define USBH_UVC_MAX_FAIL_COUNT                    5
 
-#define CONFIG_USBH_UVC_INIT_THREAD_PRIORITY           1
-#define CONFIG_USBH_UVC_ATTACH_THREAD_PRIORITY         1
-#define CONFIG_USBH_UVC_MAIN_THREAD_PRIORITY           3
-#define CONFIG_USBH_UVC_HOTPLUG_THREAD_PRIORITY        6
-#define CONFIG_USBH_UVC_TEST_THREAD_PRIORITY           4
-#define CONFIG_USBH_UVC_VFS_THREAD_PRIORITY            1
-#define CONFIG_USBH_UVC_HTTPC_THREAD_PRIORITY          2
+/* SIMPLE long run: idle time between a stop and the next cycle, also the back-off of a failed cycle */
+#define USBH_UVC_CYCLE_DELAY_MS                    1000U
+
+#define USBH_UVC_INIT_THREAD_PRIORITY                  1
+#define USBH_UVC_ATTACH_THREAD_PRIORITY                1
+#define USBH_UVC_MAIN_THREAD_PRIORITY                  3
+#define USBH_UVC_HOTPLUG_THREAD_PRIORITY               6
+#define USBH_UVC_TEST_THREAD_PRIORITY                  4
+#define USBH_UVC_VFS_THREAD_PRIORITY                   1
+#define USBH_UVC_HTTPC_THREAD_PRIORITY                 2
 // Thread stack sizes
-#define CONFIG_USBH_UVC_INIT_THREAD_STACK_SIZE           768U
-#define CONFIG_USBH_UVC_ATTACH_THREAD_STACK_SIZE         768U
-#define CONFIG_USBH_UVC_MAIN_TASK_STACK_SIZE             1024U
-#define CONFIG_USBH_UVC_HOTPLUG_THREAD_STACK_SIZE        768U
-#define CONFIG_USBH_UVC_TEST_THREAD_STACK_SIZE           768U
-#define CONFIG_USBH_UVC_VFS_THREAD_STACK_SIZE            3584U
-#define CONFIG_USBH_UVC_HTTPC_THREAD_STACK_SIZE          5200U
+#define USBH_UVC_INIT_THREAD_STACK_SIZE                  768U
+#define USBH_UVC_ATTACH_THREAD_STACK_SIZE                768U
+#define USBH_UVC_MAIN_TASK_STACK_SIZE                    1024U
+#define USBH_UVC_HOTPLUG_THREAD_STACK_SIZE               768U
+#define USBH_UVC_TEST_THREAD_STACK_SIZE                  1024U
+#define USBH_UVC_VFS_THREAD_STACK_SIZE                   3584U
+#define USBH_UVC_HTTPC_THREAD_STACK_SIZE                 5200U
 
 #if USBH_UVC_USE_HW
 /* HW UVC IRQ PRIORITY*/
-#define CONFIG_USBH_UVC_HW_IRQ_PRIORITY            INT_PRI_LOWEST
+#define USBH_UVC_HW_IRQ_PRIORITY                   INT_PRI_LOWEST
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 #include "vfs.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -131,16 +135,16 @@
 #define USBH_UVC_VFS_VIDEO_SIZE          (2 * 1024 * 1024)
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #include "httpc/httpc.h"
 #include "lwipconf.h"
 #include "lwip_netconf.h"
 
-/* HTTPC buffer mode: 0 = ringbuffer (per-frame MJPEG / streamed H264/H265), 1 = PSRAM.
+/* HTTPC buffer mode: 0 = ring buffer (per-frame MJPEG / streamed H264/H265), 1 = PSRAM.
  * The PSRAM path accumulates one continuous elementary stream and only handles H264/H265,
  * so mode 1 is used only for H264/H265 under HW UVC. MJPEG is ALWAYS uploaded per-frame via
- * the ringbuffer path (mode 0), even with HW UVC -- the PSRAM path has no per-JPEG framing. */
-#if (USBH_UVC_USE_HW && (CONFIG_USBH_UVC_FORMAT_TYPE != USBH_UVC_FORMAT_MJPEG))
+ * the ring buffer path (mode 0), even with HW UVC -- the PSRAM path has no per-JPEG framing. */
+#if (USBH_UVC_USE_HW && (USBH_UVC_FORMAT_TYPE != USBH_UVC_FORMAT_MJPEG))
 #define USBH_UVC_HTTPC_BUFFER_MODE       1
 #else
 #define USBH_UVC_HTTPC_BUFFER_MODE       0
@@ -174,7 +178,7 @@
 /* User Configurations */
 
 /* Fixed workers joined through uvc_app: the attach thread, plus the hotplug thread */
-#if CONFIG_USBH_UVC_HOT_PLUG
+#if USBH_UVC_HOT_PLUG
 #define USBH_UVC_WORKERS                        2U
 #else
 #define USBH_UVC_WORKERS                        1U
@@ -183,7 +187,7 @@
 /* Bound on joining one worker in a teardown. The frame worker joins its HTTPC upload thread,
    which may sit in one connect or response read of USBH_UVC_HTTPC_TIMEOUT seconds, and the
    hotplug thread may be joining the frame worker. */
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #define USBH_UVC_TEST_JOIN_TIMEOUT_MS           (USB_APP_JOIN_TIMEOUT_MS + 2U * USBH_UVC_HTTPC_TIMEOUT * 1000U)
 #else
 #define USBH_UVC_TEST_JOIN_TIMEOUT_MS           USB_APP_JOIN_TIMEOUT_MS
@@ -201,6 +205,7 @@ static void uvc_cb_attached(void);
 static void uvc_cb_detached(void);
 static void uvc_cb_setup(void);
 static void uvc_cb_setparam(int status);
+static void uvc_atcmd(u16 argc, char **argv);
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -245,8 +250,14 @@ static __IO u8 uvc_task_exiting = 0;
 
 static u64 rx_total_bytes;	/* total received bytes since rx_start; counted once per frame in the capture loop */
 static u32 rx_start;
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+/* Long run totals, kept across hotplug: cycles run, those that captured all frames, and the frames */
+static u32 uvc_cycle_cnt;
+static u32 uvc_cycle_pass;
+static u32 uvc_frame_total;
+#endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 static rtos_sema_t uvc_vfs_save_img_sema = NULL;
 static u8 uvc_vfs_is_init = 0;
 /* Liveness flag the owner thread spins on before freeing what the worker uses, so
@@ -256,14 +267,14 @@ static u8 uvc_vfs_is_init = 0;
 static volatile u8 uvc_vfs_thread_alive = 0;
 static u32 uvc_buf_size = 0;
 static RingBuffer *uvc_rb;
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
 /* Sequential JPEG file index; only the MJPEG VFS thread writes per-frame files.
  * The H264 VFS thread streams to a single file and never uses this counter. */
 static int uvc_vfs_img_file_no = 0;
 #endif
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 /* Two independent signals, both matter for hot-plug:
  *
  *   thread_alive - set at thread creation in uvc_httpc_start(), cleared by the worker thread
@@ -276,7 +287,7 @@ static int uvc_vfs_img_file_no = 0;
  *     thread has finished. Declared only for the mode0 / MJPEG builds that gate capture. */
 /* Spun on by other threads, see uvc_vfs_thread_alive for why this is volatile. */
 static volatile u8 uvc_httpc_thread_alive = 0;
-#if ((USBH_UVC_HTTPC_BUFFER_MODE == 0) || (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG))
+#if ((USBH_UVC_HTTPC_BUFFER_MODE == 0) || (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG))
 static u8 uvc_httpc_connected = 0;
 #endif
 static char uvc_httpc_server_ip[48] = USBH_UVC_HTTPC_SERVER;
@@ -290,18 +301,18 @@ static char upload_request[] =
 static char body_end[] =
 	"\r\n--%s--\r\n";
 
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
 /* MJPEG: frame-by-frame upload via sema signal */
 static rtos_sema_t uvc_httpc_save_img_sema = NULL;
 static u8 uvc_httpc_img_file_no = 0;
 static u32 uvc_buf_size = 0;
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 0)
-/* Ringbuffer mode: uvc_rb needed by img_prepare ringbuffer branch,
+/* Ring buffer mode: uvc_rb needed by img_prepare ring buffer branch,
  * which is compiled when BUFFER_MODE==0 regardless of format type. */
 static RingBuffer *uvc_rb;
 #endif
 #elif (USBH_UVC_HTTPC_BUFFER_MODE == 0)
-/* Ringbuffer mode: H264 streaming + MJPEG per-frame upload.
+/* Ring buffer mode: H264 streaming + MJPEG per-frame upload.
  * uvc_buf_size and uvc_httpc_save_img_sema needed by MJPEG path
  * in uvc_img_prepare when fmt_type != H264. */
 static RingBuffer *uvc_rb;
@@ -320,16 +331,16 @@ static rtos_sema_t uvc_httpc_done_sema = NULL;
 #endif
 
 /* uvc_buf is referenced whenever frames pass through a local frame buffer:
- *   - VFS: single-image (MJPEG) buffer / H264 ringbuffer backing store
- *   - HTTPC ringbuffer mode (USBH_UVC_HTTPC_BUFFER_MODE == 0): MJPEG buffer / H264 ringbuffer
+ *   - VFS: single-image (MJPEG) buffer / H264 ring buffer backing store
+ *   - HTTPC ring buffer mode (USBH_UVC_HTTPC_BUFFER_MODE == 0): MJPEG buffer / H264 ring buffer
  *   - HTTPC MJPEG: the MJPEG upload thread copies each frame into uvc_buf and uploads it,
  *     regardless of buffer mode (it has no PSRAM branch).
  * The only case that never touches uvc_buf is HTTPC PSRAM mode (BUFFER_MODE == 1, HW UVC)
  * streaming H264, which writes directly to PSRAM, so it must not be compiled there. */
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS) || \
-    ((CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC) && \
-     ((USBH_UVC_HTTPC_BUFFER_MODE == 0) || (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)))
-static u8 uvc_buf[CONFIG_USBH_UVC_FRAME_BUF_SIZE] USB_DMA_ALIGNED;
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS) || \
+    ((USBH_UVC_APP == USBH_UVC_APP_HTTPC) && \
+     ((USBH_UVC_HTTPC_BUFFER_MODE == 0) || (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)))
+static u8 uvc_buf[USBH_UVC_FRAME_BUF_SIZE] USB_DMA_ALIGNED;
 #endif
 
 static const usbh_config_t usbh_cfg = {
@@ -341,8 +352,8 @@ static const usbh_config_t usbh_cfg = {
 	.tick_source = USBH_SW_TICK,
 #endif
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = CONFIG_USBH_UVC_MAIN_TASK_STACK_SIZE,
-	.main_task_priority = CONFIG_USBH_UVC_MAIN_THREAD_PRIORITY,
+	.main_task_stack_size = USBH_UVC_MAIN_TASK_STACK_SIZE,
+	.main_task_priority = USBH_UVC_MAIN_THREAD_PRIORITY,
 #if defined(CONFIG_AMEBAGREEN2)
 	/*FIFO total 1024 DWORD, resv 12 DWORD for DMA*/
 	.rx_fifo_depth = 500U,
@@ -367,9 +378,9 @@ static const usbh_config_t usbh_cfg = {
 };
 
 static const usbh_uvc_config_t uvc_cfg = {
-	.frame_buf_size = CONFIG_USBH_UVC_FRAME_BUF_SIZE,
+	.frame_buf_size = USBH_UVC_FRAME_BUF_SIZE,
 #if USBH_UVC_USE_HW
-	.hw_isr_pri = CONFIG_USBH_UVC_HW_IRQ_PRIORITY,
+	.hw_isr_pri = USBH_UVC_HW_IRQ_PRIORITY,
 #endif
 };
 
@@ -406,7 +417,7 @@ static void uvc_cb_attached(void)
 static void uvc_cb_detached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
-#if CONFIG_USBH_UVC_HOT_PLUG
+#if USBH_UVC_HOT_PLUG
 	rtos_sema_give(uvc_detach_sema);
 #endif
 }
@@ -454,7 +465,7 @@ static void uvc_img_prepare(usbh_uvc_frame_t *frame)
 {
 	u32 len = frame->byteused;
 
-#if CONFIG_USBH_UVC_CHECK_MJEPG_DATA
+#if USBH_UVC_CHECK_MJEPG_DATA
 	//some camera may pad 0 to the end of image
 	if (len == 0U) {
 		return;
@@ -478,14 +489,14 @@ static void uvc_img_prepare(usbh_uvc_frame_t *frame)
 	}
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
 	/* SIMPLE: no local processing. Throughput is accounted for in the capture loop. */
 	(void)len;
 #endif
 
-#if ((CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC) || (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS))
+#if ((USBH_UVC_APP == USBH_UVC_APP_HTTPC) || (USBH_UVC_APP == USBH_UVC_APP_VFS))
 	if (rtos_mutex_take(uvc_buf_mutex, 1000U / uvc_s_ctx.frame_rate / 2U + 50U) == RTK_SUCCESS) {
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 		/* PSRAM mode: H264 H265 only — write frames to PSRAM buffer for batch upload */
 		if ((uvc_httpc_psramp_base != NULL) &&
@@ -505,8 +516,8 @@ static void uvc_img_prepare(usbh_uvc_frame_t *frame)
 
 		rtos_mutex_give(uvc_buf_mutex);
 #else
-		/* Ringbuffer mode:
-		 * - H264/H265: write to ringbuffer for streaming upload
+		/* Ring buffer mode:
+		 * - H264/H265: write to ring buffer for streaming upload
 		 * - MJPEG: copy to uvc_buf + signal httpc thread for per-frame upload
 		 * - YUV: not supported in HTTPC, drop frame */
 		if ((uvc_s_ctx.fmt_type == USBH_UVC_FORMAT_H264) ||
@@ -521,7 +532,7 @@ static void uvc_img_prepare(usbh_uvc_frame_t *frame)
 			rtos_mutex_give(uvc_buf_mutex);
 			rtos_sema_give(uvc_httpc_save_img_sema);
 		}
-		/* YUV not supported in HTTPC ringbuffer mode: drop frame */
+		/* YUV not supported in HTTPC ring buffer mode: drop frame */
 #endif
 #else
 		if ((uvc_s_ctx.fmt_type == USBH_UVC_FORMAT_H264) ||
@@ -542,9 +553,9 @@ static void uvc_img_prepare(usbh_uvc_frame_t *frame)
 #endif
 }
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
 static void example_usbh_uvc_vfs_thread(void *param)
 {
 	char path[128] = {0};
@@ -623,7 +634,7 @@ static void example_usbh_uvc_vfs_thread(void *param)
 	UNUSED(param);
 
 	uvc_vfs_is_init = 1U;
-	uvc_rb = RingBuffer_Create(uvc_buf, CONFIG_USBH_UVC_FRAME_BUF_SIZE, LOCAL_RINGBUFF, 0);
+	uvc_rb = RingBuffer_Create(uvc_buf, USBH_UVC_FRAME_BUF_SIZE, LOCAL_RINGBUFF, 0);
 	buffer_h264 = rtos_mem_zmalloc(USBH_UVC_VFS_WRITE_SIZE);
 	if ((uvc_rb == NULL) || (buffer_h264 == NULL)) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "VFS buf alloc fail\n");
@@ -640,7 +651,7 @@ static void example_usbh_uvc_vfs_thread(void *param)
 
 	prefix = vfs_get_prefix(VFS_TARGET_SD);
 
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
 	snprintf(filename, sizeof(filename), "stream.h265");
 #else
 	snprintf(filename, sizeof(filename), "stream.h264");
@@ -705,7 +716,7 @@ static int uvc_vfs_start(void)
 	int ret = RTK_SUCCESS;
 	rtos_task_t task;
 
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
 	/* Restart JPEG file numbering each run (img0, img1, ...); overwrites the
 	 * previous run's files on the SD card. */
 	uvc_vfs_img_file_no = 0;
@@ -720,7 +731,7 @@ static int uvc_vfs_start(void)
 	   under SMP, may run and leave on another core before this thread gets back here */
 	uvc_vfs_thread_alive = 1U;
 	ret = rtos_task_create(&task, "usbh_uvc_vfs_thread", example_usbh_uvc_vfs_thread, NULL,
-						   CONFIG_USBH_UVC_VFS_THREAD_STACK_SIZE, CONFIG_USBH_UVC_VFS_THREAD_PRIORITY);
+						   USBH_UVC_VFS_THREAD_STACK_SIZE, USBH_UVC_VFS_THREAD_PRIORITY);
 
 	if (ret != RTK_SUCCESS) {
 		uvc_vfs_thread_alive = 0U;
@@ -748,9 +759,9 @@ static void uvc_vfs_stop(void)
 }
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
 
 /*
 	"POST /cgi-bin/submit.py HTTP/1.1\r\n"
@@ -935,7 +946,7 @@ static void example_usbh_uvc_httpc_thread(void *param)
 	u32 post_end1_length;
 	u32 ticknow = 0U;
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
 	char filename[32] = "stream.h265";
 #else
 	char filename[32] = "stream.h264";
@@ -1077,8 +1088,8 @@ exit:
 	rtos_task_delete(NULL);
 
 #else
-	/* Ringbuffer mode: stream upload frame by frame (H264) or image by image (non-H264) */
-	uvc_rb = RingBuffer_Create(uvc_buf, CONFIG_USBH_UVC_FRAME_BUF_SIZE, LOCAL_RINGBUFF, 0);
+	/* Ring buffer mode: stream upload frame by frame (H264) or image by image (non-H264) */
+	uvc_rb = RingBuffer_Create(uvc_buf, USBH_UVC_FRAME_BUF_SIZE, LOCAL_RINGBUFF, 0);
 	buffer_h264 = rtos_mem_zmalloc(USBH_UVC_HTTPC_WRITE_SIZE);
 	if ((uvc_rb == NULL) || (buffer_h264 == NULL)) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "%s: buf alloc fail\n", USBH_UVC_HTTP_TAG);
@@ -1125,7 +1136,7 @@ exit:
 	memset((void *)post_end1, 0x0, sizeof(post_end1));
 	post_end1_length = content_length = snprintf(post_end1, sizeof(post_end1), body_end, _boundary);
 	memset((void *)post_end, 0x0, sizeof(post_end));
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_H265)
 	content_length += snprintf(post_end, sizeof(post_end), upload_request, _boundary, "stream.h265");
 #else
 	content_length += snprintf(post_end, sizeof(post_end), upload_request, _boundary, "stream.h264");
@@ -1266,7 +1277,7 @@ static int uvc_httpc_start(void)
 	}
 #endif
 	ret = rtos_task_create(&task, "usbh_uvc_httpc_thread", example_usbh_uvc_httpc_thread, NULL,
-						   CONFIG_USBH_UVC_HTTPC_THREAD_STACK_SIZE, CONFIG_USBH_UVC_HTTPC_THREAD_PRIORITY);
+						   USBH_UVC_HTTPC_THREAD_STACK_SIZE, USBH_UVC_HTTPC_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 		rtos_sema_delete(uvc_httpc_done_sema);
@@ -1284,7 +1295,7 @@ static int uvc_httpc_start(void)
 		 * capture starts, so uvc_test()'s post-capture wait and uvc_httpc_stop() reliably
 		 * block until the thread exits. The thread clears it at its exit: path. Set here
 		 * (not after connect) so a never-reachable server no longer makes those waits fall
-		 * through. Applies to every mode: the mode0 (ringbuffer/MJPEG) worker and the mode1
+		 * through. Applies to every mode: the mode0 (ring buffer/MJPEG) worker and the mode1
 		 * (PSRAM) worker all clear thread_alive as their last act before self-deleting. */
 		uvc_httpc_thread_alive = 1U;
 	}
@@ -1379,7 +1390,7 @@ static int uvc_teardown(u32 workers)
 	uvc_task_exiting = 1U;
 	/* Attach thread: parked on attach. Hotplug thread: parked on detach, or inside a rebuild that checks quit. */
 	rtos_sema_give(uvc_attach_sema);
-#if CONFIG_USBH_UVC_HOT_PLUG
+#if USBH_UVC_HOT_PLUG
 	rtos_sema_give(uvc_detach_sema);
 #endif
 	/* Not usb_app_ctx_join(): the hotplug thread may itself be joining the frame worker */
@@ -1396,7 +1407,7 @@ static int uvc_teardown(u32 workers)
 		   usbh_uvc_get_frame(), then wake the start and set_param waits of the frame worker */
 		rtos_time_delay_ms(200);
 		if (uvc_stack_ready != 0U) {
-			usbh_uvc_stop(CONFIG_USBH_UVC_STREAM_INDEX);
+			usbh_uvc_stop(USBH_UVC_STREAM_INDEX);
 		}
 		rtos_sema_give(uvc_start_sema);
 		uvc_setparam_status = -RTK_ERR_IO;
@@ -1425,7 +1436,24 @@ static int uvc_teardown(u32 workers)
 	return RTK_SUCCESS;
 }
 
-#if CONFIG_USBH_UVC_HOT_PLUG
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+/**
+  * @brief  Schedule the next long run cycle on the device in place
+  * @note   Waits the cycle delay first, then gives the start sema the setup callback gives, unless
+  *         a detach began meanwhile: the hotplug thread then wakes the worker itself, to leave.
+  * @retval None
+  */
+static void uvc_cycle_retry(void)
+{
+	rtos_time_delay_ms(USBH_UVC_CYCLE_DELAY_MS);
+	if (uvc_task_exiting == 0U) {
+		rtos_sema_give(uvc_start_sema);
+	}
+}
+
+#endif
+
+#if USBH_UVC_HOT_PLUG
 /**
  * Hotplug handling:
  * 1) Set uvc_task_exiting flag so uvc_test checks it on next loop iteration.
@@ -1479,7 +1507,7 @@ static void example_usbh_uvc_hotplug_thread(void *param)
 			 * returns NULL immediately (stream_state != ACTIVE), so uvc_test observes
 			 * uvc_task_exiting and exits. The stream resources themselves are kept and
 			 * freed later by usbh_uvc_deinit(). */
-			usbh_uvc_stop(CONFIG_USBH_UVC_STREAM_INDEX);
+			usbh_uvc_stop(USBH_UVC_STREAM_INDEX);
 
 			/* Wake uvc_test if it is waiting for the next attach in the outer loop. */
 			rtos_sema_give(uvc_start_sema);
@@ -1487,7 +1515,7 @@ static void example_usbh_uvc_hotplug_thread(void *param)
 			   device never delivers: it would otherwise hold the join for up to 5 s. */
 			uvc_setparam_status = -RTK_ERR_IO;
 			rtos_sema_give(uvc_setparam_sema);
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC) && (USBH_UVC_HTTPC_BUFFER_MODE == 0)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC) && (USBH_UVC_HTTPC_BUFFER_MODE == 0)
 			/* MJPEG upload thread runs while(1); give its sema so it checks uvc_task_exiting and exits. */
 			if (uvc_httpc_save_img_sema != NULL) {
 				rtos_sema_give(uvc_httpc_save_img_sema);
@@ -1618,10 +1646,10 @@ static void example_usbh_uvc_test(void *param)
 			goto exit;
 		}
 
-		uvc_s_ctx.fmt_type = CONFIG_USBH_UVC_FORMAT_TYPE;
-		uvc_s_ctx.width = CONFIG_USBH_UVC_WIDTH;
-		uvc_s_ctx.height = CONFIG_USBH_UVC_HEIGHT;
-		uvc_s_ctx.frame_rate = CONFIG_USBH_UVC_FRAME_RATE;
+		uvc_s_ctx.fmt_type = USBH_UVC_FORMAT_TYPE;
+		uvc_s_ctx.width = USBH_UVC_WIDTH;
+		uvc_s_ctx.height = USBH_UVC_HEIGHT;
+		uvc_s_ctx.frame_rate = USBH_UVC_FRAME_RATE;
 		/* frame_buf_size is configured once via uvc_cfg at usbh_uvc_init(); the
 		 * frame buffers for every stream are already allocated by then. */
 
@@ -1641,7 +1669,7 @@ static void example_usbh_uvc_test(void *param)
 			break;
 		case USBH_UVC_FORMAT_H265:
 			/* H.265 is fully supported: SIMPLE stream, VFS save (stream.h265) and HTTPC
-			 * upload (mode0 ringbuffer) all reuse the H.264 code path. */
+			 * upload (mode0 ring buffer) all reuse the H.264 code path. */
 			fmt_name = "H265";
 			break;
 		default:
@@ -1650,7 +1678,7 @@ static void example_usbh_uvc_test(void *param)
 			break;
 		}
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Start vfs service\n");
 		ret = uvc_vfs_start();
 		if (ret != 0) {
@@ -1667,11 +1695,11 @@ static void example_usbh_uvc_test(void *param)
 		}
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Start %s client (PSRAM buffer mode)\n", USBH_UVC_HTTP_TAG);
 #else
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Start %s client (ringbuffer mode)\n", USBH_UVC_HTTP_TAG);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Start %s client (ring buffer mode)\n", USBH_UVC_HTTP_TAG);
 #endif
 		ret = uvc_httpc_start();
 		if (ret != 0) {
@@ -1696,12 +1724,24 @@ static void example_usbh_uvc_test(void *param)
 		 * To switch parameters (fmt_type/width/height/frame_rate):
 		 * usbh_uvc_stop -> update uvc_s_ctx fields -> usbh_uvc_set_param -> [wait sema] -> usbh_uvc_start */
 
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+		/* A set_param result that came after the last cycle gave up waiting must not answer this one */
+		rtos_sema_take(uvc_setparam_sema, 0);
+		if (uvc_task_exiting != 0U) {
+			goto exit;
+		}
+#endif
 		/* Trigger the UVC parameter setting process */
-		ret = usbh_uvc_set_param(&uvc_s_ctx, CONFIG_USBH_UVC_STREAM_INDEX);
+		ret = usbh_uvc_set_param(&uvc_s_ctx, USBH_UVC_STREAM_INDEX);
 		/* Check if the request itself failed immediately */
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set param req: %d\n", ret);
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+			uvc_cycle_retry();
+			continue;
+#else
 			goto exit;
+#endif
 		}
 
 		/* Wait for the semaphore indicating the setting is actually completed */
@@ -1712,27 +1752,37 @@ static void example_usbh_uvc_test(void *param)
 					RTK_LOGS(TAG, RTK_LOG_ERROR, "Set paras err: %s %d*%d@%dfps status=%d\n",
 							 fmt_name, uvc_s_ctx.width, uvc_s_ctx.height, uvc_s_ctx.frame_rate, uvc_setparam_status);
 				}
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+				uvc_cycle_retry();
+				continue;
+#else
 				goto exit;
+#endif
 			}
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Set paras ok: %s %d*%d@%dfps\n",
 					 fmt_name, uvc_s_ctx.width, uvc_s_ctx.height, uvc_s_ctx.frame_rate);
 		} else {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set paras timeout: %s %d*%d@%dfps\n",
 					 fmt_name, uvc_s_ctx.width, uvc_s_ctx.height, uvc_s_ctx.frame_rate);
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+			uvc_cycle_retry();
+			continue;
+#else
 			goto exit;
+#endif
 		}
 
 		/* Begin ISOC transfer; state: READY -> ACTIVE. */
-		usbh_uvc_start(CONFIG_USBH_UVC_STREAM_INDEX);
+		usbh_uvc_start(USBH_UVC_STREAM_INDEX);
 		rx_start = SYSTIMER_TickGet();
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 		/* Save 2s stream.h264 to psram */
-		while ((img_cnt < (CONFIG_USBH_UVC_FRAME_RATE * 2)) && (uvc_task_exiting == 0U) && (uvc_httpc_psramp_full == 0U)) {
+		while ((img_cnt < (USBH_UVC_FRAME_RATE * 2)) && (uvc_task_exiting == 0U) && (uvc_httpc_psramp_full == 0U)) {
 #else
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
-		/* MJPEG: per-frame upload, stop after CONFIG_USBH_UVC_LOOP frames. */
-		while ((uvc_httpc_connected != 0U) && (img_cnt < CONFIG_USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+		/* MJPEG: per-frame upload, stop after USBH_UVC_LOOP frames. */
+		while ((uvc_httpc_connected != 0U) && (img_cnt < USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
 #else
 		/* H264/H265: continuous stream with a FIXED 2 MB Content-Length. The upload thread
 		 * clears uvc_httpc_connected once 2 MB has been sent, which stops this loop -- no
@@ -1740,10 +1790,10 @@ static void example_usbh_uvc_test(void *param)
 		while ((uvc_httpc_connected != 0U) && (uvc_task_exiting == 0U)) {
 #endif
 #endif
-#elif (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
-#if (CONFIG_USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
-		/* MJPEG: per-frame JPEG files, stop after CONFIG_USBH_UVC_LOOP frames. */
-		while ((uvc_vfs_is_init != 0U) && (img_cnt < CONFIG_USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
+#elif (USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_FORMAT_TYPE == USBH_UVC_FORMAT_MJPEG)
+		/* MJPEG: per-frame JPEG files, stop after USBH_UVC_LOOP frames. */
+		while ((uvc_vfs_is_init != 0U) && (img_cnt < USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
 #else
 		/* H264/H265: single stream file. The writer clears uvc_vfs_is_init once 2 MB has
 		 * been written, which stops this loop -- no frame-count cap, so a low-bitrate
@@ -1751,13 +1801,13 @@ static void example_usbh_uvc_test(void *param)
 		while ((uvc_vfs_is_init != 0U) && (uvc_task_exiting == 0U)) {
 #endif
 #else
-		while ((img_cnt < CONFIG_USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
+		while ((img_cnt < USBH_UVC_LOOP) && (uvc_task_exiting == 0U)) {
 #endif
-			buf = usbh_uvc_get_frame(CONFIG_USBH_UVC_STREAM_INDEX);
+			buf = usbh_uvc_get_frame(USBH_UVC_STREAM_INDEX);
 
 			if (buf == NULL) {
 				fail_cnt++;
-				if (fail_cnt >= CONFIG_USBH_UVC_MAX_FAIL_COUNT) {
+				if (fail_cnt >= USBH_UVC_MAX_FAIL_COUNT) {
 					RTK_LOGS(TAG, RTK_LOG_INFO, "Stop (fail:%d)\n", fail_cnt);
 					break;
 				}
@@ -1766,11 +1816,11 @@ static void example_usbh_uvc_test(void *param)
 				continue;
 			}
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC) && (USBH_UVC_HTTPC_BUFFER_MODE == 0)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC) && (USBH_UVC_HTTPC_BUFFER_MODE == 0)
 			/* Upload thread finished 2 MB and cleared uvc_httpc_connected: stop capturing now so
 			 * no frame is logged or counted after "Upload complete". Return this frame unused. */
 			if (uvc_httpc_connected == 0U) {
-				if (usbh_uvc_put_frame(buf, CONFIG_USBH_UVC_STREAM_INDEX) != RTK_SUCCESS) {
+				if (usbh_uvc_put_frame(buf, USBH_UVC_STREAM_INDEX) != RTK_SUCCESS) {
 					RTK_LOGS(TAG, RTK_LOG_ERROR, "Put frame fail\n");
 				}
 				break;
@@ -1778,6 +1828,8 @@ static void example_usbh_uvc_test(void *param)
 #endif
 
 			len = buf->byteused;
+			/* MAX_FAIL_COUNT counts the misses in a row, refer to its definition */
+			fail_cnt = 0;
 
 			/* No truncation check needed here: the host stack now flags an over-sized frame
 			 * (frame->err) and usbh_uvc_get_frame() never returns such a frame, so a frame
@@ -1790,7 +1842,7 @@ static void example_usbh_uvc_test(void *param)
 				uvc_img_prepare(buf);
 			}
 
-			if (usbh_uvc_put_frame(buf, CONFIG_USBH_UVC_STREAM_INDEX) != RTK_SUCCESS) {
+			if (usbh_uvc_put_frame(buf, USBH_UVC_STREAM_INDEX) != RTK_SUCCESS) {
 				RTK_LOGS(TAG, RTK_LOG_ERROR, "Put frame fail\n");
 			}
 
@@ -1798,10 +1850,10 @@ static void example_usbh_uvc_test(void *param)
 		}
 
 		/* Halt ISOC; state: ACTIVE -> READY. Frame buffers remain (freed only by usbh_uvc_deinit). */
-		usbh_uvc_stop(CONFIG_USBH_UVC_STREAM_INDEX);
+		usbh_uvc_stop(USBH_UVC_STREAM_INDEX);
 		uvc_calculate_tp(img_cnt);
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 		/* Normal completion (MJPEG reached the frame count; H264/H265 already cleared
 		 * uvc_vfs_is_init at 2 MB). Clear it and wake the MJPEG writer so it leaves its
 		 * sema-wait and self-deletes -- symmetric with the H264/H265 writer -- so no
@@ -1815,7 +1867,7 @@ static void example_usbh_uvc_test(void *param)
 		}
 #endif
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 		/* Signal the HTTP upload thread to start uploading PSRAM data */
 		RTK_LOGS(TAG, RTK_LOG_INFO, "%s: %u frames (%u bytes) ready for upload\n",
@@ -1834,20 +1886,20 @@ static void example_usbh_uvc_test(void *param)
 
 		if (uvc_task_exiting == 1U) {
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Test exit on detach\n");
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 #if (USBH_UVC_HTTPC_BUFFER_MODE == 1)
 			/* Wake up httpc thread so it can exit, even if capture was interrupted */
 			if (uvc_httpc_done_sema != NULL) {
 				rtos_sema_give(uvc_httpc_done_sema);
 			}
 #else
-			/* Wake up httpc thread (MJPEG/ringbuffer) so it can check uvc_task_exiting */
+			/* Wake up httpc thread (MJPEG/ring buffer) so it can check uvc_task_exiting */
 			if (uvc_httpc_save_img_sema != NULL) {
 				rtos_sema_give(uvc_httpc_save_img_sema);
 			}
 #endif
 #endif
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#if (USBH_UVC_APP == USBH_UVC_APP_VFS)
 			/* Do NOT clear uvc_vfs_is_init here -- let the vfs thread clear it at its own exit
 			 * so uvc_vfs_stop() blocks until the file is closed and uvc_rb is destroyed (safe
 			 * hot-plug). The MJPEG thread exits via its uvc_task_exiting check after this sema
@@ -1860,7 +1912,19 @@ static void example_usbh_uvc_test(void *param)
 		}
 		/* Normal completion: halt ISOC before waiting for the next start. Stream
 		 * resources stay allocated (freed only by usbh_uvc_deinit). */
-		usbh_uvc_stop(CONFIG_USBH_UVC_STREAM_INDEX);
+		usbh_uvc_stop(USBH_UVC_STREAM_INDEX);
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+		uvc_cycle_cnt++;
+		uvc_frame_total += (u32)img_cnt;
+		if (img_cnt >= USBH_UVC_LOOP) {
+			uvc_cycle_pass++;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Cycle %u %s: frames %d, total pass %u fail %u frames %u, heap 0x%x\n", uvc_cycle_cnt,
+				 (img_cnt >= USBH_UVC_LOOP) ? "PASS" : "FAIL", img_cnt, uvc_cycle_pass, uvc_cycle_cnt - uvc_cycle_pass,
+				 uvc_frame_total, rtos_mem_get_free_heap_size());
+		/* Next cycle on the same device: set param, start, capture, stop again */
+		uvc_cycle_retry();
+#endif
 	}
 
 exit:
@@ -1869,13 +1933,13 @@ exit:
 	 * here -- they were allocated once in usbh_uvc_init() and are released by
 	 * usbh_uvc_deinit() (called by the hotplug handler on detach, or by the main
 	 * task on shutdown). usbh_uvc_stop is idempotent (no-op once not ACTIVE). */
-	usbh_uvc_stop(CONFIG_USBH_UVC_STREAM_INDEX);
+	usbh_uvc_stop(USBH_UVC_STREAM_INDEX);
 
 	/* Clean up worker thread resources after the thread has exited.
 	* Worker threads set *_is_init=0 before self-deleting. */
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 	uvc_httpc_stop();
-#elif (CONFIG_USBH_UVC_APP == USBH_UVC_APP_VFS)
+#elif (USBH_UVC_APP == USBH_UVC_APP_VFS)
 	uvc_vfs_stop();
 #endif
 
@@ -1917,7 +1981,7 @@ static void example_usbh_uvc_attach_thread(void *param) {
 			   see a live worker and join it rather than tear the stream down. */
 			uvc_task_alive = 1U;
 			ret = rtos_task_create(&uvc_task, "usbh_uvc_test_thread", example_usbh_uvc_test, NULL,
-								   CONFIG_USBH_UVC_TEST_THREAD_STACK_SIZE, CONFIG_USBH_UVC_TEST_THREAD_PRIORITY);
+								   USBH_UVC_TEST_THREAD_STACK_SIZE, USBH_UVC_TEST_THREAD_PRIORITY);
 			if (ret != RTK_SUCCESS) {
 				uvc_task_alive = 0U;
 				RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH UVC demo aborted\n");
@@ -1951,6 +2015,11 @@ static int uvc_start(void) {
 		return ret;
 	}
 	uvc_task_exiting = 0U;
+#if (USBH_UVC_APP == USBH_UVC_APP_SIMPLE)
+	uvc_cycle_cnt = 0U;
+	uvc_cycle_pass = 0U;
+	uvc_frame_total = 0U;
+#endif
 
 	ret = rtos_sema_create(&uvc_attach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
@@ -1992,16 +2061,16 @@ static int uvc_start(void) {
 	uvc_stack_ready = 1U;
 
 	ret = rtos_task_create(&task, "usbh_uvc_attach_thread", example_usbh_uvc_attach_thread, NULL,
-						   CONFIG_USBH_UVC_ATTACH_THREAD_STACK_SIZE, CONFIG_USBH_UVC_ATTACH_THREAD_PRIORITY);
+						   USBH_UVC_ATTACH_THREAD_STACK_SIZE, USBH_UVC_ATTACH_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		goto uvc_deinit_exit;
 	}
 
-#if CONFIG_USBH_UVC_HOT_PLUG
+#if USBH_UVC_HOT_PLUG
 	/* Created last: it owns the stack once running, so nothing after it can fail */
 	ret = rtos_task_create(&task, "usbh_uvc_hotplug_thread",
 						   example_usbh_uvc_hotplug_thread, NULL,
-						   CONFIG_USBH_UVC_HOTPLUG_THREAD_STACK_SIZE, CONFIG_USBH_UVC_HOTPLUG_THREAD_PRIORITY);
+						   USBH_UVC_HOTPLUG_THREAD_STACK_SIZE, USBH_UVC_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH UVC demo aborted\n");
 		if (usb_app_ctx_claim_stop(&uvc_app) == 0U) {
@@ -2057,7 +2126,7 @@ static void example_usbh_uvc_task(void *param) {
 	rtos_task_delete(NULL);
 }
 
-#if (CONFIG_USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
 /* Dotted-quad IPv4 check: four decimal fields 0..255, no leading sign, nothing else */
 static int uvc_check_ip(const char *ip) {
 	u32 field = 0U;
@@ -2083,32 +2152,74 @@ static int uvc_check_ip(const char *ip) {
 
 	return ((dots == 3U) && (digits != 0U)) ? RTK_SUCCESS : -RTK_ERR_BADARG;
 }
+#endif
 
-static int uvc_set_ip(u16 argc, u8 * argv[]) {
-	const char *cmd = (argc != 0U) ? (const char *)argv[0] : NULL;
+/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
+ATCMD_TABLE_DATA_SECTION
+const log_item_t uvc_cmd_table[] = {
+	{"+USBHUVC", uvc_atcmd},
+};
+
+static void uvc_cmd_usage(void) {
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHUVC=<cmd>[,<args>]\n");
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  ip,<a.b.c.d>  IPv4 address of the HTTP server the frames are posted to,\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "                default %s; set it before the WiFi/HTTPC connection is up\n", USBH_UVC_HTTPC_SERVER);
+#endif
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  status        Print the app and the camera state\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "  help          Print this help\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "ip needs USBH_UVC_APP USBH_UVC_APP_HTTPC\n");
+}
+
+static int uvc_cmd(u16 argc, char *argv[]) {
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
 
 	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHUVC=<cmd>[,<args>]\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  ip,<a.b.c.d>  IPv4 address of the HTTP server the frames are posted to,\n");
-		RTK_LOGS(TAG, RTK_LOG_INFO, "                default %s; set it before the WiFi/HTTPC connection is up\n", USBH_UVC_HTTPC_SERVER);
-		RTK_LOGS(TAG, RTK_LOG_INFO, "  help          Print this help\n");
+		uvc_cmd_usage();
 		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
+	if (uvc_app.state != USB_APP_STATE_RUNNING) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not running\n");
+		return -RTK_ERR_IO;
+	}
 
-	if ((_stricmp(cmd, "ip") != 0) || (argc != 2U) || (uvc_check_ip((const char *)argv[1]) != RTK_SUCCESS)) {
+	if (_stricmp(cmd, "status") == 0) {
+		if (argc != 1U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUVC=status\n");
+			return -RTK_ERR_BADARG;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "app: %d\n", USBH_UVC_APP);
+		RTK_LOGS(TAG, RTK_LOG_INFO, "device: %s\n", ((uvc_stack_ready != 0U) && (uvc_task_alive != 0U)) ? "streaming" : "idle");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "format: %dx%d@%d\n", USBH_UVC_WIDTH, USBH_UVC_HEIGHT, USBH_UVC_FRAME_RATE);
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+		RTK_LOGS(TAG, RTK_LOG_INFO, "server: %s\n", uvc_httpc_server_ip);
+#endif
+		return RTK_SUCCESS;
+	}
+
+	if (_stricmp(cmd, "ip") != 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBHUVC=help\n", cmd);
+		return -RTK_ERR_BADARG;
+	}
+#if (USBH_UVC_APP == USBH_UVC_APP_HTTPC)
+	if ((argc != 2U) || (uvc_check_ip(argv[1]) != RTK_SUCCESS)) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUVC=ip,<a.b.c.d>\n");
 		return -RTK_ERR_BADARG;
 	}
 
-	snprintf(uvc_httpc_server_ip, sizeof(uvc_httpc_server_ip), "%s", (const char *)argv[1]);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "HTTPC server IP set to: %s\n", uvc_httpc_server_ip);
+	snprintf(uvc_httpc_server_ip, sizeof(uvc_httpc_server_ip), "%s", argv[1]);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Server %s\n", uvc_httpc_server_ip);
 
 	return RTK_SUCCESS;
+#else
+	RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
+	return -RTK_ERR_BADARG;
+#endif
 }
 
 /* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
-static void uvc_set_ip_at(u16 argc, char **argv) {
-	int ret = uvc_set_ip((argc != 0U) ? (argc - 1U) : 0U, (u8 **)&argv[1]);
+static void uvc_atcmd(u16 argc, char **argv) {
+	int ret = uvc_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
 
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);
@@ -2116,13 +2227,6 @@ static void uvc_set_ip_at(u16 argc, char **argv) {
 		at_printf(ATCMD_ERROR_END_STR, (int)ret);
 	}
 }
-
-/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
-ATCMD_TABLE_DATA_SECTION
-const log_item_t uvc_httpc_test_cmd_table[] = {
-	{"+USBHUVC", uvc_set_ip_at},
-};
-#endif
 
 /* Exported functions --------------------------------------------------------*/
 
@@ -2165,7 +2269,7 @@ void example_usbh_uvc(void) {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH UVC demo start\n");
 
 	ret = rtos_task_create(&task, "example_usbh_uvc_thread", example_usbh_uvc_task, NULL,
-						   CONFIG_USBH_UVC_INIT_THREAD_STACK_SIZE, CONFIG_USBH_UVC_INIT_THREAD_PRIORITY);
+						   USBH_UVC_INIT_THREAD_STACK_SIZE, USBH_UVC_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create USBH UVC thread fail\n");
 	}

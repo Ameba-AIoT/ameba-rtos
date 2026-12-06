@@ -16,11 +16,12 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST 1      /* Hot plug / memory leak test */
-#define CONFIG_USBH_CDC_ACM_STRESS_TEST   0      /* Stress / long run test */
-#define CONFIG_USBH_CDC_ACM_CHECK_DATA    0      /* Check TRX data */
+#define USBH_CDC_ACM_HOT_PLUG_TEST        1      /* Hot plug / memory leak test */
+#define USBH_CDC_ACM_CHECK_DATA           1      /* Check TRX data */
 
-#define CONFIG_USBH_CDC_ACM_SPEED_TEST    0      /* Tx Rx fast transfer test */
+/* Throughput test: each cycle runs its transfers on a TX and an RX thread at once, without a data
+   check, and prints the rate of each direction instead of a checked loopback */
+#define USBH_CDC_ACM_TP_TEST              0
 
 /**
 * @brief Test the CDC ACM Notify(INTR IN transfer)
@@ -31,7 +32,16 @@
 #define USBH_CDC_ACM_NOTIFY_BUF_SIZE      256    /* Buffer size for notify test*/
 #endif
 #define USBH_CDC_ACM_LOOPBACK_BUF_SIZE    1024   /* Buffer size for loopback test, which should match with device loopback buffer size */
-#define USBH_CDC_ACM_LOOPBACK_CNT         100    /* Loopback test round */
+#define USBH_CDC_ACM_LOOPBACK_CNT         100    /* Transfers per loopback round */
+
+/* Long run: open the port, run the loopback rounds, close it, and again, until the device is gone */
+#define USBH_CDC_ACM_ROUNDS_PER_OPEN      10U    /* Loopback rounds between a port open and its close */
+#define USBH_CDC_ACM_REOPEN_DELAY_MS      100U   /* Idle time between a port close and the next open */
+#define USBH_CDC_ACM_REBUILD_FAIL_CYCLES  3U     /* Cycles in a row without a good transfer before the stack is rebuilt */
+#define USBH_CDC_ACM_LINE_STATE_OPEN      0x03U  /* DTR | RTS, as a PC terminal sets when it opens the port */
+/* Failed transfers in a row after which the rest of a cycle is given up, so a device that stopped
+   echoing ends its cycle in a few transfer budgets rather than in a thousand */
+#define USBH_CDC_ACM_MISS_MAX             3U
 
 /* Poll interval of the per-test readiness gate. The gate only waits for the
    stack to finish coming up around an already set-up device; it never waits for
@@ -45,18 +55,18 @@
 #define USBH_CDC_ACM_XFER_TIMEOUT_MS      2000U
 
 // Thread Priorities
-#define CONFIG_USBH_CDC_ACM_INIT_THREAD_PRIORITY             1U
-#define CONFIG_USBH_CDC_ACM_TEST_THREAD_PRIORITY             1U
-#define CONFIG_USBH_CDC_ACM_MAIN_TASK_PRIORITY               5U
-#define CONFIG_USBH_CDC_ACM_HOTPLUG_THREAD_PRIORITY          6U
-#define CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY        3U
+#define USBH_CDC_ACM_INIT_THREAD_PRIORITY                    1U
+#define USBH_CDC_ACM_TEST_THREAD_PRIORITY                    1U
+#define USBH_CDC_ACM_MAIN_TASK_PRIORITY                      5U
+#define USBH_CDC_ACM_HOTPLUG_THREAD_PRIORITY                 6U
+#define USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY               3U
 
 // Thread Stack Sizes
-#define CONFIG_USBH_CDC_ACM_INIT_THREAD_STACK_SIZE             1024U
-#define CONFIG_USBH_CDC_ACM_TEST_THREAD_STACK_SIZE             1024U
-#define CONFIG_USBH_CDC_ACM_MAIN_TASK_STACK_SIZE               1024U
-#define CONFIG_USBH_CDC_ACM_HOTPLUG_THREAD_STACK_SIZE          1024U
-#define CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE        (1024U * 2)
+#define USBH_CDC_ACM_INIT_THREAD_STACK_SIZE                    1024U
+#define USBH_CDC_ACM_TEST_THREAD_STACK_SIZE                    1024U
+#define USBH_CDC_ACM_MAIN_TASK_STACK_SIZE                      1024U
+#define USBH_CDC_ACM_HOTPLUG_THREAD_STACK_SIZE                 1024U
+#define USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE               (1024U * 2)
 
 /* Private types -------------------------------------------------------------*/
 
@@ -75,16 +85,10 @@ static void cdc_acm_cb_line_coding_changed(usb_cdc_acm_line_coding_t *line_codin
 static void cdc_acm_cb_process(usb_host_t *host, u8 msg);
 #ifdef CONFIG_USBH_CDC_ACM_NOTIFY
 static void cdc_acm_cb_notify(u8 *buf, u32 len, int status);
-static void cdc_acm_notify_test(void);
 #endif
-#if CONFIG_USBH_CDC_ACM_SPEED_TEST
+#if USBH_CDC_ACM_TP_TEST
 static u32 cdc_acm_loopback_tx_idx = 0;
-
-static void cdc_acm_speed_loopback_test(void);
-#else
-static void cdc_acm_loopback_test(void);
 #endif
-static void cdc_acm_request_test(void);
 static int cdc_acm_lock_stack(void);
 static void cdc_acm_unlock_stack(void);
 static void cdc_acm_drain_sema(rtos_sema_t sema);
@@ -107,7 +111,7 @@ static rtos_sema_t cdc_acm_detach_sema;
 /* Given once per completed class setup, i.e. once per enumerated device: each
    count starts exactly one test round. */
 static rtos_sema_t cdc_acm_ready_sema;
-#if CONFIG_USBH_CDC_ACM_SPEED_TEST
+#if USBH_CDC_ACM_TP_TEST
 /* Given by each speed-test worker on exit, so a round is joined before the next
    one can start and two rounds never drive the same pipes. */
 static rtos_sema_t cdc_acm_worker_exit_sema;
@@ -117,6 +121,23 @@ static rtos_sema_t cdc_acm_send_sema;
 
 static __IO int cdc_acm_total_rx_len = 0;
 static __IO int cdc_acm_is_ready = 0;
+/* Result of the last BULK transfer, written by the class callback before it gives the completion sema */
+static volatile int cdc_acm_rx_status;
+static volatile int cdc_acm_tx_status;
+/* Bytes of the last good BULK IN transfer */
+static volatile u32 cdc_acm_rx_len;
+/* 1: a transfer that timed out is still armed on its pipe, BULK has no timeout. Only the test thread
+   touches them: the next transfer waits for that one instead of arming a new one. */
+static u8 cdc_acm_rx_pending;
+static u8 cdc_acm_tx_pending;
+#if !USBH_CDC_ACM_TP_TEST
+/* Sequence number of the next loopback pattern */
+static u32 cdc_acm_tx_seq;
+#endif
+/* Long run totals, kept across hotplug */
+static u32 cdc_acm_total_cycle;
+static u32 cdc_acm_total_pass;
+static u32 cdc_acm_total_fail;
 /* Bumped by every class setup, so a test round can tell its own device from a
    later one that enumerated while the round was still running. */
 static volatile u32 cdc_acm_session = 0U;
@@ -127,7 +148,7 @@ static u32 cdc_acm_round_session = 0U;
    thread's deinit/reinit. usbh_cdc_acm_deinit() frees the line-coding buffers
    and drops cdc->host, and usbh_deinit() memset()s the whole host handle; the
    class API only checks host != NULL on entry, so under SMP a worker on core 1
-   can be past that check and inside usbh_notify() while core 0 is freeing the
+   can be past that check and inside usbh_ctrl_xfer() while core 0 is freeing the
    very tables it walks. The workers must therefore be excluded by lock, not by
    core.
    Created by start before the stack comes up, deleted by the teardown owner only
@@ -163,8 +184,8 @@ static const usbh_config_t usbh_cfg = {
 	.ext_intr_enable = USBH_SOF_INTR,
 #endif
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = CONFIG_USBH_CDC_ACM_MAIN_TASK_STACK_SIZE,
-	.main_task_priority = CONFIG_USBH_CDC_ACM_MAIN_TASK_PRIORITY,
+	.main_task_stack_size = USBH_CDC_ACM_MAIN_TASK_STACK_SIZE,
+	.main_task_priority = USBH_CDC_ACM_MAIN_TASK_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 #if defined(CONFIG_AMEBAGREEN2)
 	/*FIFO total 1024 DWORD, resv 12 DWORD for DMA*/
@@ -206,10 +227,6 @@ static const usbh_cdc_acm_cb_t cdc_acm_usr_cb = {
 static const usbh_cb_t usbh_usr_cb = {
 	.event = cdc_acm_cb_process
 };
-
-static volatile u64 tx_loop_cnt = 0, tx_loop_sub_cnt = 0;
-
-static volatile u64 rx_loop_cnt = 0, rx_loop_sub_cnt = 0;
 
 /* Exported variables --------------------------------------------------------*/
 
@@ -352,7 +369,7 @@ static void cdc_acm_free_resource(void)
 	cdc_acm_detach_sema = NULL;
 	rtos_sema_delete(cdc_acm_ready_sema);
 	cdc_acm_ready_sema = NULL;
-#if CONFIG_USBH_CDC_ACM_SPEED_TEST
+#if USBH_CDC_ACM_TP_TEST
 	rtos_sema_delete(cdc_acm_worker_exit_sema);
 	cdc_acm_worker_exit_sema = NULL;
 #endif
@@ -385,7 +402,7 @@ static void cdc_acm_cb_attached(void)
 static void cdc_acm_cb_detached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
-#if CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST
+#if USBH_CDC_ACM_HOT_PLUG_TEST
 	rtos_sema_give(cdc_acm_detach_sema);
 #endif
 }
@@ -427,22 +444,27 @@ static void cdc_acm_cb_received(u8 *buf, u32 len, int status)
 		if ((len == 0) || (len % cdc_acm_bulk_in_mps)
 			|| ((len % cdc_acm_bulk_in_mps == 0) && (len < USBH_CDC_ACM_LOOPBACK_BUF_SIZE))
 			|| (cdc_acm_total_rx_len > USBH_CDC_ACM_LOOPBACK_BUF_SIZE)) {
+			cdc_acm_rx_len = (u32)cdc_acm_total_rx_len;
 			cdc_acm_total_rx_len = 0;
+			cdc_acm_rx_status = RTK_SUCCESS;
 			rtos_sema_give(cdc_acm_receive_sema);
 		}
 	} else {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "RX fail: %d\n", status);
+		/* The pipe is released: wake the waiter at once rather than let it time out */
+		cdc_acm_total_rx_len = 0;
+		cdc_acm_rx_status = status;
+		rtos_sema_give(cdc_acm_receive_sema);
 	}
 }
 
 static void cdc_acm_cb_transmitted(int status)
 {
-	if (status == RTK_SUCCESS) {
-		/*TX done*/
-		rtos_sema_give(cdc_acm_send_sema);
-	} else {
+	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "TX fail: %d\n", status);
 	}
+	cdc_acm_tx_status = status;
+	rtos_sema_give(cdc_acm_send_sema);
 }
 
 static void cdc_acm_cb_line_coding_changed(usb_cdc_acm_line_coding_t *line_coding)
@@ -467,143 +489,183 @@ static void cdc_acm_cb_process(usb_host_t *host, u8 msg)
 	}
 }
 
-#if CONFIG_USBH_CDC_ACM_SPEED_TEST
-#define TASK_DUMP_CNT  1
+#if USBH_CDC_ACM_TP_TEST
+/* Good transfers of the running cycle and the time of the last one, per direction, written by its worker */
+static volatile u32 cdc_acm_tp_tx_ok;
+static volatile u32 cdc_acm_tp_rx_ok;
+static volatile u32 cdc_acm_tp_tx_end_ms;
+static volatile u32 cdc_acm_tp_rx_end_ms;
+/* 1 once the tx worker left: the rx worker then stops at its first timeout, the echoes still due are lost */
+static volatile u8 cdc_acm_tp_tx_done;
+
 static void example_usbh_bulk_tx_thread(void *param)
 {
 	u32 i;
+	u32 miss = 0U;
 	int ret;
 	UNUSED(param);
-	if (1) {
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
-		while (1) {
-#endif
-			for (i = 0; i < USBH_CDC_ACM_LOOPBACK_CNT;) {
-				memset((void *)cdc_acm_loopback_tx_buf, (u8)(cdc_acm_loopback_tx_idx & 0xFF), USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-				*((u32 *)cdc_acm_loopback_tx_buf) = cdc_acm_loopback_tx_idx;
-				if (cdc_acm_round_gone() != 0U) {
-					RTK_LOGS(TAG, RTK_LOG_INFO, "Device disconnect\n");
-					goto tx_exit;
-				}
 
-				/* Submit under the lock, then release it before waiting for the
-				   completion callback: the callback never comes for a device
-				   that was just unplugged, and the hotplug thread must not be
-				   blocked for the whole transfer budget. */
-				if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-					goto tx_exit;
-				}
-				cdc_acm_drain_sema(cdc_acm_send_sema);
-				ret = usbh_cdc_acm_transmit(cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-				cdc_acm_unlock_stack();
-
-				if (ret == RTK_SUCCESS) {
-					if (rtos_sema_take(cdc_acm_send_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
-						/* No completion: the device is gone or wedged. Drop the
-						   round and let the checks above decide what to do. */
-						continue;
-					}
-					i++;
-					tx_loop_sub_cnt = i;
-					cdc_acm_loopback_tx_idx++;
-				} else {
-					rtos_time_delay_us(1);
-				}
-			}
-
-			tx_loop_sub_cnt = 0;
-			tx_loop_cnt ++;
-			if ((tx_loop_cnt % TASK_DUMP_CNT) == 0) {
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Bulk loopback tx test PASS: rx(%u-%u) tx(%u-%u)\n", (u32)rx_loop_cnt, (u32)rx_loop_sub_cnt, (u32)tx_loop_cnt,
-						 (u32)tx_loop_sub_cnt);
-			}
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
+	for (i = 0U; i < (USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT);) {
+		memset((void *)cdc_acm_loopback_tx_buf, (u8)(cdc_acm_loopback_tx_idx & 0xFF), USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		*((u32 *)cdc_acm_loopback_tx_buf) = cdc_acm_loopback_tx_idx;
+		if (cdc_acm_round_gone() != 0U) {
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Device disconnect\n");
+			break;
 		}
-#endif
+
+		/* Submit under the lock, then release it before waiting for the
+		   completion callback: the callback never comes for a device
+		   that was just unplugged, and the hotplug thread must not be
+		   blocked for the whole transfer budget. */
+		if (cdc_acm_lock_stack() != RTK_SUCCESS) {
+			break;
+		}
+		cdc_acm_drain_sema(cdc_acm_send_sema);
+		ret = usbh_cdc_acm_transmit(cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		cdc_acm_unlock_stack();
+
+		if (ret == RTK_SUCCESS) {
+			if (rtos_sema_take(cdc_acm_send_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+				/* No completion: the device is gone or wedged */
+				miss++;
+				if (miss >= USBH_CDC_ACM_MISS_MAX) {
+					break;
+				}
+				continue;
+			}
+			miss = 0U;
+			if (cdc_acm_tx_status == RTK_SUCCESS) {
+				i++;
+				cdc_acm_loopback_tx_idx++;
+				cdc_acm_tp_tx_ok = i;
+				cdc_acm_tp_tx_end_ms = rtos_time_get_current_system_time_ms();
+			}
+		} else if (rtos_sema_take(cdc_acm_send_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+			/* Not armed: the pipe is still busy with a transfer that timed out, wait for it */
+			miss++;
+			if (miss >= USBH_CDC_ACM_MISS_MAX) {
+				break;
+			}
+		} else {
+			/* That transfer completed, arm the next one */
+		}
 	}
 
-tx_exit:
+	cdc_acm_tp_tx_done = 1U;
 	rtos_sema_give(cdc_acm_worker_exit_sema);
 	rtos_task_delete(NULL);
 }
+
 static void example_usbh_bulk_rx_thread(void *param)
 {
 	u32 i;
+	u32 miss = 0U;
 	int ret;
 	UNUSED(param);
-	if (1) {
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
-		while (1) {
-#endif
-			for (i = 0; i < USBH_CDC_ACM_LOOPBACK_CNT;) {
-				memset((void *)cdc_acm_loopback_rx_buf, 0, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-				if (cdc_acm_round_gone() != 0U) {
-					RTK_LOGS(TAG, RTK_LOG_INFO, "Device disconnect\n");
-					goto rx_exit;
-				}
 
-				/* Lock covers the submit only, see the tx thread for why. */
-				if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-					goto rx_exit;
-				}
-				cdc_acm_drain_sema(cdc_acm_receive_sema);
-				ret = usbh_cdc_acm_receive(cdc_acm_loopback_rx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-				cdc_acm_unlock_stack();
-
-				if (ret == RTK_SUCCESS) {
-					if (rtos_sema_take(cdc_acm_receive_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
-						continue;
-					}
-					i++;
-					rx_loop_sub_cnt = i;
-				} else {
-					rtos_time_delay_us(1);
-				}
-			}
-			rx_loop_sub_cnt = 0;
-			rx_loop_cnt ++;
-			if ((rx_loop_cnt % TASK_DUMP_CNT) == 0) {
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Bulk loopback rx test PASS: rx(%u-%u) tx(%u-%u)\n", (u32)rx_loop_cnt, (u32)rx_loop_sub_cnt, (u32)tx_loop_cnt,
-						 (u32)tx_loop_sub_cnt);
-			}
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
+	for (i = 0U; i < (USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT);) {
+		memset((void *)cdc_acm_loopback_rx_buf, 0, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		if (cdc_acm_round_gone() != 0U) {
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Device disconnect\n");
+			break;
 		}
-#endif
+
+		/* Lock covers the submit only, see the tx thread for why. */
+		if (cdc_acm_lock_stack() != RTK_SUCCESS) {
+			break;
+		}
+		cdc_acm_drain_sema(cdc_acm_receive_sema);
+		ret = usbh_cdc_acm_receive(cdc_acm_loopback_rx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		cdc_acm_unlock_stack();
+
+		if (ret == RTK_SUCCESS) {
+			if (rtos_sema_take(cdc_acm_receive_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+				miss++;
+				if ((miss >= USBH_CDC_ACM_MISS_MAX) || (cdc_acm_tp_tx_done != 0U)) {
+					break;
+				}
+				continue;
+			}
+			miss = 0U;
+			if (cdc_acm_rx_status == RTK_SUCCESS) {
+				i++;
+				cdc_acm_tp_rx_ok = i;
+				cdc_acm_tp_rx_end_ms = rtos_time_get_current_system_time_ms();
+			}
+		} else if (rtos_sema_take(cdc_acm_receive_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+			/* Not armed, see the tx thread */
+			miss++;
+			if (miss >= USBH_CDC_ACM_MISS_MAX) {
+				break;
+			}
+		} else {
+			/* That transfer completed, arm the next one */
+		}
 	}
 
-rx_exit:
 	rtos_sema_give(cdc_acm_worker_exit_sema);
 	rtos_task_delete(NULL);
 }
-static void cdc_acm_speed_loopback_test(void)
+
+/**
+  * @brief  Rate of one direction in KB/s
+  * @param  cnt: Good transfers
+  * @param  start_ms: Start of the cycle
+  * @param  end_ms: Completion of the last good transfer
+  * @retval KB/s
+  */
+static u32 cdc_acm_tp_rate(u32 cnt, u32 start_ms, u32 end_ms)
+{
+	u32 elapse = end_ms - start_ms;
+
+	/* Shorter than the 1 ms tick counts as 1 ms, so no division by 0 */
+	if (elapse == 0U) {
+		elapse = 1U;
+	}
+
+	return (u32)((u64)cnt * USBH_CDC_ACM_LOOPBACK_BUF_SIZE * 1000U / 1024U / elapse);
+}
+
+/**
+  * @brief  Throughput test of one port open: TX and RX run on two workers at once
+  * @note   Each direction is timed up to its own last good transfer, so the timeouts that end a
+  *         worker do not lower its rate. RX counts what the peer echoed back, which may be less
+  *         than TX: the usbd_cdc_acm peer drops an OUT packet while its IN is still busy.
+  * @param  fail: Incremented for every TX transfer that did not complete; an RX shortfall is reported, not failed
+  * @retval Good TX transfers
+  */
+static u32 cdc_acm_tp_test(u32 *fail)
 {
 	int ret;
 	rtos_task_t tx_task;
 	rtos_task_t rx_task;
+	u32 start;
 
-	if (cdc_acm_wait_ready() != RTK_SUCCESS) {
-		return;
-	}
-
+	cdc_acm_tp_tx_ok = 0U;
+	cdc_acm_tp_rx_ok = 0U;
+	cdc_acm_tp_tx_done = 0U;
 	cdc_acm_drain_sema(cdc_acm_worker_exit_sema);
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Bulk loopback test start, times:%d, size: %d\n", USBH_CDC_ACM_LOOPBACK_CNT, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+	start = rtos_time_get_current_system_time_ms();
+	cdc_acm_tp_tx_end_ms = start;
+	cdc_acm_tp_rx_end_ms = start;
 
 	ret = rtos_task_create(&rx_task, "usbh_acm_rx_thread", example_usbh_bulk_rx_thread, NULL,
-						   CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY);
+						   USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE, USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create rx_task fail\n");
-		return;
+		*fail += USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT;
+		return 0U;
 	}
 	//start two task, one for tx, one for rx
 	ret = rtos_task_create(&tx_task, "usbh_acm_tx_thread", example_usbh_bulk_tx_thread, NULL,
-						   CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY);
+						   USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE, USBH_CDC_ACM_BULK_XFER_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create tx_task fail\n");
 		/* End the round so the rx worker leaves on its own, then join it: it may hold the stack lock */
 		cdc_acm_round_session--;
 		rtos_sema_take(cdc_acm_worker_exit_sema, RTOS_SEMA_MAX_COUNT);
-		return;
+		*fail += USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT;
+		return 0U;
 	}
 
 	/* Join both workers. Each one leaves on its own once the device is gone
@@ -611,111 +673,110 @@ static void cdc_acm_speed_loopback_test(void)
 	   transfer budget after an unplug. */
 	rtos_sema_take(cdc_acm_worker_exit_sema, RTOS_SEMA_MAX_COUNT);
 	rtos_sema_take(cdc_acm_worker_exit_sema, RTOS_SEMA_MAX_COUNT);
+
+	*fail += (USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT) - cdc_acm_tp_tx_ok;
+	RTK_LOGS(TAG, RTK_LOG_INFO, "TP TX %u KB/s (%u), RX %u KB/s (%u)\n", cdc_acm_tp_rate(cdc_acm_tp_tx_ok, start, cdc_acm_tp_tx_end_ms),
+			 cdc_acm_tp_tx_ok, cdc_acm_tp_rate(cdc_acm_tp_rx_ok, start, cdc_acm_tp_rx_end_ms), cdc_acm_tp_rx_ok);
+
+	return cdc_acm_tp_tx_ok;
 }
 #else
-static void cdc_acm_loopback_test(void)
+/**
+  * @brief  One loopback transfer: send a numbered pattern, read the echo back and check it
+  * @note   BULK has no timeout: a transfer that timed out here stays armed on its pipe, so the
+  *         next call waits for that one instead of arming another, and resyncs on its result.
+  *         No new pattern is sent while an echo is still awaited, or the echoes would run one
+  *         behind for good. The sequence number only advances on a good transfer.
+  * @retval RTK_SUCCESS, -RTK_ERR_IO if the stack is going away, or the failure
+  */
+static int cdc_acm_loopback_xfer(void)
 {
-	int i;
-	int ret;
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
-	u8 j = 0;
-#endif
+	int ret = RTK_SUCCESS;
 
-	memset((void *)cdc_acm_loopback_tx_buf, 0, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-
-	if (cdc_acm_wait_ready() != RTK_SUCCESS) {
-		return;
-	}
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Bulk loopback test start, times:%d, size: %d\n", USBH_CDC_ACM_LOOPBACK_CNT, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
-	while (1) {
-		memset((void *)cdc_acm_loopback_tx_buf, j, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-#endif
-		for (i = 0; i < USBH_CDC_ACM_LOOPBACK_CNT; i++) {
-			memset((void *)cdc_acm_loopback_rx_buf, 0, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-			if (cdc_acm_round_gone() != 0U) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "Device disconnect\n");
-				return;
-			}
-
-			/* Submit under the lock, wait outside it: a device unplugged mid
-			   transfer never completes it, and the hotplug thread must not be
-			   held off for the whole transfer budget. */
-			if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-				return;
-			}
-			cdc_acm_drain_sema(cdc_acm_send_sema);
-			ret = usbh_cdc_acm_transmit(cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-			cdc_acm_unlock_stack();
-			if (ret != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "TX fail: %d\n", ret);
-				return;
-			}
-
-			if (rtos_sema_take(cdc_acm_send_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "TX timeout\n");
-				return;
-			}
-
-			if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-				return;
-			}
-			cdc_acm_drain_sema(cdc_acm_receive_sema);
-			ret = usbh_cdc_acm_receive(cdc_acm_loopback_rx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
-			cdc_acm_unlock_stack();
-			if (ret != RTK_SUCCESS) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "RX fail: %d\n", ret);
-				return;
-			}
-
-			if (rtos_sema_take(cdc_acm_receive_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) == RTK_SUCCESS) {
-#if CONFIG_USBH_CDC_ACM_CHECK_DATA
-				/* Check TRX data*/
-				if (!(memcmp(cdc_acm_loopback_rx_buf, cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE) == 0)) {
-					RTK_LOGS(TAG, RTK_LOG_ERROR, "Loopback test FAIL: %d, TX:%d-RX: %d\n", i, cdc_acm_loopback_tx_buf[0], cdc_acm_loopback_rx_buf[0]);
-				}
-#endif
-			} else {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "RX timeout\n");
-				return;
-			}
+	if (cdc_acm_rx_pending != 0U) {
+		/* The echo of the last pattern is still awaited */
+	} else if (cdc_acm_tx_pending == 0U) {
+		memset((void *)cdc_acm_loopback_tx_buf, (u8)cdc_acm_tx_seq, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		memcpy((void *)cdc_acm_loopback_tx_buf, (const void *)&cdc_acm_tx_seq, sizeof(cdc_acm_tx_seq));
+		/* Submit under the lock, wait outside it: a device unplugged mid
+		   transfer never completes it, and the hotplug thread must not be
+		   held off for the whole transfer budget. */
+		if (cdc_acm_lock_stack() != RTK_SUCCESS) {
+			return -RTK_ERR_IO;
 		}
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Bulk loopback test PASS\n");
-#if CONFIG_USBH_CDC_ACM_STRESS_TEST
+		cdc_acm_drain_sema(cdc_acm_send_sema);
+		ret = usbh_cdc_acm_transmit(cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		cdc_acm_unlock_stack();
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "TX fail: %d\n", ret);
+			return ret;
+		}
+	}
+	if (cdc_acm_rx_pending == 0U) {
+		if (rtos_sema_take(cdc_acm_send_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+			cdc_acm_tx_pending = 1U;
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "TX timeout\n");
+			return -RTK_ERR_TIMEOUT;
+		}
+		cdc_acm_tx_pending = 0U;
+		if (cdc_acm_tx_status != RTK_SUCCESS) {
+			return cdc_acm_tx_status;
+		}
+	}
+
+	if (cdc_acm_rx_pending == 0U) {
+		memset((void *)cdc_acm_loopback_rx_buf, 0, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		if (cdc_acm_lock_stack() != RTK_SUCCESS) {
+			return -RTK_ERR_IO;
+		}
+		cdc_acm_drain_sema(cdc_acm_receive_sema);
+		ret = usbh_cdc_acm_receive(cdc_acm_loopback_rx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+		cdc_acm_unlock_stack();
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "RX fail: %d\n", ret);
+			return ret;
+		}
+	}
+	if (rtos_sema_take(cdc_acm_receive_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+		cdc_acm_rx_pending = 1U;
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "RX timeout\n");
+		return -RTK_ERR_TIMEOUT;
+	}
+	cdc_acm_rx_pending = 0U;
+	if (cdc_acm_rx_status != RTK_SUCCESS) {
+		return cdc_acm_rx_status;
+	}
+
+#if USBH_CDC_ACM_CHECK_DATA
+	if ((cdc_acm_rx_len != USBH_CDC_ACM_LOOPBACK_BUF_SIZE) ||
+		(memcmp(cdc_acm_loopback_rx_buf, cdc_acm_loopback_tx_buf, USBH_CDC_ACM_LOOPBACK_BUF_SIZE) != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Data err: seq %u len %u TX %d RX %d\n", cdc_acm_tx_seq, cdc_acm_rx_len,
+				 cdc_acm_loopback_tx_buf[0], cdc_acm_loopback_rx_buf[0]);
+		return RTK_FAIL;
 	}
 #endif
+	cdc_acm_tx_seq++;
+
+	return ret;
 }
 #endif
 
 #ifdef CONFIG_USBH_CDC_ACM_NOTIFY
 /**
-  * @brief  Notify (INTR IN) test, run inline by the test thread
-  * @note   Inline rather than on a thread of its own so the round ends only
-  *         when this test has, and the next round can never overlap it.
-  * @retval None
+  * @brief  Wait for the SERIAL_STATE the device sends when the port is opened
+  * @note   The class bounds every INTR IN request, so it is re-armed until a notification
+  *         arrives or the transfer budget is spent.
+  * @retval RTK_SUCCESS, -RTK_ERR_IO if the stack is going away, or the failure
   */
-static void cdc_acm_notify_test(void)
+static int cdc_acm_notify_wait(void)
 {
-	int ret = RTK_SUCCESS;
-	int i;
+	u32 start = rtos_time_get_current_system_time_ms();
+	int ret;
 
-	if (cdc_acm_wait_ready() != RTK_SUCCESS) {
-		return;
-	}
-
-	/* DTR is already asserted: the class sends cdc_acm_class_cfg.ctrl_line_state before the setup callback */
-
-	for (i = 0; i < USBH_CDC_ACM_LOOPBACK_CNT; i++) {
-		if (cdc_acm_round_gone() != 0U) {
-			ret = RTK_FAIL;
-			break;
-		}
+	do {
 		/* Lock covers the submit only, see cdc_acm_unlock_stack(). */
 		if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-			ret = RTK_FAIL;
-			break;
+			return -RTK_ERR_IO;
 		}
 		cdc_acm_drain_sema(cdc_acm_notify_sema);
 		ret = usbh_cdc_acm_receive_notification(cdc_acm_notify_rx_buf, USBH_CDC_ACM_NOTIFY_BUF_SIZE);
@@ -723,102 +784,134 @@ static void cdc_acm_notify_test(void)
 		if (ret != RTK_SUCCESS) {
 			/* Nothing was armed, so no notification can come */
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Notify rx fail: %d\n", ret);
-			break;
+			return ret;
 		}
+		if (rtos_sema_take(cdc_acm_notify_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+			return -RTK_ERR_TIMEOUT;
+		}
+		if (cdc_acm_notify_status == RTK_SUCCESS) {
+			/*Notify data received, for example, Serial State notification*/
+			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Intr rx success(0x%02x 0x%02x)\n", cdc_acm_notify_rx_buf[USB_CDC_NOTIFY_HDR_LEN + 1],
+					 cdc_acm_notify_rx_buf[USB_CDC_NOTIFY_HDR_LEN]);
+			return RTK_SUCCESS;
+		}
+	} while ((RTOS_TIME_GET_PASSING_TIME_MS(start) < USBH_CDC_ACM_XFER_TIMEOUT_MS) && (cdc_acm_round_gone() == 0U));
 
-		if (rtos_sema_take(cdc_acm_notify_sema, USBH_CDC_ACM_XFER_TIMEOUT_MS) == RTK_SUCCESS) {
-			if (cdc_acm_notify_status != RTK_SUCCESS) {
-				ret = cdc_acm_notify_status;
-			} else {
-				/*Notify data received, for example, Serial State notification*/
-				RTK_LOGS(TAG, RTK_LOG_DEBUG, "Intr rx success(0x%02x 0x%02x)\n", cdc_acm_notify_rx_buf[USB_CDC_NOTIFY_HDR_LEN + 1],
-						 cdc_acm_notify_rx_buf[USB_CDC_NOTIFY_HDR_LEN]);
-			}
-		} else {
-			ret = RTK_FAIL;
-			break;
-		}
-	}
-	if (ret) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Intr notify test FAIL\n");
-	} else {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Intr notify test PASS\n");
-	}
+	return -RTK_ERR_TIMEOUT;
 }
 #endif
 
-static void cdc_acm_request_test(void)
+/**
+  * @brief  Open the port as a PC terminal does: set the line coding, check it, then raise DTR and RTS
+  * @param  rate: Baud rate to set
+  * @retval RTK_SUCCESS, -RTK_ERR_IO if the stack is going away, or the failure
+  */
+static int cdc_acm_port_open(u32 rate)
 {
-	int ret;
 	usb_cdc_acm_line_coding_t line_coding;
 	usb_cdc_acm_line_coding_t new_line_coding;
+	int ret;
 
-	if (cdc_acm_wait_ready() != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "NOT ready for CTRL test\n");
-		return;
-	}
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Control test start\n");
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "GET_LINE_CODING:");
-	if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "CTRL test FAIL\n");
-		return;
-	}
-	ret = usbh_cdc_acm_get_line_coding(&line_coding);
-	cdc_acm_unlock_stack();
-	if (ret == RTK_SUCCESS) {
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "DteRate: %u\nCharFormat: %d\nParityType: %d\nDataBits: %d\n",
-				 line_coding.b.dwDteRate, line_coding.b.bCharFormat, line_coding.b.bParityType, line_coding.b.bDataBits);
-	} else {
-		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "fail\n");
-	}
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "SET_LINE_CODING:\nDteRate: 38400\nCharFormat: 0\nParityType: 0\nDataBits: 8\n");
-	line_coding.b.dwDteRate = 38400;
+	line_coding.b.dwDteRate = rate;
 	line_coding.b.bCharFormat = LINE_CODING_CHAR_FORMAT_1_STOP_BITS;
 	line_coding.b.bParityType = LINE_CODING_PARITY_NO;
 	line_coding.b.bDataBits = 8;
+
 	if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "CTRL test FAIL\n");
-		return;
+		return -RTK_ERR_IO;
 	}
 	ret = usbh_cdc_acm_set_line_coding(&line_coding);
-	cdc_acm_unlock_stack();
-	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "SET_LINE_CODING fail\n");
-	}
-
-	rtos_time_delay_ms(10); // delay for wait set line coding done
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "GET_LINE_CODING:");
-	if (cdc_acm_lock_stack() != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "CTRL test FAIL\n");
-		return;
-	}
-	ret = usbh_cdc_acm_get_line_coding(&new_line_coding);
-	cdc_acm_unlock_stack();
 	if (ret == RTK_SUCCESS) {
-		RTK_LOGS(NOTAG, RTK_LOG_INFO, "DteRate: %u\nCharFormat: %d\nParityType: %d\nDataBits: %d\n",
-				 new_line_coding.b.dwDteRate, new_line_coding.b.bCharFormat, new_line_coding.b.bParityType, new_line_coding.b.bDataBits);
-	} else {
-		/* new_line_coding holds nothing to compare */
-		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "fail\n");
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "CTRL test FAIL\n");
-		return;
+		/* The line coding the device reported back after the SET */
+		ret = usbh_cdc_acm_get_line_coding(&new_line_coding);
+		if ((ret == RTK_SUCCESS) && (memcmp(new_line_coding.d8, line_coding.d8, USB_CDC_ACM_LINE_CODING_SIZE) != 0)) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Line coding %u, want %u\n", new_line_coding.b.dwDteRate, rate);
+			ret = RTK_FAIL;
+		}
 	}
+	if (ret == RTK_SUCCESS) {
+		ret = usbh_cdc_acm_set_control_line_state(USBH_CDC_ACM_LINE_STATE_OPEN);
+	}
+	cdc_acm_unlock_stack();
 
-	if ((new_line_coding.b.dwDteRate == line_coding.b.dwDteRate) &&
-		(new_line_coding.b.bCharFormat == line_coding.b.bCharFormat) &&
-		(new_line_coding.b.bParityType == line_coding.b.bParityType) &&
-		(new_line_coding.b.bDataBits == line_coding.b.bDataBits)) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "CTRL test PASS\n");
-	} else {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "CTRL test FAIL\n");
-	}
+	return ret;
 }
 
-#if CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST
+/**
+  * @brief  Close the port as a PC terminal does: drop DTR and RTS
+  * @retval RTK_SUCCESS, -RTK_ERR_IO if the stack is going away, or the failure
+  */
+static int cdc_acm_port_close(void)
+{
+	int ret;
+
+	if (cdc_acm_lock_stack() != RTK_SUCCESS) {
+		return -RTK_ERR_IO;
+	}
+	ret = usbh_cdc_acm_set_control_line_state(0U);
+	cdc_acm_unlock_stack();
+
+	return ret;
+}
+
+/**
+  * @brief  One long run cycle: open the port, run the loopback rounds, close the port
+  * @param  cycle: Cycle index, selects the baud rate
+  * @param  fail: Incremented for every failed step or transfer
+  * @retval Good loopback transfers of the cycle
+  */
+static u32 cdc_acm_cycle(u32 cycle, u32 *fail)
+{
+	static const u32 cdc_acm_test_rate[] = {115200U, 9600U, 38400U, 57600U, 230400U, 460800U, 921600U};
+	u32 pass = 0U;
+	int ret;
+#if !USBH_CDC_ACM_TP_TEST
+	u32 i;
+	u32 miss = 0U;
+#endif
+
+	ret = cdc_acm_port_open(cdc_acm_test_rate[cycle % (sizeof(cdc_acm_test_rate) / sizeof(cdc_acm_test_rate[0]))]);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Open fail: %d\n", ret);
+		(*fail)++;
+	} else {
+#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
+		ret = cdc_acm_notify_wait();
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Notify fail: %d\n", ret);
+			(*fail)++;
+		}
+#endif
+#if USBH_CDC_ACM_TP_TEST
+		pass = cdc_acm_tp_test(fail);
+#else
+		for (i = 0U; (i < (USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT)) && (cdc_acm_round_gone() == 0U); i++) {
+			if (cdc_acm_loopback_xfer() == RTK_SUCCESS) {
+				pass++;
+				miss = 0U;
+			} else {
+				miss++;
+				if (miss >= USBH_CDC_ACM_MISS_MAX) {
+					RTK_LOGS(TAG, RTK_LOG_ERROR, "%u fails in a row, end cycle\n", miss);
+					break;
+				}
+			}
+		}
+		/* Failed transfers, and those a cycle given up never ran */
+		*fail += (USBH_CDC_ACM_ROUNDS_PER_OPEN * USBH_CDC_ACM_LOOPBACK_CNT) - pass;
+#endif
+	}
+
+	ret = cdc_acm_port_close();
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Close fail: %d\n", ret);
+		(*fail)++;
+	}
+
+	return pass;
+}
+
+#if USBH_CDC_ACM_HOT_PLUG_TEST
 static void example_usbh_cdc_acm_hotplug_thread(void *param)
 {
 	int ret = 0;
@@ -938,7 +1031,56 @@ static void example_usbh_cdc_acm_hotplug_thread(void *param)
 #endif
 
 /**
-  * @brief  Test thread: one test round per enumerated device until quit
+  * @brief  Long run on one enumerated device: open, loopback rounds, close, and again until it is gone
+  * @retval None
+  */
+static void cdc_acm_longrun(void)
+{
+	u32 pass;
+	u32 fail;
+	u32 bad_cycles = 0U;
+
+	if (cdc_acm_wait_ready() != RTK_SUCCESS) {
+		return;
+	}
+
+	/* A new device, or a rebuilt stack: nothing of the last session is armed any more */
+	cdc_acm_tx_pending = 0U;
+	cdc_acm_rx_pending = 0U;
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Long run start, %u x %u x %uB per open\n", USBH_CDC_ACM_ROUNDS_PER_OPEN, USBH_CDC_ACM_LOOPBACK_CNT,
+			 USBH_CDC_ACM_LOOPBACK_BUF_SIZE);
+
+	while (cdc_acm_round_gone() == 0U) {
+		fail = 0U;
+		pass = cdc_acm_cycle(cdc_acm_total_cycle, &fail);
+		if (cdc_acm_round_gone() != 0U) {
+			/* Cut short by an unplug or a stop: not a verdict on the device */
+			break;
+		}
+		cdc_acm_total_cycle++;
+		cdc_acm_total_pass += pass;
+		cdc_acm_total_fail += fail;
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Cycle %u %s: pass %u fail %u, total pass %u fail %u, heap 0x%x\n", cdc_acm_total_cycle,
+				 (fail == 0U) ? "PASS" : "FAIL", pass, fail, cdc_acm_total_pass, cdc_acm_total_fail, rtos_mem_get_free_heap_size());
+
+		bad_cycles = (pass == 0U) ? (bad_cycles + 1U) : 0U;
+		if (bad_cycles >= USBH_CDC_ACM_REBUILD_FAIL_CYCLES) {
+#if USBH_CDC_ACM_HOT_PLUG_TEST
+			/* The device is still attached but moves no data: rebuild the stack, which resets the
+			   controller and enumerates the device afresh as a replug would. Its setup starts the next run. */
+			RTK_LOGS(TAG, RTK_LOG_WARN, "No data in %u cycles, rebuild stack\n", bad_cycles);
+			rtos_sema_give(cdc_acm_detach_sema);
+			break;
+#else
+			bad_cycles = 0U;
+#endif
+		}
+		rtos_time_delay_ms(USBH_CDC_ACM_REOPEN_DELAY_MS);
+	}
+}
+
+/**
+  * @brief  Test thread: one long run per enumerated device until quit
   * @param  param: Unused
   * @retval None
   */
@@ -946,11 +1088,11 @@ static void example_usbh_cdc_acm_test_thread(void *param)
 {
 	UNUSED(param);
 
-	/* One test round per enumerated device, until a stop or a fatal stack.
+	/* One long run per enumerated device, until a stop or a fatal stack.
 	   The wait is unbounded and blocking, so no device plugged in costs no CPU;
 	   the teardown owner gives the sema to wake this thread. A count left by a
-	   device that was unplugged right after setup just yields a round whose
-	   tests see the device gone and return at once. */
+	   device that was unplugged right after setup just yields a run that sees
+	   the device gone and returns at once. */
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Wait for device attach\n");
 	for (;;) {
 		rtos_sema_take(cdc_acm_ready_sema, RTOS_SEMA_MAX_COUNT);
@@ -959,20 +1101,11 @@ static void example_usbh_cdc_acm_test_thread(void *param)
 		}
 		cdc_acm_round_session = cdc_acm_session;
 
-		cdc_acm_request_test();
-#if  CONFIG_USBH_CDC_ACM_SPEED_TEST
-		cdc_acm_speed_loopback_test();
-#else
-		cdc_acm_loopback_test();
-#endif
-#ifdef CONFIG_USBH_CDC_ACM_NOTIFY
-		cdc_acm_notify_test();
-#endif
+		cdc_acm_longrun();
 		if (cdc_acm_app.quit != 0U) {
 			break;
 		}
-		/* The device normally stays attached after a round, so say what is awaited next */
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Test done, wait for device re-attach\n");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Long run end, wait for device re-attach\n");
 	}
 
 	usb_app_ctx_leave(&cdc_acm_app);
@@ -996,6 +1129,9 @@ static int cdc_acm_start(void)
 
 	cdc_acm_teardown = 0U;
 	cdc_acm_is_ready = 0;
+	cdc_acm_total_cycle = 0U;
+	cdc_acm_total_pass = 0U;
+	cdc_acm_total_fail = 0U;
 
 	ret = rtos_mutex_create(&cdc_acm_state_mutex);
 	if (ret != RTK_SUCCESS) {
@@ -1012,7 +1148,7 @@ static int cdc_acm_start(void)
 	if (ret != RTK_SUCCESS) {
 		goto error_exit;
 	}
-#if CONFIG_USBH_CDC_ACM_SPEED_TEST
+#if USBH_CDC_ACM_TP_TEST
 	ret = rtos_sema_create(&cdc_acm_worker_exit_sema, 0U, 2U);
 	if (ret != RTK_SUCCESS) {
 		goto error_exit;
@@ -1057,17 +1193,17 @@ static int cdc_acm_start(void)
 	cdc_acm_stack_ready = 1U;
 
 	ret = rtos_task_create(&task, "usbh_acm_test_thread", example_usbh_cdc_acm_test_thread, NULL,
-						   CONFIG_USBH_CDC_ACM_TEST_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ACM_TEST_THREAD_PRIORITY);
+						   USBH_CDC_ACM_TEST_THREAD_STACK_SIZE, USBH_CDC_ACM_TEST_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		goto exit_create_task_fail;
 	}
 	workers++;
 
-#if CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST
+#if USBH_CDC_ACM_HOT_PLUG_TEST
 	/* Created last: it owns the stack once running, so nothing after it can fail */
 	ret = rtos_task_create(&task, "usbh_acm_hotplug_thread",
 						   example_usbh_cdc_acm_hotplug_thread, NULL,
-						   CONFIG_USBH_CDC_ACM_HOTPLUG_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ACM_HOTPLUG_THREAD_PRIORITY);
+						   USBH_CDC_ACM_HOTPLUG_THREAD_STACK_SIZE, USBH_CDC_ACM_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		goto exit_create_task_fail;
 	}
@@ -1137,7 +1273,7 @@ int example_usbh_cdc_acm_stop(void)
 	}
 
 	cdc_acm_wake_workers();
-	if (usb_app_ctx_join(&cdc_acm_app, 1U + CONFIG_USBH_CDC_ACM_HOT_PLUG_TEST) != RTK_SUCCESS) {
+	if (usb_app_ctx_join(&cdc_acm_app, 1U + USBH_CDC_ACM_HOT_PLUG_TEST) != RTK_SUCCESS) {
 		/* A worker is still on the stack: keep everything, the app stays STOPPING */
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Stop timeout\n");
 		return -RTK_ERR_TIMEOUT;
@@ -1164,7 +1300,7 @@ void example_usbh_cdc_acm(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH CDC ACM demo start\n");
 
 	ret = rtos_task_create(&task, "usbh_acm_thread", example_usbh_cdc_acm_thread, NULL,
-						   CONFIG_USBH_CDC_ACM_INIT_THREAD_STACK_SIZE, CONFIG_USBH_CDC_ACM_INIT_THREAD_PRIORITY);
+						   USBH_CDC_ACM_INIT_THREAD_STACK_SIZE, USBH_CDC_ACM_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create USBH CDC ACM thread fail\n");
 	}

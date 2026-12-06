@@ -13,7 +13,7 @@
 #include "usbd.h"
 #include "usb_rndis.h"
 #include "usb_os.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -170,7 +170,7 @@ typedef struct {
 	u8 *bulk_tx_dma_buf;                    /**< DMA source for BULK IN: the PACKET_MSG header is written in front of
 	                                             the frame taken from the ring buffer head. */
 	usb_os_sema_t bulk_tx_slot_sema;        /**< ISR -> task: given each time a ring buffer slot is freed. */
-	usb_ringbuf_manager_t bulk_tx_rb;       /**< TX ring buffer of raw Ethernet frames. */
+	usb_ring_buf_t bulk_tx_rb;              /**< TX ring buffer of raw Ethernet frames. */
 	__IO u8 is_closing;                     /**< Set by deinit: transmit() rejects new callers. Written under the USB critical section. */
 	__IO u8 xfer_users;                     /**< Number of tasks inside usbd_rndis_transmit(); deinit waits for 0. */
 

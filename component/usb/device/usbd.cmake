@@ -11,8 +11,6 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 
 # You may use if-else condition to set or update predefined variable above
 
-#FIXME: miss role for public_libraries
-
 # Component public part, user config end
 #----------------------------------------#
 

@@ -43,15 +43,9 @@ extern "C" {
  * the minimum time before the next DFU_GETSTATUS, and a device polled sooner while in dfuDNBUSY
  * stalls the request and enters dfuERROR (DFU 1.1 A.2.5), so the host never shortens it. The
  * field is 24-bit (up to ~4.6 h): a value above this bound, far beyond any flash erase, is taken
- * as a broken device and fails the transfer. The wait itself does not block the host task, as it
- * is served in USBH_DFU_POLL_SLICE_MS slices. */
+ * as a broken device and fails the transfer. The wait runs in the caller thread, cut short only
+ * by a detach or a deinit. */
 #define USBH_DFU_MAX_POLL_TIMEOUT           60000U
-/* Longest single sleep (ms) the DFU state machine may hold the shared USB host task for.
- * process() runs on usbh_hcd_main_task, which also drives enumeration, detach handling
- * and every other class driver, so a device-reported poll timeout is served in slices of
- * this size across successive process() calls instead of in one blocking sleep. The size
- * trades the delay seen by the other classes against one host task wakeup per slice. */
-#define USBH_DFU_POLL_SLICE_MS              10U
 /* Floor applied to bwPollTimeout. DFU 1.1 6.1.2 lets a device report 0; honouring that
  * literally would turn the DNBUSY poll into a back-to-back GETSTATUS loop. */
 #define USBH_DFU_POLL_MIN_MS                1U
@@ -79,25 +73,6 @@ extern "C" {
 /** @addtogroup Host_DFU_Types Host DFU Types
  * @{
  */
-
-/**
- * @brief DFU host-side state machine states.
- */
-typedef enum {
-	USBH_DFU_STATE_IDLE = 0,           /**< Idle; waiting for a download or upload request. */
-	USBH_DFU_STATE_GET_STATUS,         /**< Issuing DFU_GETSTATUS to query device state. */
-	USBH_DFU_STATE_CLR_STATUS,         /**< Issuing DFU_CLRSTATUS to clear an error. */
-	USBH_DFU_STATE_DNLOAD_BLOCK,       /**< Fetching a block from the application and sending DFU_DNLOAD. */
-	USBH_DFU_STATE_DNLOAD_POLL,        /**< Waiting the device-reported poll timeout before retrying. */
-	USBH_DFU_STATE_DNLOAD_FINAL,       /**< Sending the zero-length DFU_DNLOAD to signal end-of-firmware. */
-	USBH_DFU_STATE_MANIFEST_POLL,      /**< Polling via GETSTATUS until the device finishes manifesting. */
-	USBH_DFU_STATE_UPLOAD_BLOCK,       /**< Issuing DFU_UPLOAD to receive one block from the device. */
-	USBH_DFU_STATE_DONE,               /**< Transfer complete; about to invoke the completion callback. */
-	USBH_DFU_STATE_ERROR,              /**< Error occurred; about to invoke the error callback. */
-	USBH_DFU_STATE_RECONFIGURE,        /**< Run-Time device: sending DFU_DETACH to trigger re-enumeration. */
-	USBH_DFU_STATE_ABORT,              /**< Issuing DFU_ABORT to cancel an in-progress transfer. */
-	USBH_DFU_STATE_RECOVER,            /**< Issuing DFU_ABORT to return a device left mid-transfer to dfuIDLE. */
-} usbh_dfu_state_t;
 
 /**
  * @brief User-supplied callbacks for the DFU host class driver.
@@ -128,6 +103,8 @@ typedef struct {
 
 	/**
 	 * @brief Called once per DFU_DNLOAD block to obtain firmware data.
+	 * @note  Runs in the thread of @ref usbh_dfu_download(), as recv_block() does in the one of
+	 *        @ref usbh_dfu_upload(): it may block, but shall not call another DFU API.
 	 * @param[in]  block_num: Zero-based block index, the wBlockNum sent to the device. It wraps
 	 *                        from 65535 to 0 (DFU 1.1 6.1.1), so an image of more than 65536
 	 *                        blocks needs its own block count to locate the data.
@@ -138,12 +115,6 @@ typedef struct {
 	int (*get_block)(u16 block_num, u8 *buf, u32 max_len);
 
 	/**
-	 * @brief Called when the download operation completes (or fails).
-	 * @param[in] status: RTK_SUCCESS on success, RTK_FAIL on failure.
-	 */
-	void (*download_done)(int status);
-
-	/**
 	 * @brief Called after each DFU_UPLOAD block is received from the device.
 	 * @param[in] block_num: Zero-based block index, wraps from 65535 to 0 as in get_block.
 	 * @param[in] buf:       Buffer containing the received data.
@@ -151,12 +122,6 @@ typedef struct {
 	 * @return RTK_SUCCESS to continue uploading; any other value aborts the upload.
 	 */
 	int (*recv_block)(u16 block_num, u8 *buf, u32 len);
-
-	/**
-	 * @brief Called when the upload operation completes (or fails).
-	 * @param[in] status: RTK_SUCCESS on success, RTK_FAIL on failure.
-	 */
-	void (*upload_done)(int status);
 } usbh_dfu_cb_t;
 
 /**
@@ -185,45 +150,23 @@ typedef struct {
 	const usbh_dfu_cb_t *cb;              /**< Pointer to the user-supplied callback table. */
 
 	/* DFU state */
-	usbh_dfu_state_t     state;           /**< Current host-side DFU state machine state. */
 	u8                   dev_state;       /**< Latest device-side bState from GETSTATUS. */
 	u8                   dev_status;      /**< Latest device-side bStatus from GETSTATUS. */
 	u8                   itf_num;         /**< Matched DFU interface number (set on attach; used as wIndex for all DFU class requests). */
-	u8                   is_download;     /**< 1 = download operation in progress; 0 = upload. */
 	u8                   reconf_pending;  /**< 1 = attached in Run-Time mode and cb->attached() has not
 	                                           been delivered; suppresses cb->detached() until the
 	                                           device re-enumerates in DFU mode. */
-	u8                   ctrl_pending;    /**< 1 while a DFU class request is in flight on EP0. */
-	u8                   xfer_active;     /**< 1 from usbh_dfu_download()/upload() until its done callback. */
-	u8                   abort_req;       /**< 1 = usbh_dfu_abort() asked, served once no request is in flight. */
-	u8                   starting;        /**< 1 until the first GETSTATUS of a transfer has found the device in dfuIDLE. */
+	__IO u8              xfer_active;     /**< 1 while a download, upload or abort runs in its caller thread. */
+	__IO u8              abort_req;       /**< 1 = usbh_dfu_abort() asked the running transfer to stop after its current step. */
+	__IO u16             gen;             /**< Bumped by every detach and the deinit, so a caller tells its device is gone. */
+	usb_os_sema_t        wake_sema;       /**< Given by a detach or the deinit, cutting a bwPollTimeout wait short. */
 	usb_dfu_func_desc_t  func_desc;       /**< Parsed DFU Functional Descriptor fields (byte-packed). */
 
 	/* Block transfer */
 	u8                  *xfer_buf;        /**< DMA-aligned transfer buffer (xfer_size bytes). */
 	u32                  xfer_size;       /**< Allocated size of xfer_buf, i.e. the resolved
 	                                           usbh_dfu_config_t::xfer_size. */
-	u16                  block_num;       /**< Current block number for DNLOAD or UPLOAD. */
-	u16                  last_good_block; /**< Block last confirmed written (dfuDNLOAD-IDLE).
-	                                           Initialised to 0xFFFF (no block confirmed yet);
-	                                           CLR_STATUS resumes from last_good_block + 1. */
-	u16                  xfer_len;        /**< Byte count of the block currently being downloaded;
-	                                           saved before the ctrl transfer starts so the DMA
-	                                           buffer is not re-filled while the transfer is live. */
-	u8                   retry_cnt;       /**< Consecutive write failures at the same block;
-	                                           reset to 0 on each confirmed write. */
-
-	/* bwPollTimeout handling */
 	u32                  poll_timeout;    /**< Poll timeout in ms from bwPollTimeout field. */
-	u32                  poll_remain;     /**< Length (ms) of the current bwPollTimeout wait, counted
-	                                           from poll_start_ms; 0 = no wait pending. */
-	u32                  poll_start_ms;   /**< Timestamp (ms) at which the current bwPollTimeout
-	                                           wait was armed. */
-	u32                  dnload_poll_ms;  /**< Timestamp (ms) at which the current block's DNBUSY
-	                                           poll started, bounding it against the wall-clock
-	                                           budget; 0 = not started yet. */
-	u8                   manifest_retry_cnt; /**< GETSTATUS polls while device reports dfuMANIFEST;
-	                                              independent of write retry_cnt. */
 } usbh_dfu_host_t;
 
 /** @} End of Host_DFU_Types group */
@@ -252,41 +195,53 @@ int usbh_dfu_init(const usbh_dfu_cb_t *cb, const usbh_dfu_config_t *cfg);
 
 /**
  * @brief De-initializes the DFU host class driver and frees all resources.
+ * @note  Blocking: task context only, not from a class or host callback. Bounded by the step of a
+ *        download, upload or abort in progress on another thread, which then returns -RTK_ERR_IO:
+ *        at most one control request, USBH_CTRL_XFER_TIMEOUT_MS.
  */
 void usbh_dfu_deinit(void);
 
 /**
- * @brief Starts a DFU firmware download (host → device).
- * @details Transitions the state machine to USBH_DFU_STATE_GET_STATUS and
- *          triggers the first process() call.  The driver will call
- *          cb->get_block() repeatedly until it returns 0 (EOF), then sends
- *          the final zero-length DFU_DNLOAD and polls for manifestation.
- *          Every accepted download ends with exactly one download_done(), also when the
- *          device is detached or the transfer is aborted (RTK_FAIL then).
- * @return RTK_SUCCESS if the operation was accepted, RTK_FAIL if no device
- *         is connected or a transfer or abort is already in progress.
+ * @brief Runs a DFU firmware download (host → device) to its end.
+ * @details Confirms dfuIDLE first (recovering a device left in an error or mid-transfer state),
+ *          then calls cb->get_block() for every block until it returns 0 (EOF), sending each with
+ *          DFU_DNLOAD and polling DFU_GETSTATUS while the device programs it, then sends the
+ *          final zero-length DFU_DNLOAD and polls for manifestation. A device in
+ *          dfuMANIFEST-WAIT-RESET without bitWillDetach is reset by the host.
+ * @note  Blocking: task context only, not from a class or host callback. Bounded by the image size:
+ *        per block one DFU_DNLOAD and USBH_DFU_DNLOAD_POLL_BUDGET_MS of DNBUSY polling, then up to
+ *        USBH_DFU_MAX_MANIFEST_RETRY manifest polls, each request USBH_CTRL_XFER_TIMEOUT_MS.
+ * @return RTK_SUCCESS once the device accepted the image;
+ *         -RTK_ERR_BADARG if the device does not support DFU_DNLOAD;
+ *         -RTK_ERR_BUSY while another download, upload or abort runs;
+ *         -RTK_ERR_IO if no DFU-mode device is attached, it left during the transfer, or a request
+ *         failed on the bus;
+ *         -RTK_ERR_TIMEOUT if the device stayed busy past the DNBUSY budget or the manifest retries;
+ *         RTK_FAIL for a protocol failure (refused request, device error past the retries, bad
+ *         get_block() length) or a transfer stopped by @ref usbh_dfu_abort().
  */
 int usbh_dfu_download(void);
 
 /**
- * @brief Starts a DFU firmware upload (device → host).
- * @details Transitions the state machine to USBH_DFU_STATE_GET_STATUS, which confirms
- *          dfuIDLE before the first DFU_UPLOAD, and triggers the first process() call.  The driver calls cb->recv_block()
- *          for every block received.  The upload ends when the device returns a
- *          short (or zero-length) block. Every accepted upload ends with exactly one
- *          upload_done(), also when the device is detached, the transfer is aborted or
- *          recv_block() refuses a block (RTK_FAIL then).
- * @return RTK_SUCCESS if the operation was accepted, RTK_FAIL if no device
- *         is connected or a transfer or abort is already in progress.
+ * @brief Runs a DFU firmware upload (device → host) to its end.
+ * @details Confirms dfuIDLE first, then repeats DFU_UPLOAD and calls cb->recv_block() for every
+ *          block received, until the device returns a short (or zero-length) block.
+ * @note  Blocking: task context only, not from a class or host callback. Bounded by the image size,
+ *        one DFU_UPLOAD per block, each USBH_CTRL_XFER_TIMEOUT_MS.
+ * @return As @ref usbh_dfu_download(), -RTK_ERR_BADARG for a device without DFU_UPLOAD; RTK_FAIL also
+ *         when recv_block() refuses a block.
  */
 int usbh_dfu_upload(void);
 
 /**
- * @brief Requests DFU_ABORT and returns the host state to IDLE.
- * @details Asynchronous: DFU_ABORT is sent once the request currently in flight, and any
- *          bwPollTimeout the device asked for, have completed. A download or upload in
- *          progress then ends with its done callback reporting RTK_FAIL.
- * @return RTK_SUCCESS if the abort was accepted, RTK_FAIL if no DFU-mode device is connected.
+ * @brief Sends DFU_ABORT, or stops the download or upload in progress.
+ * @details Called from another thread while a download or upload runs, it only asks it to stop: the
+ *          transfer sends DFU_ABORT once its current step and any bwPollTimeout the device asked for
+ *          (DFU 1.1 6.1.2) are over, and returns RTK_FAIL. Otherwise DFU_ABORT is sent at once.
+ * @note  Blocking when no transfer runs: task context only, not from a class or host callback.
+ *        Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
+ * @return RTK_SUCCESS when asked or sent, -RTK_ERR_IO if no DFU-mode device is attached or a Run-Time
+ *         device is being reconfigured, RTK_FAIL if the device refused DFU_ABORT.
  */
 int usbh_dfu_abort(void);
 
