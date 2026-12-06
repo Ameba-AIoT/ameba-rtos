@@ -8,90 +8,6 @@
 
 static const char *const TAG = "PMC";
 
-void SOCPS_NVICBackup(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb)
-{
-	int i = 0;
-
-	bk->SYSTICKbackup_HP[0] = systick->CTRL;
-	bk->SYSTICKbackup_HP[1] = systick->LOAD;
-	bk->SYSTICKbackup_HP[2] = systick->VAL;
-
-	/* [0..2] enable mask (ISER read == ICER read, no need to save twice)
-	 * [3..5] pending mask
-	 */
-	bk->NVICbackup_HP[0] = nvic->ISER[0];
-	bk->NVICbackup_HP[1] = nvic->ISER[1];
-	bk->NVICbackup_HP[2] = nvic->ISER[2];
-
-	for (i = 0; i < MAX_PERIPHERAL_IRQ_NUM; i++) {
-		bk->NVICIPbackup_HP[i] = nvic->IPR[i];
-	}
-
-	bk->NVICbackup_HP[3] = nvic->ISPR[0];
-	bk->NVICbackup_HP[4] = nvic->ISPR[1];
-	bk->NVICbackup_HP[5] = nvic->ISPR[2];
-
-	bk->SCBbackup_HP[0] = scb->VTOR;
-}
-
-void SOCPS_NVICReFill(struct CPU_BackUp_TypeDef *bk, SysTick_Type *systick, NVIC_Type *nvic, SCB_Type *scb)
-{
-	int i = 0;
-
-	/* Restore VTOR first so any subsequent exception/IRQ uses the correct
-	 * vector table instead of the ROM table left over from wake path.
-	 */
-	scb->VTOR = bk->SCBbackup_HP[0];
-	__DSB();
-	__ISB();
-
-	/* Configure SysTick to interrupt at the requested rate. */
-	systick->CTRL = bk->SYSTICKbackup_HP[0];
-	systick->LOAD = bk->SYSTICKbackup_HP[1];
-	systick->VAL = bk->SYSTICKbackup_HP[2];
-
-	nvic->ISPR[0] = bk->NVICbackup_HP[3];
-	nvic->ISPR[1] = bk->NVICbackup_HP[4];
-	nvic->ISPR[2] = bk->NVICbackup_HP[5];
-
-	for (i = 0; i < MAX_PERIPHERAL_IRQ_NUM; i++) {
-		nvic->IPR[i] = bk->NVICIPbackup_HP[i];
-	}
-
-	nvic->ISER[0] = bk->NVICbackup_HP[0];
-	nvic->ISER[1] = bk->NVICbackup_HP[1];
-	nvic->ISER[2] = bk->NVICbackup_HP[2];
-}
-
-void SOCPS_MPUBackup(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu)
-{
-	int i = 0;
-	bk->MPU_BK.CTRL = mpu->CTRL;
-
-	bk->MPU_BK.MAIR0 = mpu->MAIR0;
-	bk->MPU_BK.MAIR1 = mpu->MAIR1;
-	for (i = 0; i < MPU_MAX_REGION; i++) {
-		mpu->RNR = i;
-		bk->MPU_BK.RBAR[i] = mpu->RBAR;
-		bk->MPU_BK.RLAR[i] = mpu->RLAR;
-	}
-
-}
-
-void SOCPS_MPUReFill(struct CPU_BackUp_TypeDef *bk, MPU_Type *mpu)
-{
-	int i = 0;
-	mpu->CTRL = 0;
-	mpu->MAIR0 = bk->MPU_BK.MAIR0;
-	mpu->MAIR1 = bk->MPU_BK.MAIR1;
-	for (i = 0; i < MPU_MAX_REGION; i++) {
-		mpu->RNR = i;
-		mpu->RBAR = bk->MPU_BK.RBAR[i];
-		mpu->RLAR = bk->MPU_BK.RLAR[i];
-	}
-	mpu->CTRL = bk->MPU_BK.CTRL;
-}
-
 /**
   * @brief  set sram mem mode
   * @param  module: sram mudule
@@ -113,41 +29,6 @@ void SOCPS_SetMemMode(u32 module, u32 mem_mode)
 	Rtemp &= (~CTRL_MASK_GRP_x_PWR_LPS);
 	Rtemp |= CTRL_GRP_x_PWR_LPS(mem_mode);
 	HAL_WRITE32(SYSTEM_MEM_CTRL_BASE, module, Rtemp);
-}
-/**
-  * @brief  setting mem ldo mode req from sys in sleep status
-  * @param  type:00:off 01:sleep (wo dummy) 10:normal-0 (wi dummy) 10:normal-1 (wo dummy)*
-  * @retval None
-  */
-
-void SOCPS_MemLdoSetInSleep(u8 pwr_sts)
-{
-	u32 Rtemp = 0;
-
-	Rtemp = HAL_READ32(PMC_BASE, AIP_TRIGGER);
-	Rtemp &= (~PMC_MASK_SYS_MLDO_SLP);
-	/* for sleep status, hw auto trigger when sleep */
-	Rtemp |= PMC_SYS_MLDO_SLP(pwr_sts);
-	HAL_WRITE32(PMC_BASE, AIP_TRIGGER, Rtemp);
-
-}
-/**
-  * @brief  setting mem ldo mode req from sys in normal status
-  * @param  type:00:off 01:sleep (wo dummy) 10:normal-0 (wi dummy) 10:normal-1 (wo dummy)*
-  * @retval None
-  */
-
-void SOCPS_MemLdoSetInNormal(u8 pwr_sts)
-{
-	u32 Rtemp = 0;
-
-	Rtemp = HAL_READ32(PMC_BASE, AIP_TRIGGER);
-	Rtemp &= (~PMC_MASK_SYS_MLDO_NORM);
-	/* need manual trigger normal status change, NM need trigger */
-	Rtemp |= (PMC_SYS_MLDO_NORM(pwr_sts) | PMC_BIT_TRG_SYS_REGU_STS);
-	HAL_WRITE32(PMC_BASE, AIP_TRIGGER, Rtemp);
-	/* polling status change finished */
-	while ((HAL_READ32(PMC_BASE, AIP_TRIGGER) & PMC_BIT_SYS_REGU_STS_RDY) == 0);
 }
 /**
  * @brief Set the power state of regu(swr + core ldo)during sleep, but it does not take effect immediately

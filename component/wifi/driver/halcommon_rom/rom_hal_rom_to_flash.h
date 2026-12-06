@@ -15,7 +15,9 @@ struct txdesc_priv;
 struct pkt_attrib;
 struct rtw_network_info;
 struct rtw_ssid;
+struct sta_mlme_priv;
 
+#ifdef CONFIG_AMEBAGREEN2
 struct _wifi_rom_to_flash_func_map {
 	/* OS interface */
 	int (*rtw_rtos_mutex_take_t)(rtos_mutex_t p_handle, uint32_t wait_ms);
@@ -153,6 +155,87 @@ struct _wifi_rom_to_flash_func_map {
 	u8 wifi_drv_mode;
 	rtos_sema_t singlethread_wakeup_sema;
 };
+
+#else
+struct _wifi_rom_to_flash_func_map {
+	/* OS interface */
+	int (*rtw_rtos_mutex_take_t)(rtos_mutex_t p_handle, uint32_t wait_ms);
+	int (*rtw_rtos_mutex_give_t)(rtos_mutex_t p_handle);
+
+	void (*rtw_rtos_critical_enter_t)(void);
+	void (*rtw_rtos_critical_exit_t)(void);
+
+	/* skb related */
+	void (*rtw_dev_kfree_skb_any_t)(struct sk_buff *skb);
+	struct sk_buff *(*rtw_dev_alloc_skb_t)(unsigned int length, unsigned int reserve_len);
+
+	/* reorder */
+	void (*rtos_time_delay_ms_t)(uint32_t ms);
+	int (*rtos_mutex_delete_static_t)(rtos_mutex_t p_handle);
+	int (*rtos_mutex_create_static_t)(rtos_mutex_t *pp_handle);
+
+	/* wakelock */
+	void (*rtw_acquire_wakelock_t)(void);
+	void (*rtw_release_wakelock_t)(void);
+
+	bool(*wifi_get_country_code_info)(u8 *country_code, u8 *channel_plan, u8 *power_limit); //data type of country_code in rom is char *
+
+	/* adapter */
+	u8 *(*rtw_get_adapter_mac_addr)(u8 iface_type);
+	u8 *(*rtw_get_adapter_bssid)(u8 iface_type);
+
+	struct hw_xmit *(*rtw_get_pendingqueue)(u8 iface_type);
+
+	void (*rtw_init_timer_t)(_timer *ptimer, void *adapter, TIMER_FUN pfunc, void *cntx, const char *name);
+	void (*rtw_set_timer_t)(_timer *ptimer, u32 delay_time_ms);
+	u8(*rtw_cancel_timer_t)(_timer *ptimer);
+	void (*rtw_del_timer_t)(_timer *ptimer);
+	uint32_t (*pmu_set_sysactive_time_t)(uint32_t timeout);
+
+	void (*wifi_if_netif_rx_t)(struct sk_buff *skb, void *preorder_ctrl);
+	void (*rtw_11d_update_regulatory_from_country)(u8 *country_code);
+	int (*rtw_ips_wakeup)(u32 ips_deffer_ms);
+
+	u8(*rtw_ft_check_en)(struct wlan_network *target_network);
+
+	void (*wifi_hal_bb_sta_add)(u8 iface_type, struct sta_mlme_priv *psta_mlmepriv);
+	void (*wifi_hal_bb_sta_del)(u8 iface_type, struct sta_mlme_priv *psta_mlmepriv);
+	void (*wifi_hal_ra_register)(u8 iface_type, struct sta_mlme_priv *psta_mlmepriv);
+	void (*wifi_hal_update_uapsd_tid)(u8 uapsd_tid);
+	bool (*halbb_set_bss_color)(u8 bss_color, enum phl_phy_idx phy_idx);
+	void (*wifi_hal_ra_update_support_rate)(struct sta_mlme_priv *psta_mlmepriv);
+
+	/* nan */
+	u8(*rtw_is_nan_frame)(union recv_frame *precv_frame);
+	u8(*rtw_nan_schdlr_set_pause_schedule)(u8 iface_type, bool bpause);
+	void (*rtw_nan_schdlr_ap_set)(u8 iface_type, u8 status);
+	void (*rtw_nan_schdlr_sta_set)(u8 iface_type, bool bconnect);
+	int (*rtw_check_nan_enabled)(void);
+	int (*rtw_check_nan_datalink_exist)(void);
+	void (*rtw_xmit_make_wlanhdr_nanaddr)(struct rtw_ieee80211_hdr *pwlanhdr, struct pkt_attrib *pattrib);
+
+	/* p2p */
+	u8(*rtw_get_p2p_role)(void);
+
+	/* wifi tunnel */
+	void (*wifi_tunnelapi_update_txdata_macswap)(struct txdesc_priv *ptxdesc, u8 *pframe, u8 sc);
+
+	/* others */
+	/* todo: to rom */
+	int (*_sscanf_ss)(const char *buf, const char *fmt, ...);
+
+	u8 cfg80211;
+	u8 rtw_trp_tis_cert_en;
+	u8 bw_40_enable;
+	u8 b_wifi_logo_en : 1;
+	u8 b_dfs_en : 1;
+	u8 b_owe_en : 1;
+	u8 b_wmm_en : 1;
+
+	u8 wifi_drv_mode;
+	rtos_sema_t singlethread_wakeup_sema;
+};
+#endif
 
 extern struct _wifi_rom_to_flash_func_map wifi_rom2flash;
 extern struct _wifi_rom_to_flash_func_map *p_wifi_rom2flash;

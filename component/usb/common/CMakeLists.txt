@@ -42,19 +42,19 @@ set(private_compile_options)         #private compile_options
 # Component private part, user config begin
 
 ameba_list_append(private_includes
-    ./
+    core
 )
 
 ameba_list_append(private_sources
-    usb_hal.c
-    usb_diag.c
-    usb_os.c
+    core/usb_hal.c
+    core/usb_diag.c
+    core/usb_os.c
 )
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/../hal/hal.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/hal/hal.cmake)
 
 ameba_list_append_ifnot(CONFIG_SUPPORT_USB_NO_PHY private_sources
-    usb_phy.c
+    core/usb_phy.c
 )
 
 # Component private part, user config end
@@ -63,7 +63,7 @@ ameba_list_append_ifnot(CONFIG_SUPPORT_USB_NO_PHY private_sources
 #WARNING: Select right API based on your component's release/not-release/standalone
 
 ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-ameba_add_external_app_library(usb_hal #target name, will be part of output library name: lib_usbd.a
+ameba_add_external_app_library(usb_hal #target name, will be part of output library name: lib_usb_hal.a
     p_SOURCES
         ${private_sources}
     p_INCLUDES

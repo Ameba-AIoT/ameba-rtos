@@ -7,6 +7,9 @@
 #include "wpa_lite_intf.h"
 #include "rom_wpa_lite_intf.h"
 #include "rom_wpa_lite_psk.h"
+#ifdef CONFIG_80211BE_MLO
+#include "wpa_lite_mlo.h"
+#endif
 #include "rom_wpa_lite_sae.h"
 #include "wpa_lite_psk.h"
 #include "wpa_lite_sae.h"

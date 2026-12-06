@@ -12,8 +12,9 @@
 #include "platform_autoconf.h"
 #include "usbd.h"
 #include "usb_cdc_ecm.h"
+#include "usbd_cdc.h"
 #include "usb_os.h"
-#include "usb_ringbuf.h"
+#include "usb_ring_buf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,7 +33,6 @@ extern "C" {
  * @{
  */
 
-#define USBD_CDC_ECM_MAC_STR_LEN        (6)      /**< Length of the MAC address in bytes. */
 
 /* Defaults applied when the matching @ref usbd_cdc_ecm_config_t field is left 0. */
 #define USBD_CDC_ECM_DEFAULT_INTR_IN_INTERVAL         8U     /**< Default INTR IN bInterval. */
@@ -195,7 +195,7 @@ typedef struct {
 	                                             head before each transfer, so the DMA never reads ring buffer
 	                                             memory directly.  Size = USBD_CDC_ECM_BULK_BUF_MAX_SIZE. */
 	usb_os_sema_t bulk_tx_slot_sema;        /**< ISR -> tcpip: given each time a ring buffer slot is freed. */
-	usb_ringbuf_manager_t bulk_tx_rb;       /**< TX ring buffer: queues frames while a DMA is in flight. */
+	usb_ring_buf_t bulk_tx_rb;              /**< TX ring buffer: queues frames while a DMA is in flight. */
 	__IO u8 is_closing;                     /**< Set by deinit: transmit() rejects new callers before the TX
 	                                             resources are released.  Written under the USB critical section. */
 	__IO u8 xfer_users;                     /**< Number of tasks inside usbd_cdc_ecm_transmit(); deinit waits for
@@ -219,13 +219,13 @@ typedef struct {
 	usb_setup_req_t ctrl_req;               /**< Saved control request for EP0 OUT data phase. */
 
 	/* MAC address and strings */
-	u8 mac[USBD_CDC_ECM_MAC_STR_LEN];       /**< Device MAC address (6 bytes). */
+	u8 mac[USB_CDC_MAC_LEN];       /**< Device MAC address (6 bytes). */
 	/**
 	 * @brief MAC address as the 12 uppercase hex characters the iMACAddress string reports.
 	 * @details Registered with the core by pointer, so it has to outlive enumeration rather
 	 *          than being formatted into a local buffer on each request.
 	 */
-	char mac_str[(USBD_CDC_ECM_MAC_STR_LEN * 2U) + 1U];
+	char mac_str[USB_CDC_MAC_STR_LEN + 1U];
 	u8 mac_str_idx;                         /**< iMACAddress string index from usbd_add_str(), 0 for none. */
 	u8 itf_str_idx;                         /**< Communication interface iInterface string index from usbd_add_str(), 0 for none. */
 

@@ -10,7 +10,7 @@
 #define TAG_WLAN_NAN   "NAN"
 #define TAG_WLAN_SME   "SME"
 #define TAG_WLAN_P2P   "P2P"
-
+#define TAG_WLAN_MLO   "MLO"
 
 /*
  *	IEEE 802.3 Ethernet magic constants.  The frame sizes omit the preamble
@@ -59,6 +59,7 @@ enum flash_operation_type {
 enum rtw_mac_addr_inc {
 	RTW_MAC_ADDR_INC_SAP = 1,
 	RTW_MAC_ADDR_INC_NAN = 2,
+	RTW_MAC_ADDR_INC_MLO = 3,
 	RTW_MAC_ADDR_INC_MAX,
 };
 

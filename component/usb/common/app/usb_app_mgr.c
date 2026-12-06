@@ -39,7 +39,7 @@ typedef struct {
 
 /* Private function prototypes -----------------------------------------------*/
 
-static void usb_app_cmd(u16 argc, char **argv);
+static void usb_app_atcmd(u16 argc, char **argv);
 static int usb_app_request(u8 type, const usb_app_t *app, u32 delay);
 
 /* Private variables ---------------------------------------------------------*/
@@ -63,7 +63,7 @@ static u32 usb_app_switch_cnt;
 /* AT commands "AT+<cmd>=<p1>,<p2>": the command name is matched case-sensitively by the AT parser */
 ATCMD_TABLE_DATA_SECTION
 const log_item_t usb_app_cmd_table[] = {
-	{"+USBAPP", usb_app_cmd},
+	{"+USBAPP", usb_app_atcmd},
 };
 
 /* Private functions ---------------------------------------------------------*/
@@ -177,12 +177,13 @@ static void usb_app_list(void)
 
 static void usb_app_status(void)
 {
-	RTK_LOGS(TAG, RTK_LOG_INFO, "Cur: %s, switch %d, heap 0x%x%s\n",
-			 (usb_app_cur != NULL) ? usb_app_cur->name : "none", usb_app_switch_cnt, rtos_mem_get_free_heap_size(),
-			 (usb_app_broken != 0U) ? ", broken" : "");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "app: %s\n", (usb_app_cur != NULL) ? usb_app_cur->name : "none");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "switch: %d\n", usb_app_switch_cnt);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "heap: 0x%x\n", rtos_mem_get_free_heap_size());
+	RTK_LOGS(TAG, RTK_LOG_INFO, "broken: %s\n", (usb_app_broken != 0U) ? "yes" : "no");
 }
 
-static void usb_app_usage(void)
+static void usb_app_cmd_usage(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBAPP=<cmd>[,<args>]\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  list                    List the apps built in, * marks the running one\n");
@@ -195,23 +196,27 @@ static void usb_app_usage(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  Stop the app before using the USB verify commands\n");
 }
 
-static void usb_app_cmd(u16 argc, char **argv)
+/**
+  * @brief  AT+USBAPP handler
+  * @param  argc: Parameter count
+  * @param  argv: Parameters, argv[0] is the sub command
+  * @retval RTK_SUCCESS or a negated RTK error code
+  */
+static int usb_app_cmd(u16 argc, char *argv[])
 {
 	int ret = RTK_SUCCESS;
-	const char *cmd = (argc >= 2U) ? argv[1] : NULL;
+	const char *cmd = (argc != 0U) ? argv[0] : NULL;
 	const usb_app_t *app;
 	u32 delay = USB_APP_SWITCH_DELAY_MS;
 
 	if ((cmd == NULL) || (_stricmp(cmd, "help") == 0) || (_stricmp(cmd, "?") == 0)) {
-		usb_app_usage();
-		ret = (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
-		goto end;
+		usb_app_cmd_usage();
+		return (cmd == NULL) ? -RTK_ERR_BADARG : RTK_SUCCESS;
 	}
 	/* The AT entry is linked in even when usb_app_mgr_init() failed, which leaves the lock NULL */
 	if (usb_app_lock == NULL) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Manager init fail\n");
-		ret = -RTK_ERR_IO;
-		goto end;
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not running\n");
+		return -RTK_ERR_IO;
 	}
 
 	rtos_mutex_take(usb_app_lock, RTOS_MAX_TIMEOUT);
@@ -221,16 +226,21 @@ static void usb_app_cmd(u16 argc, char **argv)
 		usb_app_status();
 	} else if (_stricmp(cmd, "stop") == 0) {
 		ret = usb_app_request(USB_APP_REQ_STOP, NULL, 0U);
-	} else if ((_stricmp(cmd, "start") == 0) || (_stricmp(cmd, "switch") == 0)) {
-		app = usb_app_find((argc >= 3U) ? argv[2] : NULL);
+	} else if (_stricmp(cmd, "start") == 0) {
+		app = usb_app_find((argc == 2U) ? argv[1] : NULL);
 		if (app == NULL) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Unknown app, try AT+USBAPP=list\n");
-			ret = -RTK_ERR_BADARG;
-		} else if ((_stricmp(cmd, "switch") == 0) && (argc >= 4U) && (usb_app_parse_ms(argv[3], &delay) != RTK_SUCCESS)) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid ms: 0..%d\n", USB_APP_SWITCH_DELAY_MAX_MS);
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBAPP=start,<app>, see AT+USBAPP=list\n");
 			ret = -RTK_ERR_BADARG;
 		} else {
-			ret = usb_app_request((_stricmp(cmd, "start") == 0) ? USB_APP_REQ_START : USB_APP_REQ_SWITCH, app, delay);
+			ret = usb_app_request(USB_APP_REQ_START, app, delay);
+		}
+	} else if (_stricmp(cmd, "switch") == 0) {
+		app = usb_app_find(((argc == 2U) || (argc == 3U)) ? argv[1] : NULL);
+		if ((app == NULL) || ((argc == 3U) && (usb_app_parse_ms(argv[2], &delay) != RTK_SUCCESS))) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBAPP=switch,<app>[,<ms>], ms 0..%d, see AT+USBAPP=list\n", USB_APP_SWITCH_DELAY_MAX_MS);
+			ret = -RTK_ERR_BADARG;
+		} else {
+			ret = usb_app_request(USB_APP_REQ_SWITCH, app, delay);
 		}
 	} else {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid cmd: %s, try AT+USBAPP=help\n", cmd);
@@ -238,7 +248,14 @@ static void usb_app_cmd(u16 argc, char **argv)
 	}
 	rtos_mutex_give(usb_app_lock);
 
-end:
+	return ret;
+}
+
+/* AT entry: argv[0] is reserved by the AT parser and argv[1] holds the first parameter */
+static void usb_app_atcmd(u16 argc, char **argv)
+{
+	int ret = usb_app_cmd((argc != 0U) ? (u16)(argc - 1U) : 0U, &argv[1]);
+
 	if (ret == RTK_SUCCESS) {
 		at_printf(ATCMD_OK_END_STR);
 	} else {

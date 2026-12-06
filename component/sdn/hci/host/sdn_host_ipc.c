@@ -60,7 +60,7 @@ static void sdn_host_ipc_return_buf(struct sdn_data_buf *pdata_buf)
 			return;
 		}
 	}
-	sdn_h2c(SDN_INTF_MEM, 0, pdata_buf, 0);
+	sdn_h2c(0, 0, pdata_buf, 0);
 	rtos_mutex_give(sdn_host_mtx);
 }
 
@@ -267,7 +267,7 @@ uint32_t sdn_h2c(uint8_t protocol, uint8_t type, void *pdata, uint16_t len)
 		return SDN_INTF_ERR_TX_DATA_FAIL;
 	}
 
-	if (protocol == SDN_INTF_MEM) { /* return mem to NP */
+	if (pdata && !len) { /* return mem to NP */
 		pbuf = (struct sdn_data_buf *)pdata;
 	} else {
 		pbuf = g_sdn_host_intf.tx.pbuf;

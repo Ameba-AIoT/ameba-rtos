@@ -87,6 +87,8 @@ None
 
 # Note
 
+This example provides no AT command; it runs automatically after boot.
+
 For other chips, refer to the AN for setup guide.
 
 # Supported IC

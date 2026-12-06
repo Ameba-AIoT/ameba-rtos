@@ -66,10 +66,7 @@ void app_pmu_init(void)
 {
 	pmu_acquire_wakelock(PMU_OS);
 	pmu_init_wakeup_timer();
-	/* If the current cpu is np, need to hold the lock of another cpu */
-	if (SOCPS_CPURoleGetEntry()) {
-		pmu_acquire_wakelock(PMU_CPU0_RUN);
-	}
+	pmu_acquire_wakelock(PMU_CPU0_RUN);
 }
 
 void app_IWDG_refresh(void *arg)

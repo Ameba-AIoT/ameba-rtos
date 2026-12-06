@@ -16,18 +16,28 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define CONFIG_USBH_VENDOR_HOT_PLUG_TEST           1/* Hot plug / memory leak test */
+#define USBH_VENDOR_HOT_PLUG_TEST                  1/* Hot plug / memory leak test */
 
-#define USBH_VENDOR_BULK_LOOPBACK_CNT              100
-#define USBH_VENDOR_INTR_LOOPBACK_CNT              100
-#define USBH_VENDOR_ISOC_TEST_CNT                  100
+/* Service intervals moved by one ISOC run; runs are re-armed back to back until detach or stop */
+#define USBH_VENDOR_ISOC_RUN_CNT                   100U
 #define USBH_VENDOR_ISOC_DONE_TIMEOUT_MS           2000U
 
+/* Statistics log period: normal, and when any test failed since the last print */
+#define USBH_VENDOR_STAT_PERIOD_MS                 5000U
+#define USBH_VENDOR_STAT_ERR_PERIOD_MS             1000U
+/* Slice of the ISOC done wait, so the statistics are printed on time during a run */
+#define USBH_VENDOR_STAT_POLL_MS                   100U
+/* Back-off after a start failure (e.g. pipe still busy with a timed out transfer), so a
+   persistent failure does not spin the CPU */
+#define USBH_VENDOR_RETRY_DELAY_MS                 100U
+/* Errors of one test type logged one by one per statistics period, the rest are only counted */
+#define USBH_VENDOR_ERR_LOG_MAX                    3U
+
 /* Poll interval and budget of the "wait until the class is set up" helper.
-   Polling rather than blocking on a sema because three test threads each need
-   the same edge, which a binary sema can only hand out once. The delay keeps
-   the wait off the CPU, which matters under SMP: a tight spin here can starve
-   the core the USB main task runs on. */
+   Polling rather than blocking on a sema because the setup flag is a level the
+   test loops keep re-checking as their session gate, not a one-shot edge. The
+   delay keeps the wait off the CPU, which matters under SMP: a tight spin here
+   can starve the core the USB main task runs on. */
 #define USBH_VENDOR_READY_POLL_MS                  10U
 #define USBH_VENDOR_READY_TIMEOUT_MS               10000U
 
@@ -41,17 +51,58 @@
 #define USBH_VENDOR_ISOC_TEST_BUF_SIZE             1024
 
 // Thread priorities
-#define CONFIG_USBH_VENDOR_INIT_THREAD_PRIORITY           1U
-#define CONFIG_USBH_VENDOR_MAIN_TASK_PRIORITY             3U
-#define CONFIG_USBH_VENDOR_HOTPLUG_THREAD_PRIORITY        6U
-#define CONFIG_USBH_VENDOR_TEST_THREAD_PRIORITY           5U
+#define USBH_VENDOR_INIT_THREAD_PRIORITY                  1U
+#define USBH_VENDOR_MAIN_TASK_PRIORITY                    3U
+#define USBH_VENDOR_HOTPLUG_THREAD_PRIORITY               6U
+#define USBH_VENDOR_TEST_THREAD_PRIORITY                  5U
 // Thread stack sizes
-#define CONFIG_USBH_VENDOR_INIT_THREAD_STACK_SIZE           (1024U * 2)
-#define CONFIG_USBH_VENDOR_MAIN_TASK_STACK_SIZE             1024U
-#define CONFIG_USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE        (1024U * 2)
-#define CONFIG_USBH_VENDOR_TEST_THREAD_STACK_SIZE           (1024U * 2)
+#define USBH_VENDOR_INIT_THREAD_STACK_SIZE                  (1024U * 2)
+#define USBH_VENDOR_MAIN_TASK_STACK_SIZE                    1024U
+#define USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE               (1024U * 2)
+#define USBH_VENDOR_TEST_THREAD_STACK_SIZE                  (1024U * 2)
 
 /* Private types -------------------------------------------------------------*/
+
+/* Test types, also the index of vendor_stat[]; the loopback ones come first and index vendor_loopback[] */
+enum {
+	VENDOR_STAT_BULK = 0,
+	VENDOR_STAT_INTR,
+	VENDOR_STAT_ISOC,
+	VENDOR_STAT_NUM,
+	VENDOR_LOOPBACK_NUM = VENDOR_STAT_ISOC,
+};
+
+/* Result of one test round; a failure kind minus 1 indexes vendor_stat_t::err[] */
+enum {
+	VENDOR_RES_OK = 0,
+	VENDOR_RES_DATA,        /* Loopback data mismatch */
+	VENDOR_RES_TIMEOUT,     /* Completion not reported in time */
+	VENDOR_RES_START,       /* Transfer start refused */
+	VENDOR_RES_ABORT,       /* Detach or stop: the session ends, the round is not counted */
+};
+
+/* Counters of one test type for the current attach. Written by the thread running that test only,
+   read by the test thread to print them. */
+typedef struct {
+	u32 total;              /* Rounds (ISOC: runs) finished */
+	u32 ok;                 /* Rounds passed */
+	u32 fail;               /* Rounds failed, sum of err[] */
+	u32 err[VENDOR_RES_START]; /* Failed rounds per kind: mismatch, timeout, start fail */
+	u32 fail_shown;         /* fail at the last print: a difference means an error since then */
+} vendor_stat_t;
+
+/* One BULK/INTR loopback test, both run by the same code */
+typedef struct {
+	int (*transmit)(u8 *buf, u32 len);
+	int (*receive)(u8 *buf, u32 len);
+	rtos_sema_t *send_sema;
+	rtos_sema_t *receive_sema;
+	__IO int *rx_len;       /* IN byte count collected by vendor_cb_received() */
+	u8 *tx_buf;
+	u8 *rx_buf;
+	u32 len;
+	u8 stat_idx;
+} vendor_loopback_t;
 
 /* Private macros ------------------------------------------------------------*/
 
@@ -93,11 +144,48 @@ static __IO int vendor_is_ready = 0;
 static __IO int vendor_bulk_total_rx_len = 0;
 static __IO int vendor_intr_total_rx_len = 0;
 
+/* Bumped by the detach callback, its only writer. A test thread compares it with the value of
+   its own session, so a device re-plugged while it sleeps in a transfer wait, which sets
+   vendor_is_ready again, can not keep it running into the next session. */
+static volatile u32 vendor_session;
+/* vendor_session of the running test session, set before its test threads are created */
+static volatile u32 vendor_round_session;
+
+static const char *const vendor_stat_name[VENDOR_STAT_NUM] = {"BULK", "INTR", "ISOC"};
+static vendor_stat_t vendor_stat[VENDOR_STAT_NUM];
+/* Time of the last statistics print, only used by the test thread */
+static u32 vendor_stat_last_ms;
+
+static const vendor_loopback_t vendor_loopback[VENDOR_LOOPBACK_NUM] = {
+	{
+		.transmit = usbh_vendor_bulk_transmit,
+		.receive = usbh_vendor_bulk_receive,
+		.send_sema = &vendor_bulk_send_sema,
+		.receive_sema = &vendor_bulk_receive_sema,
+		.rx_len = &vendor_bulk_total_rx_len,
+		.tx_buf = vendor_bulk_loopback_tx_buf,
+		.rx_buf = vendor_bulk_loopback_rx_buf,
+		.len = USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE,
+		.stat_idx = VENDOR_STAT_BULK,
+	},
+	{
+		.transmit = usbh_vendor_intr_transmit,
+		.receive = usbh_vendor_intr_receive,
+		.send_sema = &vendor_intr_send_sema,
+		.receive_sema = &vendor_intr_receive_sema,
+		.rx_len = &vendor_intr_total_rx_len,
+		.tx_buf = vendor_intr_loopback_tx_buf,
+		.rx_buf = vendor_intr_loopback_rx_buf,
+		.len = USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE,
+		.stat_idx = VENDOR_STAT_INTR,
+	},
+};
+
 /* Serializes every class API call of the three test threads against the hotplug
    thread's deinit/reinit. usbh_vendor_deinit() closes all pipes and frees the
    per-xfer buffers, and usbh_deinit() memset()s the whole host handle; the class
    API only checks its own state on entry, so under SMP a test thread on core 1
-   can be past that check and inside usbh_notify() while core 0 frees the very
+   can be past that check and inside usbh_xfer_submit() while core 0 frees the very
    tables it walks. The test threads must be excluded by lock, not by core.
    One lock for all three directions: arming a transfer is short, and the wait for
    the completion callback is deliberately left outside the lock.
@@ -123,8 +211,8 @@ static const usbh_config_t usbh_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.ext_intr_enable = USBH_SOF_INTR,
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = CONFIG_USBH_VENDOR_MAIN_TASK_STACK_SIZE,
-	.main_task_priority = CONFIG_USBH_VENDOR_MAIN_TASK_PRIORITY,
+	.main_task_stack_size = USBH_VENDOR_MAIN_TASK_STACK_SIZE,
+	.main_task_priority = USBH_VENDOR_MAIN_TASK_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 #if defined(CONFIG_AMEBAGREEN2)
 	/*FIFO total 1024 DWORD, resv 12 DWORD for DMA*/
@@ -262,7 +350,9 @@ static void vendor_cb_attached(void)
 static void vendor_cb_detached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH\n");
-#if CONFIG_USBH_VENDOR_HOT_PLUG_TEST
+	/* Ends the running test session, see vendor_session */
+	vendor_session++;
+#if USBH_VENDOR_HOT_PLUG_TEST
 	rtos_sema_give(vendor_detach_sema);
 #endif
 }
@@ -350,214 +440,418 @@ static void vendor_cb_transmitted(u8 ep_type)
 	}
 }
 
-static void vendor_intr_loopback_test(void)
+/**
+  * @brief  Check that the test session started for the current attach may go on
+  * @note   Ends on a stop, a detach (setup flag cleared by the host task) and a teardown (gate
+  *         closed by the hotplug thread). The session number also ends it when the device was
+  *         re-plugged during a transfer wait, which already set the setup flag again.
+  * @retval 1 while the session goes on, 0 once it has to end
+  */
+static int vendor_session_alive(void)
 {
-	int i, j;
-	int ret;
-	int vendor_intr_rx_errcnt = 0;
-
-	if (vendor_wait_ready() != RTK_SUCCESS) {
-		rtos_sema_give(vendor_done_sema);
-		return;
-	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "INTR loopback test start, times:%d, size: %d\n", USBH_VENDOR_INTR_LOOPBACK_CNT, USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE);
-
-	for (i = 0; i < USBH_VENDOR_INTR_LOOPBACK_CNT; i++) {
-		memset((void *)vendor_intr_loopback_rx_buf, 0, USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE);
-		if ((!vendor_is_ready) || (vendor_app.quit != 0U)) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Device disconnect\n");
-			break;
-		}
-
-		memset((void *)vendor_intr_loopback_tx_buf, i, USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE);
-
-		/* Arm under the lock, then release it before waiting for the completion
-		   callback: the callback never comes for a device that was just
-		   unplugged, and the hotplug thread must not be blocked that long. */
-		if (vendor_lock_stack() != RTK_SUCCESS) {
-			break;
-		}
-		vendor_drain_sema(vendor_intr_send_sema);
-		ret = usbh_vendor_intr_transmit(vendor_intr_loopback_tx_buf, USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE);
-		vendor_unlock_stack();
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR TX start fail: %d\n", ret);
-			break;
-		}
-
-		if (rtos_sema_take(vendor_intr_send_sema, USBH_VENDOR_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR TX timeout\n");
-			break;
-		}
-
-		if (vendor_lock_stack() != RTK_SUCCESS) {
-			break;
-		}
-		vendor_drain_sema(vendor_intr_receive_sema);
-		ret = usbh_vendor_intr_receive(vendor_intr_loopback_rx_buf, USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE);
-		vendor_unlock_stack();
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX start fail: %d\n", ret);
-			break;
-		}
-
-		ret = rtos_sema_take(vendor_intr_receive_sema, USBH_VENDOR_XFER_TIMEOUT_MS);
-		if (vendor_app.quit != 0U) {
-			/* Woken by a stop, the buffer holds no reply */
-			break;
-		}
-		if (ret == RTK_SUCCESS) {
-			/*check rx data*/
-			for (j = 0; j < USBH_VENDOR_INTR_LOOPBACK_BUF_SIZE; j++) {
-				if (vendor_intr_loopback_rx_buf[j] != i) {
-					vendor_intr_rx_errcnt++;
-					RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR loopback test FAIL: %d, %d, errcnt %d\n", i, vendor_intr_loopback_rx_buf[j], vendor_intr_rx_errcnt);
-				}
-			}
-		} else {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "INTR RX timeout\n");
-			break;
-		}
-	}
-
-	rtos_sema_give(vendor_done_sema);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "INTR loopback test PASS %d/%d\n", USBH_VENDOR_INTR_LOOPBACK_CNT, (USBH_VENDOR_INTR_LOOPBACK_CNT - vendor_intr_rx_errcnt));
+	return (vendor_app.quit == 0U) && (vendor_is_ready != 0) && (vendor_stack_ready != 0U) &&
+		   (vendor_session == vendor_round_session);
 }
 
-static void vendor_bulk_loopback_test(void)
+/**
+  * @brief  Account one finished round and log its error, if any
+  * @note   Called by the thread running the test only. At continuous rate a persistent failure
+  *         would flood the console, so only the first USBH_VENDOR_ERR_LOG_MAX errors of a type
+  *         since the last statistics print are logged one by one; the statistics count them all.
+  * @param  idx: Test type, VENDOR_STAT_xxx
+  * @param  res: Round result, VENDOR_RES_xxx but VENDOR_RES_ABORT
+  * @param  stage: "TX" or "RX", the direction that failed
+  * @param  detail: Mismatched bytes for VENDOR_RES_DATA, the error code for VENDOR_RES_START
+  * @retval None
+  */
+static void vendor_stat_add(u8 idx, int res, const char *stage, int detail)
 {
-	int i, j;
-	int ret;
-	int vendor_bulk_rx_errcnt = 0;
+	vendor_stat_t *stat = &vendor_stat[idx];
+	const char *name = vendor_stat_name[idx];
+	u32 round = stat->total;
 
-	if (vendor_wait_ready() != RTK_SUCCESS) {
-		rtos_sema_give(vendor_done_sema);
+	stat->total++;
+	if (res == VENDOR_RES_OK) {
+		stat->ok++;
 		return;
 	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "BULK loopback test start, times:%d, size: %d\n", USBH_VENDOR_BULK_LOOPBACK_CNT, USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE);
 
-	for (i = 0; i < USBH_VENDOR_BULK_LOOPBACK_CNT; i++) {
-		memset((void *)vendor_bulk_loopback_rx_buf, 0, USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE);
-		if ((!vendor_is_ready) || (vendor_app.quit != 0U)) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Device disconnect\n");
-			break;
-		}
+	stat->fail++;
+	stat->err[res - 1]++;
+	if ((stat->fail - stat->fail_shown) > USBH_VENDOR_ERR_LOG_MAX) {
+		return;
+	}
 
-		memset((void *)vendor_bulk_loopback_tx_buf, i, USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE);
+	if (res == VENDOR_RES_DATA) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "%s mismatch @%u: %d bad\n", name, round, detail);
+	} else if (res == VENDOR_RES_TIMEOUT) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "%s %s timeout @%u\n", name, stage, round);
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "%s %s start fail @%u: %d\n", name, stage, round, detail);
+	}
+}
 
-		/* Lock covers the arming only, see the INTR test for why. */
-		if (vendor_lock_stack() != RTK_SUCCESS) {
-			break;
-		}
-		vendor_drain_sema(vendor_bulk_send_sema);
-		ret = usbh_vendor_bulk_transmit(vendor_bulk_loopback_tx_buf, USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE);
-		vendor_unlock_stack();
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX start fail: %d\n", ret);
-			break;
-		}
+/**
+  * @brief  Print one statistics line per test type
+  * @note   Task context only. The counters are written by the threads running the tests
+  *         without a lock, so a line taken during a round may be off by that round; the final
+  *         summary, printed once every test has ended, is exact. The rate is ok / total in 0.1 percent,
+  *         scaled down by shifts instead of a 64-bit division, and never rounded up to 100.0 while a round failed.
+  * @retval None
+  */
+static void vendor_stat_print(void)
+{
+	vendor_stat_t *stat;
+	u32 total;
+	u32 ok;
+	u32 fail;
+	u32 num;
+	u32 den;
+	u32 permille;
+	u8 i;
 
-		if (rtos_sema_take(vendor_bulk_send_sema, USBH_VENDOR_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK TX timeout\n");
-			break;
+	for (i = 0U; i < VENDOR_STAT_NUM; i++) {
+		stat = &vendor_stat[i];
+		ok = stat->ok;
+		fail = stat->fail;
+		total = stat->total;
+		num = ok;
+		den = total;
+		/* num * 1000 must fit in 32 bits */
+		while (den > (0xFFFFFFFFU / 1000U)) {
+			den >>= 1;
+			num >>= 1;
 		}
+		permille = (den != 0U) ? ((num * 1000U) / den) : 0U;
+		if ((permille == 1000U) && (fail != 0U)) {
+			permille = 999U;
+		}
+		RTK_LOGS(TAG, RTK_LOG_INFO, "%s rnd %u ok %u fail %u (sub %u mis %u to %u) %u.%u%%\n", vendor_stat_name[i], total, ok, fail,
+				 stat->err[VENDOR_RES_START - 1], stat->err[VENDOR_RES_DATA - 1], stat->err[VENDOR_RES_TIMEOUT - 1], permille / 10U, permille % 10U);
+		stat->fail_shown = fail;
+	}
+}
 
-		if (vendor_lock_stack() != RTK_SUCCESS) {
-			break;
-		}
-		vendor_drain_sema(vendor_bulk_receive_sema);
-		ret = usbh_vendor_bulk_receive(vendor_bulk_loopback_rx_buf, USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE);
-		vendor_unlock_stack();
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX start fail: %d\n", ret);
-			break;
-		}
+/**
+  * @brief  Print the statistics once their period is over
+  * @note   Task context only, called by the test thread between and during its ISOC runs. The
+  *         period drops from USBH_VENDOR_STAT_PERIOD_MS to USBH_VENDOR_STAT_ERR_PERIOD_MS when
+  *         any test failed since the last print.
+  * @retval None
+  */
+static void vendor_stat_poll(void)
+{
+	u32 now = rtos_time_get_current_system_time_ms();
+	u32 period = USBH_VENDOR_STAT_PERIOD_MS;
+	u8 i;
 
-		ret = rtos_sema_take(vendor_bulk_receive_sema, USBH_VENDOR_XFER_TIMEOUT_MS);
-		if (vendor_app.quit != 0U) {
-			/* Woken by a stop, the buffer holds no reply */
-			break;
-		}
-		if (ret == RTK_SUCCESS) {
-			/*check rx data*/
-			for (j = 0; j < USBH_VENDOR_BULK_LOOPBACK_BUF_SIZE; j++) {
-				if (vendor_bulk_loopback_rx_buf[j] != i) {
-					vendor_bulk_rx_errcnt++;
-					RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK loopback test FAIL: %d, %d, errcnt %d\n", i, vendor_bulk_loopback_rx_buf[j], vendor_bulk_rx_errcnt);
-				}
-			}
-		} else {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "BULK RX timeout\n");
-			break;
+	for (i = 0U; i < VENDOR_STAT_NUM; i++) {
+		if (vendor_stat[i].fail != vendor_stat[i].fail_shown) {
+			period = USBH_VENDOR_STAT_ERR_PERIOD_MS;
 		}
 	}
 
-	rtos_sema_give(vendor_done_sema);
-	RTK_LOGS(TAG, RTK_LOG_INFO, "BULK loopback test PASS %d/%d\n", USBH_VENDOR_BULK_LOOPBACK_CNT, (USBH_VENDOR_BULK_LOOPBACK_CNT - vendor_bulk_rx_errcnt));
+	if ((now - vendor_stat_last_ms) >= period) {
+		vendor_stat_print();
+		vendor_stat_last_ms = now;
+	}
 }
 
-static void vendor_isoc_test(void)
+/**
+  * @brief  Count the RX bytes that differ from a pattern
+  * @param  lb: Loopback test
+  * @param  pattern: Expected byte value
+  * @retval Number of mismatched bytes
+  */
+static int vendor_loopback_check(const vendor_loopback_t *lb, u8 pattern)
+{
+	int bad = 0;
+	u32 i;
+
+	for (i = 0U; i < lb->len; i++) {
+		if (lb->rx_buf[i] != pattern) {
+			bad++;
+		}
+	}
+
+	return bad;
+}
+
+/**
+  * @brief  Arm the IN transfer that receives the reply of the current round
+  * @note   An IN transfer whose wait timed out stays armed in the class (rx_armed 1) and takes
+  *         the next reply: the class refuses a second one as busy, so that one is waited for
+  *         instead, and the RX state it may still write is left alone.
+  * @param  lb: Loopback test
+  * @param  rx_armed: 1 while an IN transfer of an earlier round may still be armed
+  * @retval RTK_SUCCESS when a transfer is armed for the reply, -RTK_ERR_IO on detach or stop,
+  *         else the start error
+  */
+static int vendor_loopback_arm_rx(const vendor_loopback_t *lb, u8 *rx_armed)
 {
 	int ret;
 
-	if (vendor_wait_ready() != RTK_SUCCESS) {
-		goto isoc_exit;
-	}
-	RTK_LOGS(TAG, RTK_LOG_INFO, "ISOC test start, times:%d, size: %d\n", USBH_VENDOR_ISOC_TEST_CNT, USBH_VENDOR_ISOC_TEST_BUF_SIZE);
-
-	/* handle isoc trx flow in class process cb.
-	 * ISOC has no handshake or retry, so the done signal only arrives once the
-	 * SOF-paced loop count is exhausted. A device without an ISOC endpoint is
-	 * rejected by the start call itself, but a device unplugged mid run never
-	 * finishes the loop, so a bounded wait - not just the return code - is what
-	 * keeps this from blocking forever and stopping the bulk/intr tests from ever
-	 * starting.
-	 * Both directions are armed under one lock hold: the done semas are only
-	 * given after the whole SOF-paced loop finishes, so waiting for them inside
-	 * the lock would block a hotplug for the entire ISOC run. */
 	if (vendor_lock_stack() != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Device disconnect\n");
-		goto isoc_exit;
+		return -RTK_ERR_IO;
+	}
+	if (*rx_armed == 0U) {
+		vendor_drain_sema(*lb->receive_sema);
+		*lb->rx_len = 0;
+		memset((void *)lb->rx_buf, 0, lb->len);
+	}
+	ret = lb->receive(lb->rx_buf, lb->len);
+	vendor_unlock_stack();
+
+	if (ret == -RTK_ERR_BUSY) {
+		/* Still armed from an earlier round, or re-armed just as its late reply came in */
+		*rx_armed = 1U;
+		ret = RTK_SUCCESS;
+	}
+
+	return ret;
+}
+
+/**
+  * @brief  Run one BULK/INTR loopback round: send a pattern, read it back and compare
+  * @note   After a timeout the device may still deliver the reply of the failed round, which
+  *         carries the previous pattern. Such a stale reply is dropped once and the reply of
+  *         this round is received again, so one lost transfer does not leave every following
+  *         round one reply behind. Only after a failed round: a device echoing old data after
+  *         a good round is a real mismatch.
+  * @param  lb: Loopback test
+  * @param  pattern: Byte value filling the round, the round index
+  * @param  stale_ok: 1 if the previous round failed, so a stale reply may be dropped
+  * @param  rx_armed: 1 while an IN transfer of an earlier round may still be armed
+  * @param  stage: Set to the direction that failed
+  * @param  detail: Set to the mismatched byte count or the start error code
+  * @retval VENDOR_RES_xxx
+  */
+static int vendor_loopback_round(const vendor_loopback_t *lb, u8 pattern, u8 stale_ok, u8 *rx_armed, const char **stage, int *detail)
+{
+	int ret;
+	u8 got = 0U;
+
+	if (vendor_session_alive() == 0) {
+		return VENDOR_RES_ABORT;
+	}
+
+	memset((void *)lb->tx_buf, pattern, lb->len);
+
+	/* Arm under the lock, then release it before waiting for the completion callback: the
+	   callback never comes for a device that was just unplugged, and the hotplug thread must
+	   not be blocked that long. */
+	*stage = "TX";
+	if (vendor_lock_stack() != RTK_SUCCESS) {
+		return VENDOR_RES_ABORT;
+	}
+	vendor_drain_sema(*lb->send_sema);
+	ret = lb->transmit(lb->tx_buf, lb->len);
+	vendor_unlock_stack();
+	if (ret != RTK_SUCCESS) {
+		*detail = ret;
+		return VENDOR_RES_START;
+	}
+
+	if (rtos_sema_take(*lb->send_sema, USBH_VENDOR_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+		return VENDOR_RES_TIMEOUT;
+	}
+	if (vendor_session_alive() == 0) {
+		/* Woken by a stop, or the device is gone */
+		return VENDOR_RES_ABORT;
+	}
+
+	*stage = "RX";
+	if ((*rx_armed != 0U) && (rtos_sema_take(*lb->receive_sema, 0) == RTK_SUCCESS)) {
+		/* The IN transfer left armed by an earlier round is done already: judge its reply */
+		*rx_armed = 0U;
+		got = 1U;
+	}
+
+	for (;;) {
+		if (got == 0U) {
+			ret = vendor_loopback_arm_rx(lb, rx_armed);
+			if (ret == -RTK_ERR_IO) {
+				return VENDOR_RES_ABORT;
+			}
+			if (ret != RTK_SUCCESS) {
+				*detail = ret;
+				return VENDOR_RES_START;
+			}
+
+			if (rtos_sema_take(*lb->receive_sema, USBH_VENDOR_XFER_TIMEOUT_MS) != RTK_SUCCESS) {
+				*rx_armed = 1U;
+				return VENDOR_RES_TIMEOUT;
+			}
+			*rx_armed = 0U;
+		}
+		got = 0U;
+
+		if (vendor_session_alive() == 0) {
+			/* Woken by a stop, the buffer holds no reply */
+			return VENDOR_RES_ABORT;
+		}
+		if ((stale_ok == 0U) || (vendor_loopback_check(lb, (u8)(pattern - 1U)) != 0)) {
+			break;
+		}
+		/* Stale reply of the previous, failed round: receive the one of this round */
+		stale_ok = 0U;
+	}
+
+	ret = vendor_loopback_check(lb, pattern);
+	if (ret != 0) {
+		*detail = ret;
+		return VENDOR_RES_DATA;
+	}
+
+	return VENDOR_RES_OK;
+}
+
+/**
+  * @brief  BULK/INTR loopback thread: runs rounds back to back until detach or stop
+  * @note   An error only fails its round, the next round starts right away (after a short
+  *         back-off for a start failure). Gives vendor_done_sema once on leaving.
+  * @param  param: Loopback test, const vendor_loopback_t *
+  * @retval None
+  */
+static void example_usbh_vendor_loopback_thread(void *param)
+{
+	const vendor_loopback_t *lb = (const vendor_loopback_t *)param;
+	const char *stage = "";
+	int detail = 0;
+	int res = VENDOR_RES_OK;
+	u8 rx_armed = 0U;
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s loopback start, size %u\n", vendor_stat_name[lb->stat_idx], lb->len);
+
+	for (;;) {
+		/* The round index doubles as the data pattern */
+		res = vendor_loopback_round(lb, (u8)(vendor_stat[lb->stat_idx].total & 0xFFU), (u8)(res != VENDOR_RES_OK), &rx_armed, &stage, &detail);
+		/* A failure caused by a detach or a stop is not a test error */
+		if ((res == VENDOR_RES_ABORT) || (vendor_session_alive() == 0)) {
+			break;
+		}
+		vendor_stat_add(lb->stat_idx, res, stage, detail);
+		if (res == VENDOR_RES_START) {
+			rtos_time_delay_ms(USBH_VENDOR_RETRY_DELAY_MS);
+		}
+	}
+
+	/* Every exit must release the counter: vendor_test_round() waits for one give per started
+	   thread and would otherwise never finish. */
+	rtos_sema_give(vendor_done_sema);
+	rtos_task_delete(NULL);
+}
+
+/**
+  * @brief  Wait for one ISOC done signal, printing the statistics meanwhile
+  * @note   ISOC has no handshake or retry, so the done signal only arrives once the loop count,
+  *         one service interval each, is exhausted; a device unplugged mid run never finishes the loop, so the
+  *         wait is bounded and also gives up as soon as the session ends.
+  * @param  sema: Done sema to wait for
+  * @retval VENDOR_RES_OK, VENDOR_RES_TIMEOUT or VENDOR_RES_ABORT
+  */
+static int vendor_isoc_wait(rtos_sema_t sema)
+{
+	u32 waited = 0U;
+
+	while (waited < USBH_VENDOR_ISOC_DONE_TIMEOUT_MS) {
+		if (rtos_sema_take(sema, USBH_VENDOR_STAT_POLL_MS) == RTK_SUCCESS) {
+			/* Woken by the done callback or by a stop, the caller tells them apart */
+			return VENDOR_RES_OK;
+		}
+		vendor_stat_poll();
+		if (vendor_session_alive() == 0) {
+			return VENDOR_RES_ABORT;
+		}
+		waited += USBH_VENDOR_STAT_POLL_MS;
+	}
+
+	return VENDOR_RES_TIMEOUT;
+}
+
+/**
+  * @brief  Run one ISOC OUT + IN run of USBH_VENDOR_ISOC_RUN_CNT service intervals
+  * @note   The class runs the loop from its ISOC completions. Both directions are armed under
+  *         one lock hold: the done semas are only given after the whole loop finishes,
+  *         so waiting for them inside the lock would block a hotplug for the entire ISOC run.
+  * @param  stage: Set to the direction that failed
+  * @param  detail: Set to the start error code
+  * @retval VENDOR_RES_xxx
+  */
+static int vendor_isoc_run(const char **stage, int *detail)
+{
+	int ret;
+
+	*stage = "TX";
+	if (vendor_lock_stack() != RTK_SUCCESS) {
+		return VENDOR_RES_ABORT;
 	}
 
 	vendor_drain_sema(vendor_isoc_txdone_sema);
 	vendor_drain_sema(vendor_isoc_rxdone_sema);
 
-	ret = usbh_vendor_isoc_transmit(vendor_isoc_tx_buf, USBH_VENDOR_ISOC_TEST_BUF_SIZE, USBH_VENDOR_ISOC_TEST_CNT);
+	ret = usbh_vendor_isoc_transmit(vendor_isoc_tx_buf, USBH_VENDOR_ISOC_TEST_BUF_SIZE, USBH_VENDOR_ISOC_RUN_CNT);
 	if (ret != RTK_SUCCESS) {
 		vendor_unlock_stack();
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "ISOC TX start fail: %d\n", ret);
-		goto isoc_exit;
+		*detail = ret;
+		return VENDOR_RES_START;
 	}
 
-	ret = usbh_vendor_isoc_receive(vendor_isoc_rx_buf, USBH_VENDOR_ISOC_TEST_BUF_SIZE, USBH_VENDOR_ISOC_TEST_CNT);
+	ret = usbh_vendor_isoc_receive(vendor_isoc_rx_buf, USBH_VENDOR_ISOC_TEST_BUF_SIZE, USBH_VENDOR_ISOC_RUN_CNT);
 	vendor_unlock_stack();
 	if (ret != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "ISOC RX start fail: %d\n", ret);
-		goto isoc_exit;
+		/* The OUT run goes on and ends by itself, a later start retries both */
+		*stage = "RX";
+		*detail = ret;
+		return VENDOR_RES_START;
 	}
 
-	if (rtos_sema_take(vendor_isoc_txdone_sema, USBH_VENDOR_ISOC_DONE_TIMEOUT_MS) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "ISOC TX timeout\n");
-		goto isoc_exit;
+	ret = vendor_isoc_wait(vendor_isoc_txdone_sema);
+	if (ret != VENDOR_RES_OK) {
+		return ret;
 	}
 
-	if (rtos_sema_take(vendor_isoc_rxdone_sema, USBH_VENDOR_ISOC_DONE_TIMEOUT_MS) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "ISOC RX timeout\n");
-		goto isoc_exit;
+	*stage = "RX";
+	return vendor_isoc_wait(vendor_isoc_rxdone_sema);
+}
+
+/**
+  * @brief  ISOC test: runs ISOC runs back to back until detach or stop
+  * @note   Runs in the test thread, which also prints the statistics of all tests from here,
+  *         so it returns only once the session ends, even when the ISOC test itself stopped.
+  * @retval None
+  */
+static void vendor_isoc_test(void)
+{
+	const char *stage = "";
+	int detail = 0;
+	int res;
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "ISOC test start, cnt %u, size %u\n", USBH_VENDOR_ISOC_RUN_CNT, USBH_VENDOR_ISOC_TEST_BUF_SIZE);
+
+	for (;;) {
+		vendor_stat_poll();
+		res = vendor_isoc_run(&stage, &detail);
+		/* A failure caused by a detach or a stop is not a test error, and a done sema taken
+		   after a stop was given by vendor_wake_workers() */
+		if ((res == VENDOR_RES_ABORT) || (vendor_session_alive() == 0)) {
+			break;
+		}
+		vendor_stat_add(VENDOR_STAT_ISOC, res, stage, detail);
+		if ((res == VENDOR_RES_START) && (detail == -RTK_ERR_BADARG)) {
+			/* No ISOC pipe on this device: it never starts, keep only the statistics going */
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "ISOC test skip\n");
+			break;
+		}
+		if (res == VENDOR_RES_START) {
+			rtos_time_delay_ms(USBH_VENDOR_RETRY_DELAY_MS);
+		}
 	}
 
-	if (vendor_app.quit != 0U) {
-		/* Woken by a stop, not by the done callbacks */
-		goto isoc_exit;
+	while (vendor_session_alive() != 0) {
+		vendor_stat_poll();
+		rtos_time_delay_ms(USBH_VENDOR_STAT_POLL_MS);
 	}
-
-	RTK_LOGS(TAG, RTK_LOG_INFO, "ISOC test PASS\n");
-
-isoc_exit:
-	/* Every exit must release the counter: example_usbh_vendor_test_thread() waits for
-	 * one give per started test and would otherwise never finish. */
-	rtos_sema_give(vendor_done_sema);
 }
 
 static void vendor_cb_process(usb_host_t *host, u8 msg)
@@ -649,7 +943,7 @@ static int vendor_finish_stop(u32 joins)
 	return RTK_SUCCESS;
 }
 
-#if CONFIG_USBH_VENDOR_HOT_PLUG_TEST
+#if USBH_VENDOR_HOT_PLUG_TEST
 static void example_usbh_vendor_hotplug_thread(void *param)
 {
 	int ret = 0;
@@ -752,82 +1046,76 @@ hotplug_leave:
 }
 #endif
 
-static void example_usbh_vendor_bulk_test(void *param)
-{
-	UNUSED(param);
-	vendor_bulk_loopback_test();
-	rtos_task_delete(NULL);
-}
-
-static void example_usbh_vendor_intr_test(void *param)
-{
-	UNUSED(param);
-	vendor_intr_loopback_test();
-	rtos_task_delete(NULL);
-}
-
-static void example_usbh_vendor_test_thread(void *param)
+/**
+  * @brief  Run the continuous test session for the attached device
+  * @note   The BULK and INTR loopback tests run in their own threads, the ISOC test runs in this
+  *         one, which also prints the statistics; all three go on until the device is detached
+  *         or the app is stopped. Returns only once every test it started has ended: they use
+  *         the semas and the stack, which the stop owner frees once this thread is gone. Each
+  *         test leaves within one transfer timeout of a detach or a stop, since both make it
+  *         give up.
+  * @retval None
+  */
+static void vendor_test_round(void)
 {
 	int ret;
 	int started = 0;
 	int i;
 
-	UNUSED(param);
-
-	/* Bounded: no device ever plugged in must not park this thread forever. A stop
-	   wakes it through the same sema. Each test re-checks the gate through
-	   vendor_wait_ready() anyway, so a spurious wake costs nothing. */
-	if (rtos_sema_take(vendor_attach_sema, USBH_VENDOR_READY_TIMEOUT_MS) == RTK_SUCCESS) {
-		if (vendor_app.quit != 0U) {
-			goto test_leave;
-		}
-		/* Count the tests that actually got started, and wait for exactly that
-		   many below. Waiting for a fixed count regardless
-		   would hang here when a thread failed to spawn,
-		   because nobody is left to give the missing counts. */
-		vendor_isoc_test();
-		started++;
-		if (vendor_app.quit != 0U) {
-			/* Stopped during the ISOC test: start no more tests */
-			goto test_join;
-		}
-
-		ret = rtos_task_create(NULL, "usbh_vendor_bulk_test_thread", example_usbh_vendor_bulk_test, NULL,
-							   CONFIG_USBH_VENDOR_TEST_THREAD_STACK_SIZE, CONFIG_USBH_VENDOR_TEST_THREAD_PRIORITY);
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create bulk test thread fail\n");
-			goto test_join;
-		}
-		started++;
-
-		ret = rtos_task_create(NULL, "usbh_vendor_intr_test_thread", example_usbh_vendor_intr_test, NULL,
-							   CONFIG_USBH_VENDOR_TEST_THREAD_STACK_SIZE, CONFIG_USBH_VENDOR_TEST_THREAD_PRIORITY);
-		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create intr test thread fail\n");
-			goto test_join;
-		}
-		started++;
-	} else {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Wait attach timeout\n");
+	if (vendor_wait_ready() != RTK_SUCCESS) {
+		return;
 	}
 
-test_join:
-	/* Join every started test before leaving: they use the semas and the stack,
-	   which the stop owner frees once this thread is gone. Each test leaves
-	   within one transfer timeout of a stop, since the stop wakes their semas. */
+	/* Counters are per attach. Set before any test thread runs, so they see a clean state. */
+	vendor_round_session = vendor_session;
+	memset((void *)vendor_stat, 0, sizeof(vendor_stat));
+	vendor_stat_last_ms = rtos_time_get_current_system_time_ms();
+
+	/* Count the tests that actually got started, and wait for exactly that many below.
+	   Waiting for a fixed count regardless would hang here when a thread failed to spawn,
+	   because nobody is left to give the missing counts. A test that failed to spawn is
+	   skipped, the others still run. */
+	for (i = 0; i < VENDOR_LOOPBACK_NUM; i++) {
+		ret = rtos_task_create(NULL, (i == VENDOR_STAT_BULK) ? "usbh_vendor_bulk_test_thread" : "usbh_vendor_intr_test_thread",
+							   example_usbh_vendor_loopback_thread, (void *)&vendor_loopback[i], USBH_VENDOR_TEST_THREAD_STACK_SIZE,
+							   USBH_VENDOR_TEST_THREAD_PRIORITY);
+		if (ret != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create %s thread fail\n", vendor_stat_name[vendor_loopback[i].stat_idx]);
+			continue;
+		}
+		started++;
+	}
+
+	vendor_isoc_test();
+
 	for (i = 0; i < started; i++) {
 		while (rtos_sema_take(vendor_done_sema, USBH_VENDOR_READY_TIMEOUT_MS) != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Wait test done timeout\n");
 		}
 	}
 
-	if (started != 0) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "USBH VENDOR demo done\n");
-	} else {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH VENDOR demo aborted\n");
+	/* Final summary of this attach */
+	vendor_stat_print();
+	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH VENDOR demo done\n");
+}
+
+static void example_usbh_vendor_test_thread(void *param)
+{
+	UNUSED(param);
+
+	/* One test session per attach, lasting until that device is detached: a device plugged in
+	   again gives the sema once more and is tested once the session is over. Waits without a
+	   limit for the next device, a stop wakes it through the same sema. */
+	for (;;) {
+		if (rtos_sema_take(vendor_attach_sema, RTOS_MAX_TIMEOUT) != RTK_SUCCESS) {
+			continue;
+		}
+		if (vendor_app.quit != 0U) {
+			break;
+		}
+		vendor_test_round();
 	}
 
-test_leave:
 	usb_app_ctx_leave(&vendor_app);
 	rtos_task_delete(NULL);
 }
@@ -839,7 +1127,7 @@ test_leave:
 static int vendor_start(void)
 {
 	int ret;
-#if CONFIG_USBH_VENDOR_HOT_PLUG_TEST
+#if USBH_VENDOR_HOT_PLUG_TEST
 	rtos_task_t task = NULL;
 #endif
 
@@ -928,18 +1216,18 @@ static int vendor_start(void)
 	/* Counted before the create: a hotplug fatal path may read it right away */
 	vendor_workers++;
 	ret = rtos_task_create(NULL, "usbh_vendor_thread", example_usbh_vendor_test_thread, NULL,
-						   CONFIG_USBH_VENDOR_INIT_THREAD_STACK_SIZE, CONFIG_USBH_VENDOR_INIT_THREAD_PRIORITY);
+						   USBH_VENDOR_INIT_THREAD_STACK_SIZE, USBH_VENDOR_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		vendor_workers--;
 		goto start_fail;
 	}
 
-#if CONFIG_USBH_VENDOR_HOT_PLUG_TEST
+#if USBH_VENDOR_HOT_PLUG_TEST
 	/* Created last: it may own a teardown once running, so nothing after it can fail */
 	vendor_workers++;
 	ret = rtos_task_create(&task, "usbh_vendor_hotplug_thread",
 						   example_usbh_vendor_hotplug_thread, NULL,
-						   CONFIG_USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE, CONFIG_USBH_VENDOR_HOTPLUG_THREAD_PRIORITY);
+						   USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE, USBH_VENDOR_HOTPLUG_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		vendor_workers--;
 		goto start_fail;
@@ -1036,7 +1324,7 @@ void example_usbh_vendor(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH VENDOR demo start\n");
 
 	ret = rtos_task_create(&task, "usbh_vendor_start_thread", example_usbh_vendor_thread, NULL,
-						   CONFIG_USBH_VENDOR_INIT_THREAD_STACK_SIZE, CONFIG_USBH_VENDOR_INIT_THREAD_PRIORITY);
+						   USBH_VENDOR_INIT_THREAD_STACK_SIZE, USBH_VENDOR_INIT_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create USBH VENDOR thread fail\n");
 	}

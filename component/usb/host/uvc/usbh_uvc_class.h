@@ -35,9 +35,6 @@ extern "C" {
  *  @{
  */
 
-/** @brief The UVC host class driver, registered with the core by @ref usbh_uvc_class_init. */
-extern const usbh_class_driver_t usbh_uvc_driver;
-
 /** @brief The singleton UVC host handle, defined in usbh_uvc.c and shared by the UVC translation units. */
 extern usbh_uvc_host_t uvc_host;
 
@@ -74,6 +71,30 @@ int usbh_uvc_class_deinit(void);
  * @return None
  */
 void usbh_uvc_class_release_dev(usbh_uvc_host_t *uvc);
+
+/**
+ * @brief  Negotiate the parameters of a stream (Probe/Commit) and put it on its streaming alt.
+ * @note   Task context, not the host task, with usbh_uvc_host_t::ctrl_lock held: the requests are waited for.
+ * @param  stream: UVC streaming interface.
+ * @return RTK_SUCCESS, -RTK_ERR_NOMEM if the URBs cannot be allocated, -RTK_ERR_IO otherwise.
+ */
+int usbh_uvc_class_set_param(usbh_uvc_stream_t *stream);
+
+/**
+ * @brief  Put a stopped stream back on its streaming alt and resume its data path.
+ * @note   Task context, not the host task, with usbh_uvc_host_t::ctrl_lock held: the request is waited for.
+ * @param  stream: UVC streaming interface.
+ * @return RTK_SUCCESS, -RTK_ERR_NOMEM if the URBs cannot be allocated, -RTK_ERR_IO otherwise.
+ */
+int usbh_uvc_class_restart(usbh_uvc_stream_t *stream);
+
+/**
+ * @brief  Take a stopped stream down to alt 0 and close its streaming pipe.
+ * @note   Task context, not the host task, with usbh_uvc_host_t::ctrl_lock held: the request is waited for.
+ * @param  stream: UVC streaming interface.
+ * @return None
+ */
+void usbh_uvc_class_reset_alt(usbh_uvc_stream_t *stream);
 
 /** @} End of Host_UVC_Class_Functions group */
 /** @} End of USB_Host_Functions group */

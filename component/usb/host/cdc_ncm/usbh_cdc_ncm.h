@@ -11,6 +11,7 @@
 
 #include "usbh.h"
 #include "usb_cdc_ncm.h"
+#include "usbh_cdc.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,7 +41,6 @@ extern "C" {
 
 #define USBH_CDC_NCM_STATE_TRACE_ENABLE                    0        /**< Enable or disable NCM state trace logging. */
 
-#define CDC_NCM_MAC_STR_LEN                                6U             /**< Length of the MAC address in bytes. */
 #define CDC_NCM_CTRL_REG_BUF_LEN                           4U             /**< Length of the NCM dongle control register buffer. */
 
 /* TX datagram aggregation dimensions (used by CONFIG_USBH_CDC_NCM_TX_AGGREGATION).
@@ -103,7 +103,7 @@ typedef struct {
 	/**
 	 * @brief Callback invoked when a bulk IN data transfer (Receive) is complete.
 	 * @note  Runs in the USB host task, once per datagram of the NTB. buf is valid only until the callback
-	 *        returns: the class re-arms the NTB buffer right after, so copy the frame out before returning.
+	 *        returns: the class re-submits the NTB buffer right after, so copy the frame out before returning.
 	 * @param[in] buf: Pointer to the buffer containing received data.
 	 * @param[in] len: Length of the valid received data in bytes.
 	 */
@@ -111,11 +111,12 @@ typedef struct {
 } usbh_cdc_ncm_cb_t;
 
 typedef struct {
-	usbh_pipe_t pipe;                         /**< USB Host pipe handle. */
+	usbh_pipe_t pipe;                                /**< USB Host pipe handle. */
+	usbh_xfer_t xfer;                                /**< Transfer the core drives on pipe up to its completion. */
 #if USBH_CDC_NCM_STATE_TRACE_ENABLE
-	u32 trigger_cnt;                          /**< Debug trigger counter. */
+	u32 trigger_cnt;                                 /**< Debug trigger counter. */
 #endif
-	usbh_ep_desc_t ep_desc;                   /**< Endpoint descriptor (byte-packed). */
+	usbh_ep_desc_t ep_desc;                          /**< Endpoint descriptor (byte-packed). */
 } usbh_cdc_ncm_pipe_info_t;
 
 /** @} End of Host_CDC_NCM_Types group*/
@@ -125,17 +126,14 @@ typedef struct {
  * @brief Structure representing the CDC NCM host instance.
  */
 typedef struct {
-	const usbh_cdc_ncm_cb_t *cb;               /**< User callback structure */
+	const usbh_cdc_ncm_cb_t *cb;                     /**< User callback structure */
 	usb_host_t *host;                                /**< USB Host core handle */
 	u8 *dongle_ctrl_buf;                             /**< Buffer for control transfers (cache aligned) */
 
 	/* Class state */
-	u16 sub_status;                                  /**< NCM sub-status */
-	u16 intr_check_tick;                             /**< NCM Intr check tick */
-	u8 state;                                        /**< Internal state machine status */
+	u8 state;                                        /**< Transfer gate: IDLE, XFER or ERROR (clearing a halt) */
 	__IO u8 eth_hw_connect;                          /**< Ethernet physical link status: 0=Disconnect, 1=Connect */
-	u8 halt_ep_addr;                                 /**< Address of the halted endpoint being cleared in CDC_NCM_STATE_ERROR */
-	u8 halt_retry_cnt;                               /**< Failed CLEAR_FEATURE(ENDPOINT_HALT) attempts for halt_ep_addr */
+	u8 halt_retry_cnt;                               /**< Failed CLEAR_FEATURE(ENDPOINT_HALT) attempts of the halted endpoint */
 
 	/* Device identity and interfaces */
 	u16 vid;                                         /**< Vendor ID */
@@ -168,6 +166,9 @@ typedef struct {
 	__IO u8 bulk_tx_err;                             /**< Set when the BULK TX a blocked sender waits for failed */
 	__IO u8 tx_open;                                 /**< Set by init once the TX resources exist, cleared first by deinit */
 	__IO u8 tx_users;                                /**< Tasks inside the TX API; deinit waits for 0 before freeing TX resources */
+#if !defined(CONFIG_USBH_CDC_NCM_TX_AGGREGATION)
+	__IO u8 tx_inflight;                             /**< Set while bulk_tx.xfer carries tx_ntb_buf, cleared by its completion */
+#endif
 
 #if defined(CONFIG_USBH_CDC_NCM_TX_AGGREGATION)
 	/* ====================================================================
@@ -224,12 +225,15 @@ typedef struct {
 	 *          (keep coalescing into buf[fill_idx])
 	 *      unlock
 	 *
-	 *   tx-done: cb_bulk_send()
+	 *   tx-done: cb_bulk_send(), from the BULK OUT completion
 	 *      lock
 	 *      xfer_busy = 0
 	 *      if (buf[fill_idx] non-empty)
 	 *          finalize + submit -> xfer_busy = 1; swap fill_idx
 	 *      unlock
+	 *
+	 *   While a halt is being cleared nothing is submitted: the filled
+	 *   buffer is held back and launched once the halt is cleared.
 	 *
 	 *   Result: idle link  -> 1 frame per NTB, single-frame latency.
 	 *           busy link  -> as many frames as fit get coalesced into the
@@ -246,7 +250,7 @@ typedef struct {
 #endif
 
 	/* MAC address and dongle registers */
-	u8 mac[CDC_NCM_MAC_STR_LEN];                     /**< Buffer for saving MAC string */
+	u8 mac[USB_CDC_MAC_LEN];                         /**< MAC address */
 	u8 mac_valid;                                    /**< Flag indicating if MAC address is valid */
 	u8 mac_src_type;                                 /**< NCM dongle MAC source type */
 	u8 iMACAddressStringId;                          /**< Index of the MAC address string descriptor */
@@ -282,7 +286,8 @@ int usbh_cdc_ncm_init(const usbh_cdc_ncm_cb_t *cb, const usbh_cdc_ncm_config_t *
 
 /**
  * @brief  De-initializes the CDC NCM host class driver and releases resources.
- * @note   Task context only. Closes the TX gate first, then waits without an upper bound for every
+ * @note   Blocking: task context only, not from a class or host callback. No upper bound, see below.
+ *         Closes the TX gate first, then waits without an upper bound for every
  *         task inside usbh_cdc_ncm_transmit() to leave before its semaphore and buffers go away.
  */
 void usbh_cdc_ncm_deinit(void);
@@ -314,7 +319,9 @@ bool usbh_cdc_ncm_is_ready(void);
  * @param[in] buf: Pointer to the data buffer (Ethernet frame) to be transmitted.
  * @param[in] len: Length of the data in bytes.
  * @param[in] block: Blocking mode flag (e.g., 0 for non-blocking, else for blocking).
- * @note   Task context only, one sender at a time. Safe against a concurrent deinit of the class:
+ * @note   Blocking: task context only, not from a class or host callback. A blocking send (block != 0) waits for
+ *         the transfer completion or the device leaving, no timeout.
+ * @note   One sender at a time. Safe against a concurrent deinit of the class:
  *         returns -RTK_ERR_IO while the class is not initialized or is being de-initialized.
  *         A blocking send waits until the transfer completes, so it shall not be called inside a critical
  *         section or the PMU suspend flow, where the task can not block.

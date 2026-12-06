@@ -235,7 +235,12 @@ extern "C"
 #elif defined(CONFIG_RLE1509) && CONFIG_RLE1509
 #define RTK_BLE_GAP_MAX_LINKS               4
 #define RTK_BLE_SUPPORT                     1
-
+#if defined(CONFIG_BT_BLE_ONLY) && CONFIG_BT_BLE_ONLY   // Defined in menuconfig
+#define RTK_BREDR_SUPPORT                   0
+#endif
+#if defined(CONFIG_BT_DUAL_MODE) && CONFIG_BT_DUAL_MODE // Defined in menuconfig
+#define RTK_BREDR_SUPPORT                   1
+#endif
 #if defined(RTK_BLE_SUPPORT) && RTK_BLE_SUPPORT
 #define RTK_BLE_GATTS_SUPPORT               1
 #define RTK_BLE_GATTC_SUPPORT               1
