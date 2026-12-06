@@ -40,7 +40,7 @@ static mesh_msg_send_cause_t generic_on_off_stat(mesh_model_info_p pmodel_info, 
                                                  generic_on_off_t target_on_off, generic_transition_time_t remaining_time,
                                                  uint32_t delay_time)
 {
-    generic_on_off_stat_t msg;
+    generic_on_off_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ON_OFF_STAT);
     uint16_t msg_len;
     if (optional)
@@ -123,7 +123,7 @@ static int32_t generic_on_off_trans_step_change(const mesh_model_info_p pmodel_i
 {
     UNUSED(type);
     int32_t ret = MODEL_SUCCESS;
-    generic_on_off_server_set_t set_data;
+    generic_on_off_server_set_t set_data = {};
     generic_on_off_info_t *ponoff_info = pmodel_info->pargs;
     if (NULL == ponoff_info)
     {
@@ -163,7 +163,7 @@ static generic_on_off_t generic_on_off_process(const mesh_model_info_p pmodel_in
     on_off_after_set = on_off_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    generic_on_off_server_set_t trans_set_data;
+    generic_on_off_server_set_t trans_set_data = {};
     trans_set_data.total_time = trans_time;
     trans_set_data.remaining_time = trans_time;
     trans_set_data.on_off = target_on_off;
@@ -273,7 +273,7 @@ static bool generic_on_off_server_receive(mesh_msg_p pmesh_msg)
             /* get target on/off status*/
             generic_on_off_info_t *ponoff_info = pmodel_info->pargs;
             /* get remaining time */
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (ponoff_info->delay_time > 0)
             {
                 remaining_time = ponoff_info->trans_time;

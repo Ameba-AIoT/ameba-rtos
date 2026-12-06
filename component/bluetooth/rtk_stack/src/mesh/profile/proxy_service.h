@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     proxy_service.h
-  * @brief    Head file for smart mesh proxy service.
-  * @details
-  * @author   bill
-  * @date     2015-11-09
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PROXY_SERVICE_H_
 #define _PROXY_SERVICE_H_
 

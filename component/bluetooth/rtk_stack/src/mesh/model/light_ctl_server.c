@@ -53,7 +53,7 @@ uint16_t generic_level_to_light_ctl_temperature(int16_t level)
 
 float light_ctl_delta_uv_to_represented_delta_uv(int16_t delta_uv)
 {
-    return delta_uv / 32768.0;
+    return delta_uv / 32768.0f;
 }
 
 int16_t light_represented_delta_uv_to_ctl_delta_uv(float delta_uv)
@@ -84,7 +84,7 @@ static mesh_msg_send_cause_t light_ctl_stat(mesh_model_info_p pmodel_info, uint1
                                             uint16_t target_lightness, uint16_t target_temperature, generic_transition_time_t remaining_time,
                                             uint32_t delay_time)
 {
-    light_ctl_stat_t msg;
+    light_ctl_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_STAT);
     uint16_t msg_len;
     if (optional)
@@ -148,7 +148,7 @@ mesh_msg_send_cause_t light_ctl_temperature_stat(mesh_model_info_p pmodel_info, 
                                                  uint16_t target_temperature, uint16_t target_delta_uv, generic_transition_time_t remaining_time,
                                                  uint32_t delay_time)
 {
-    light_ctl_temperature_stat_t msg;
+    light_ctl_temperature_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_TEMPERATURE_STAT);
     uint16_t msg_len;
     if (optional)
@@ -171,7 +171,7 @@ mesh_msg_send_cause_t light_ctl_temperature_range_stat(mesh_model_info_p pmodel_
                                                        uint16_t app_key_index, generic_stat_t stat, uint16_t range_min, uint16_t range_max,
                                                        uint32_t delay_time)
 {
-    light_ctl_temperature_range_stat_t msg;
+    light_ctl_temperature_range_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_TEMPERATURE_RANGE_STAT);
     msg.stat = stat;
     msg.range_min = range_min;
@@ -184,7 +184,7 @@ mesh_msg_send_cause_t light_ctl_default_stat(mesh_model_info_p pmodel_info, uint
                                              uint16_t app_key_index, uint16_t lightness, uint16_t temperature, int16_t delta_uv,
                                              uint32_t delay_time)
 {
-    light_ctl_default_stat_t msg;
+    light_ctl_default_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_DEFAULT_STAT);
     msg.lightness = lightness;
     msg.temperature = temperature;
@@ -211,7 +211,7 @@ static int32_t light_ctl_trans_step_change(const mesh_model_info_p pmodel_info,
 {
     UNUSED(type);
     int32_t ret = MODEL_SUCCESS;
-    light_ctl_server_set_t trans_set_data;
+    light_ctl_server_set_t trans_set_data = {};
     light_ctl_info_t *pctl_info = pmodel_info->pargs;
     if (NULL == pctl_info)
     {
@@ -257,7 +257,7 @@ static light_ctl_server_get_t light_ctl_process(const mesh_model_info_p pmodel_i
     ctl_after_set = ctl_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    light_ctl_server_set_t trans_set_data;
+    light_ctl_server_set_t trans_set_data = {};
     trans_set_data.lightness = target_lightness;
     trans_set_data.temperature = target_temperature;
     trans_set_data.delta_uv = target_delta_uv;
@@ -364,7 +364,7 @@ static bool light_ctl_server_receive(mesh_msg_p pmesh_msg)
         if (pmesh_msg->msg_len == sizeof(light_ctl_get_t))
         {
             light_ctl_info_t *pctl_info = pmodel_info->pargs;
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (pctl_info->delay_time > 0)
             {
                 remaining_time = pctl_info->trans_time;
@@ -434,7 +434,7 @@ static bool light_ctl_server_receive(mesh_msg_p pmesh_msg)
                 pctl_info->trans_time = trans_time;
                 pctl_info->delay_time = delay_time;
 
-                light_ctl_server_get_t present_ctl;
+                light_ctl_server_get_t present_ctl = {};
                 light_ctl_process_result_t result =
                 {
                     .state_changed = FALSE,

@@ -30,7 +30,7 @@ static mesh_msg_send_cause_t light_ctl_client_send(mesh_model_info_p pmodel_info
 mesh_msg_send_cause_t light_ctl_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                     uint16_t app_key_index)
 {
-    light_ctl_get_t msg;
+    light_ctl_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_GET);
     return light_ctl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -39,7 +39,7 @@ mesh_msg_send_cause_t light_ctl_set(const mesh_model_info_p pmodel_info, uint16_
                                     uint16_t app_key_index, uint16_t lightness, uint16_t temperature, int16_t delta_uv, uint8_t tid,
                                     bool optional, generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_ctl_set_t msg;
+    light_ctl_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -70,7 +70,7 @@ mesh_msg_send_cause_t light_ctl_set(const mesh_model_info_p pmodel_info, uint16_
 mesh_msg_send_cause_t light_ctl_temperature_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                                 uint16_t app_key_index)
 {
-    light_ctl_temperature_get_t msg;
+    light_ctl_temperature_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_TEMPERATURE_GET);
     return light_ctl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -79,7 +79,7 @@ mesh_msg_send_cause_t light_ctl_temperature_set(const mesh_model_info_p pmodel_i
                                                 uint16_t app_key_index, uint16_t temperature, int16_t delta_uv, uint8_t tid, bool optional,
                                                 generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    light_ctl_temperature_set_t msg;
+    light_ctl_temperature_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -110,7 +110,7 @@ mesh_msg_send_cause_t light_ctl_temperature_range_get(const mesh_model_info_p pm
                                                       uint16_t dst,
                                                       uint16_t app_key_index)
 {
-    light_ctl_temperature_range_get_t msg;
+    light_ctl_temperature_range_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_TEMPERATURE_RANGE_GET);
     return light_ctl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -119,7 +119,7 @@ mesh_msg_send_cause_t light_ctl_temperature_range_set(const mesh_model_info_p pm
                                                       uint16_t dst,
                                                       uint16_t app_key_index, uint16_t range_min, uint16_t range_max, bool ack)
 {
-    light_ctl_temperature_range_set_t msg;
+    light_ctl_temperature_range_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_TEMPERATURE_RANGE_SET);
@@ -137,7 +137,7 @@ mesh_msg_send_cause_t light_ctl_temperature_range_set(const mesh_model_info_p pm
 mesh_msg_send_cause_t light_ctl_default_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                             uint16_t app_key_index)
 {
-    light_ctl_default_get_t msg;
+    light_ctl_default_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_DEFAULT_GET);
     return light_ctl_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -145,7 +145,7 @@ mesh_msg_send_cause_t light_ctl_default_get(const mesh_model_info_p pmodel_info,
 mesh_msg_send_cause_t light_ctl_default_set(const mesh_model_info_p pmodel_info, uint16_t dst,
                                             uint16_t app_key_index, uint16_t lightness, uint16_t temperature, int16_t delta_uv, bool ack)
 {
-    light_ctl_default_set_t msg;
+    light_ctl_default_set_t msg = {};
     if (ack)
     {
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_LIGHT_CTL_DEFAULT_SET);
@@ -169,7 +169,7 @@ static bool light_ctl_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_CTL_STAT:
         {
             light_ctl_stat_t *pmsg = (light_ctl_stat_t *)pbuffer;
-            light_ctl_client_status_t status_data;
+            light_ctl_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.present_lightness = pmsg->present_lightness;
@@ -192,7 +192,7 @@ static bool light_ctl_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_LIGHT_CTL_TEMPERATURE_STAT:
         {
             light_ctl_temperature_stat_t *pmsg = (light_ctl_temperature_stat_t *)pbuffer;
-            light_ctl_client_status_temperature_t status_data;
+            light_ctl_client_status_temperature_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.optional = FALSE;
             status_data.present_temperature = pmsg->present_temperature;

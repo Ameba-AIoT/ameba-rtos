@@ -3097,7 +3097,7 @@ static rtk_bt_evt_cb_ret_t ble_mesh_subnet_bridge_client_model_app_callback(uint
 		uint16_t subnets_len = len - sizeof(rtk_bt_mesh_bridged_subnets_list_t);
 		uint16_t net_key_index1, net_key_index2;
 		uint8_t *psubnets = (uint8_t *)param + sizeof(rtk_bt_mesh_bridged_subnets_list_t);
-		for (uint16_t i = 0; i < subnets_len;) {
+		for (uint16_t i = 0; i + 3 <= subnets_len;) {
 			net_key_index1 = LE_TO_U16(psubnets + i) & 0x0fff;
 			net_key_index2 = (LE_TO_U16(psubnets + i + 1) >> 4);
 			BT_LOGA("net key index1 %d, net key index2 %d\r\n", net_key_index1, net_key_index2);
@@ -3115,7 +3115,7 @@ static rtk_bt_evt_cb_ret_t ble_mesh_subnet_bridge_client_model_app_callback(uint
 		uint16_t addrs_len = len - sizeof(rtk_bt_mesh_bridging_table_list_t);
 		uint8_t *table_list = (uint8_t *)param + sizeof(rtk_bt_mesh_bridging_table_list_t);
 		rtk_bt_mesh_bridged_address_entry_t *pentry = (rtk_bt_mesh_bridged_address_entry_t *)table_list;
-		for (uint16_t i = 0; i < addrs_len;) {
+		for (uint16_t i = 0; i + sizeof(rtk_bt_mesh_bridged_address_entry_t) <= addrs_len;) {
 			BT_LOGA("addr1 0x%04x, addr2 0x%04x, directions %d\r\n", pentry->addr1, pentry->addr2,
 					pentry->directions);
 			BT_AT_PRINT("+BLEMESHSBR:bridging_table_list,%04x,%04x,%d", pentry->addr1, pentry->addr2, pentry->directions);

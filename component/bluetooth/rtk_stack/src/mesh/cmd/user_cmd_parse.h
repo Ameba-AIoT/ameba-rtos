@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     user_cmd_parse.h
-  * @brief    Source file for command parse.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2017-05-16
-  * @version  v2.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Add Includes here */
 #ifndef __USER_CMD_PARSE_H
 #define __USER_CMD_PARSE_H
 

@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     blob_transfer.h
-* @brief    Head file for blob transfer models.
-* @details  Data types and external functions declaration.
-* @author   bill
-* @date     2018-5-21
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _BLOB_TRANSFER_H
 #define _BLOB_TRANSFER_H

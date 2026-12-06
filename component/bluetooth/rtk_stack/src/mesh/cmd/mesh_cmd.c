@@ -207,7 +207,7 @@ user_cmd_parse_result_t user_cmd_list(user_cmd_parse_value_t *pparse_value)
     for (uint16_t i = 0; i < mesh_node.bridging_table_size; ++i)
     {
         ptable = subnet_bridge_table_get_by_index(i);
-        if (ptable->used)
+        if (ptable != NULL && ptable->used)
         {
             data_uart_debug("Bridge:\t\t%d-%d-0x%04x-0x%04x-0x%04x-0x%04x\r\n", i, ptable->directions,
                             ptable->net_key_index1, ptable->net_key_index2, ptable->addr1, ptable->addr2);
@@ -215,7 +215,7 @@ user_cmd_parse_result_t user_cmd_list(user_cmd_parse_value_t *pparse_value)
     }
 #endif
 #if F_BT_MESH_1_1_DF_SUPPORT
-    forwarding_table_t *ptable_f = (forwarding_table_t *)forwarding_table_list.pfirst;
+    forwarding_table_t *ptable_f = df_forwarding_table_first();
     while (NULL != ptable_f)
     {
         data_uart_debug("DF-Path:\t%d-%d-%d-%d-%d-%d-0x%04x-0x%04x\r\n\t\t0x%04x(%d)",
@@ -250,7 +250,7 @@ user_cmd_parse_result_t user_cmd_list(user_cmd_parse_value_t *pparse_value)
 // max of user cmd list for provisioner : 190 + N(provisioned device num)*24 + 2(IPC align)
 // Provisioner list info len with 20 device : 190+20*24 + 2 = 672 bytes
 
-static void copy_data_to_memory_byte_by_byte(uint32_t val, uint8_t *p, uint8_t data_len)
+static bool copy_data_to_memory_byte_by_byte(uint32_t val, uint8_t *p, uint8_t data_len)
 {
 	// Copy a val to memory using little endian
 	if (!p || data_len > 4) {
@@ -578,7 +578,7 @@ user_cmd_parse_result_t user_cmd_list(user_cmd_parse_value_t *pparse_value)
     for (uint16_t i = 0; i < mesh_node.bridging_table_size; ++i)
     {
         ptable = subnet_bridge_table_get_by_index(i);
-        if (ptable->used)
+        if (ptable != NULL && ptable->used)
         {
             // data_uart_debug("Bridge:\t\t%d-%d-0x%04x-0x%04x-0x%04x-0x%04x\r\n", i, ptable->directions,
             //                 ptable->net_key_index1, ptable->net_key_index2, ptable->addr1, ptable->addr2);
@@ -603,7 +603,7 @@ user_cmd_parse_result_t user_cmd_list(user_cmd_parse_value_t *pparse_value)
     }
 #endif
 #if F_BT_MESH_1_1_DF_SUPPORT
-    forwarding_table_t *ptable_f = (forwarding_table_t *)forwarding_table_list.pfirst;
+    forwarding_table_t *ptable_f = df_forwarding_table_first();
     while (NULL != ptable_f)
     {
         *(p_data + offset) = RTK_BT_MESH_STACK_USER_LIST_DF_PATH_INFO;
@@ -1009,15 +1009,6 @@ user_cmd_parse_result_t user_cmd_disconnect(user_cmd_parse_value_t *pparse_value
     return USER_CMD_RESULT_OK;
 }
 
-user_cmd_parse_result_t user_cmd_dfu_start_discover(user_cmd_parse_value_t *pparse_value)
-{
-    data_uart_debug("Dfu Start Discover\r\n");
-    // RTK porting:have notify mesh stack, maybe fix next release version
-    (void)pparse_value;
-    // dfu_client_start_discovery(pparse_value->dw_parameter[0]);
-    return USER_CMD_RESULT_OK;
-}
-
 user_cmd_parse_result_t user_cmd_proxy_discover(user_cmd_parse_value_t *pparse_value)
 {
     data_uart_debug("Proxy Start Discover\r\n");
@@ -1167,7 +1158,7 @@ void fn_cb(uint8_t frnd_index, fn_cb_type_t type, uint16_t lpn_addr);
 user_cmd_parse_result_t user_cmd_fn_init(user_cmd_parse_value_t *pparse_value)
 {
 #if MESH_FN
-    fn_params_t fn_params;
+    fn_params_t fn_params = {};
     uint8_t fn_num = pparse_value->dw_parameter[0];
     fn_params.queue_size = pparse_value->dw_parameter[1];
     if (pparse_value->dw_parameter[2] > 0 && pparse_value->dw_parameter[2] < 0xff)
@@ -1193,7 +1184,7 @@ user_cmd_parse_result_t user_cmd_fn_deinit(user_cmd_parse_value_t *pparse_value)
 
 user_cmd_parse_result_t user_cmd_hb_pub(user_cmd_parse_value_t *pparse_value)
 {
-    hb_pub_t pub;
+    hb_pub_t pub = {};
     pub.dst = pparse_value->dw_parameter[0];
     pub.count = pparse_value->dw_parameter[1];
     pub.period = pparse_value->dw_parameter[2];
@@ -1212,7 +1203,7 @@ user_cmd_parse_result_t user_cmd_hb_pub(user_cmd_parse_value_t *pparse_value)
 
 user_cmd_parse_result_t user_cmd_hb_sub(user_cmd_parse_value_t *pparse_value)
 {
-    hb_sub_t sub;
+    hb_sub_t sub = {};
     sub.src = pparse_value->dw_parameter[0];
     sub.dst = pparse_value->dw_parameter[1];
     sub.period = pparse_value->dw_parameter[2];
