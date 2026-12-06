@@ -44,17 +44,17 @@ typedef struct
 
 uint8_t sensor_tolerance_to_percentage(uint16_t tolerance)
 {
-    return tolerance / 4095.0 * 100;
+    return tolerance / 4095.0f * 100;
 }
 
-double sensor_measurement_period_to_seconds(uint8_t period)
+float sensor_measurement_period_to_seconds(uint8_t period)
 {
-    return pow(1.1, period - 64);
+    return powf(1.1f, (float)(period - 64));
 }
 
-double sensor_update_interval_to_seconds(uint8_t interval)
+float sensor_update_interval_to_seconds(uint8_t interval)
 {
-    return pow(1.1, interval - 64);
+    return powf(1.1f, (float)(interval - 64));
 }
 
 void sensor_server_set_db(mesh_model_info_p pmodel_info, sensor_db_t *sensors, uint16_t num_sensors)
@@ -619,12 +619,12 @@ static bool sensor_server_receive(mesh_msg_p pmesh_msg)
         }
         break;
     case MESH_MSG_SENSOR_COLUMN_GET:
+        if (pmesh_msg->msg_len >= sizeof(sensor_column_get_t))
         {
             sensor_column_get_t *pmsg = (sensor_column_get_t *)pbuffer;
             if (IS_SENSOR_PROPERTY_ID_VALID(pmsg->property_id))
             {
-                sensor_server_get_column_t get_data;
-                memset(&get_data, 0, sizeof(sensor_server_get_column_t));
+                sensor_server_get_column_t get_data = {};
                 get_data.property_id = pmsg->property_id;
                 get_data.raw_value_x_len = pmesh_msg->msg_len - sizeof(sensor_column_get_t);
                 get_data.raw_value_x = pmsg->raw_value_x;
@@ -648,8 +648,7 @@ static bool sensor_server_receive(mesh_msg_p pmesh_msg)
             sensor_series_get_t *pmsg = (sensor_series_get_t *)pbuffer;
             if (IS_SENSOR_PROPERTY_ID_VALID(pmsg->property_id))
             {
-                sensor_server_get_series_t get_data;
-                memset(&get_data, 0, sizeof(sensor_server_get_series_t));
+                sensor_server_get_series_t get_data = {};
                 get_data.property_id = pmsg->property_id;
                 if (pmesh_msg->msg_len > sizeof(sensor_series_get_t))
                 {

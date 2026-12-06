@@ -42,7 +42,7 @@ static bool light_ctl_setup_server_receive(mesh_msg_p pmesh_msg)
                 IS_LIGHT_CTL_TEMPERATURE_RANGE_VALID(pmsg->range_min) &&
                 IS_LIGHT_CTL_TEMPERATURE_RANGE_VALID(pmsg->range_max))
             {
-                light_ctl_server_set_temperature_range_t set_range;
+                light_ctl_server_set_temperature_range_t set_range = {};
                 set_range.range_min = pmsg->range_min;
                 set_range.range_max = pmsg->range_max;
                 if (NULL != pmesh_msg->pmodel_info->model_data_cb)
@@ -71,7 +71,7 @@ static bool light_ctl_setup_server_receive(mesh_msg_p pmesh_msg)
             light_ctl_default_set_t *pmsg = (light_ctl_default_set_t *)pbuffer;
             if (IS_LIGHT_CTL_TEMPERATURE_VALID(pmsg->temperature))
             {
-                light_ctl_server_set_default_t set_default;
+                light_ctl_server_set_default_t set_default = {};
                 set_default.lightness = pmsg->lightness;
                 set_default.temperature = pmsg->temperature;
                 set_default.delta_uv = pmsg->delta_uv;

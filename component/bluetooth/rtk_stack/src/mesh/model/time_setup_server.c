@@ -27,7 +27,7 @@ extern mesh_msg_send_cause_t tai_utc_delta_status(mesh_model_info_p pmodel_info,
 mesh_msg_send_cause_t time_role_status(mesh_model_info_p pmodel_info, uint16_t dst,
                                        uint16_t app_key_index, time_role_t role, uint32_t delay_time)
 {
-    time_role_status_t msg;
+    time_role_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TIME_ROLE_STATUS);
 
     uint16_t msg_len = sizeof(time_role_status_t);
@@ -78,7 +78,7 @@ static bool time_setup_server_receive(mesh_msg_p pmesh_msg)
         {
             time_zone_set_t *pmsg = (time_zone_set_t *)pbuffer;
 
-            time_server_set_zone_t set_data;
+            time_server_set_zone_t set_data = {};
             set_data.time_zone_offset_new = pmsg->time_zone_offset_new;
             memcpy(set_data.tai_of_zone_change, pmsg->tai_of_zone_change, 5);
             time_server_get_zone_t get_zone;
@@ -101,7 +101,7 @@ static bool time_setup_server_receive(mesh_msg_p pmesh_msg)
         {
             tai_utc_delta_set_t *pmsg = (tai_utc_delta_set_t *)pbuffer;
 
-            time_server_set_tai_utc_delta_t set_data;
+            time_server_set_tai_utc_delta_t set_data = {};
             set_data.tai_utc_delta_new = pmsg->tai_utc_delta_new;
             memcpy(set_data.tai_of_delta_change, pmsg->tai_of_delta_change, 5);
             time_server_get_tai_utc_delta_t get_data;
