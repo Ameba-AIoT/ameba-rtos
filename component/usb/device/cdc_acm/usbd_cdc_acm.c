@@ -920,6 +920,12 @@ int usbd_cdc_acm_transmit(u8 *buf, u32 len)
 		return ret;
 	}
 
+	/* buf is either copied or handed to DMA directly, and DCache_Clean is done on it below */
+	if ((buf == NULL) && (len != 0)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "EP%02x NULL buf, len %u\n", USBD_CDC_ACM_BULK_IN_EP, len);
+		return HAL_ERR_PARA;
+	}
+
 	/* limited the transfer size to the length of the ep_bulk_in.buf(ep_bulk_in.buf_size) */
 	if (len > ep_bulk_in->xfer_buf_len) {
 		len = ep_bulk_in->xfer_buf_len;

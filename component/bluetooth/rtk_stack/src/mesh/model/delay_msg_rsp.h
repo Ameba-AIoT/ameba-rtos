@@ -1,15 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     delay_msg_rsp.h
-* @brief    Head file for delay message response
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2019-05-20
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
+
 #ifndef _DELAY_MSG_RSP_H_
 #define _DELAY_MSG_RSP_H_
 

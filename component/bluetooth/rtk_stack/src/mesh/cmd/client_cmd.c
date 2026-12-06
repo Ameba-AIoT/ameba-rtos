@@ -923,7 +923,7 @@ user_cmd_parse_result_t user_cmd_light_hsl_range_set(user_cmd_parse_value_t *ppa
 
 user_cmd_parse_result_t user_cmd_time_set(user_cmd_parse_value_t *pparse_value)
 {
-    tai_time_t time;
+    tai_time_t time = {};
     time.tai_seconds[0] = pparse_value->dw_parameter[1];
     time.tai_seconds[1] = pparse_value->dw_parameter[1] >> 8;
     time.tai_seconds[2] = pparse_value->dw_parameter[1] >> 16;
@@ -1079,7 +1079,7 @@ user_cmd_parse_result_t user_cmd_sensor_cadence_set(user_cmd_parse_value_t *ppar
     uint8_t trigger_up[10];
     uint8_t cadence_low[10];
     uint8_t cadence_high[10];
-    sensor_cadence_t cadence;
+    sensor_cadence_t cadence = {};
     cadence.fast_cadence_period_divisor = pparse_value->dw_parameter[2];
     cadence.status_trigger_type = pparse_value->dw_parameter[3];
     cadence.status_trigger_delta_down = trigger_down;
@@ -1260,7 +1260,7 @@ user_cmd_parse_result_t user_cmd_generic_location_local_get(user_cmd_parse_value
 
 user_cmd_parse_result_t user_cmd_generic_location_local_set(user_cmd_parse_value_t *pparse_value)
 {
-    generic_location_local_t local;
+    generic_location_local_t local = {};
     local.local_north = pparse_value->dw_parameter[1];
     local.local_east = pparse_value->dw_parameter[2];
     local.local_altitude = pparse_value->dw_parameter[3];
@@ -1463,7 +1463,7 @@ user_cmd_parse_result_t user_cmd_directed_control_get(user_cmd_parse_value_t *pp
 user_cmd_parse_result_t user_cmd_directed_control_set(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    directed_control_t ctl;
+    directed_control_t ctl = {};
     ctl.directed_forwarding = pparse_value->dw_parameter[3];
     ctl.directed_relay = pparse_value->dw_parameter[4];
     ctl.directed_proxy = pparse_value->dw_parameter[5];
@@ -1487,7 +1487,7 @@ user_cmd_parse_result_t user_cmd_path_metric_get(user_cmd_parse_value_t *pparse_
 user_cmd_parse_result_t user_cmd_path_metric_set(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    path_metric_t metric;
+    path_metric_t metric = {};
     metric.metric_type = pparse_value->dw_parameter[3];
     metric.lifetime = pparse_value->dw_parameter[4];
     metric.prohibited = 0;
@@ -1520,7 +1520,7 @@ user_cmd_parse_result_t user_cmd_discovery_table_capabilities_set(user_cmd_parse
 user_cmd_parse_result_t user_cmd_forwarding_table_add(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    forwarding_table_param_t param;
+    forwarding_table_param_t param = {};
     param.unicast_dst = pparse_value->dw_parameter[3];
     param.backward_path_valid = pparse_value->dw_parameter[4];
     param.prohibited = 0;
@@ -1557,7 +1557,7 @@ user_cmd_parse_result_t user_cmd_forwarding_table_dependents_add(user_cmd_parse_
                                                                  *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    forwarding_table_dependents_add_param_t param;
+    forwarding_table_dependents_add_param_t param = {};
     param.path_origin = pparse_value->dw_parameter[3];
     param.dst = pparse_value->dw_parameter[4];
     param.dependent_origin_list_size = pparse_value->dw_parameter[5];
@@ -1621,7 +1621,7 @@ user_cmd_parse_result_t user_cmd_forwarding_table_dependents_delete(user_cmd_par
                                                                     *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    forwarding_table_dependents_del_param_t param;
+    forwarding_table_dependents_del_param_t param = {};
     param.path_origin = pparse_value->dw_parameter[3];
     param.dst = pparse_value->dw_parameter[4];
     param.dependent_origin_list_size = pparse_value->dw_parameter[5];
@@ -1861,7 +1861,7 @@ user_cmd_parse_result_t user_cmd_path_discovery_timing_control_set(user_cmd_pars
                                                                    *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    path_discovery_timing_control_t timing_ctl;
+    path_discovery_timing_control_t timing_ctl = {};
     timing_ctl.path_monitoring_interval = pparse_value->dw_parameter[2];
     timing_ctl.path_discovery_retry_interval = pparse_value->dw_parameter[3];
     timing_ctl.path_discovery_interval = pparse_value->dw_parameter[4];
@@ -1886,7 +1886,7 @@ user_cmd_parse_result_t user_cmd_directed_control_network_transmit_set(
     user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    directed_control_network_transmit_t net_transmit;
+    directed_control_network_transmit_t net_transmit = {};
     net_transmit.directed_control_network_transmit_count = pparse_value->dw_parameter[2];
     net_transmit.directed_control_network_transmit_interval_steps = pparse_value->dw_parameter[3];
     directed_control_network_transmit_set(pparse_value->dw_parameter[0], pparse_value->dw_parameter[1],
@@ -1908,7 +1908,7 @@ user_cmd_parse_result_t user_cmd_directed_control_relay_retransmit_set(
     user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DF_SUPPORT
-    directed_control_relay_retransmit_t relay_retransmit;
+    directed_control_relay_retransmit_t relay_retransmit = {};
     relay_retransmit.directed_control_relay_retransmit_count = pparse_value->dw_parameter[2];
     relay_retransmit.directed_control_relay_retransmit_interval_steps = pparse_value->dw_parameter[3];
     directed_control_relay_retransmit_set(pparse_value->dw_parameter[0], pparse_value->dw_parameter[1],
@@ -2258,7 +2258,7 @@ user_cmd_parse_result_t user_cmd_fw_update_apply(user_cmd_parse_value_t *pparse_
 user_cmd_parse_result_t user_cmd_fw_dist_recvs_add(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DFU_SUPPORT
-    fw_dist_receiver_t receiver;
+    fw_dist_receiver_t receiver = {};
     receiver.addr = pparse_value->dw_parameter[2];
     receiver.update_fw_image_idx = pparse_value->dw_parameter[3];
     fw_dist_recvs_add(pparse_value->dw_parameter[0], pparse_value->dw_parameter[1], &receiver, 1);
@@ -2302,7 +2302,7 @@ user_cmd_parse_result_t user_cmd_fw_dist_get(user_cmd_parse_value_t *pparse_valu
 user_cmd_parse_result_t user_cmd_fw_dist_start(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DFU_SUPPORT
-    fw_dist_start_data_t start;
+    fw_dist_start_data_t start = {};
     start.dist_app_key_index = pparse_value->dw_parameter[2];
     start.dist_ttl = pparse_value->dw_parameter[3];
     start.dist_timeout_base = pparse_value->dw_parameter[4];
@@ -2329,7 +2329,7 @@ user_cmd_parse_result_t user_cmd_fw_dist_start(user_cmd_parse_value_t *pparse_va
 user_cmd_parse_result_t user_cmd_dfu_dist_start(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DFU_SUPPORT
-    fw_dist_start_data_t start;
+    fw_dist_start_data_t start = {};
     start.dist_app_key_index = pparse_value->dw_parameter[2];
     start.dist_ttl = mesh_node.ttl;
     start.dist_timeout_base = pparse_value->dw_parameter[3];
@@ -2356,7 +2356,7 @@ user_cmd_parse_result_t user_cmd_dfu_dist_start(user_cmd_parse_value_t *pparse_v
 user_cmd_parse_result_t user_cmd_dfu_upload_start(user_cmd_parse_value_t *pparse_value)
 {
 #if F_BT_MESH_1_1_DFU_SUPPORT
-    fw_id_t fw_id;
+    fw_id_t fw_id = {};
     fw_id.company_id = 0x005d;
     fw_id.version[0] = 0x00;
     fw_id.version[1] = 0x01;

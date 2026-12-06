@@ -83,7 +83,7 @@ mesh_msg_send_cause_t dprov_client_grant(const mesh_model_info_p pmodel_info, ui
 mesh_msg_send_cause_t dprov_client_cap_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                            uint16_t net_key_index)
 {
-    dprov_cap_get_t msg;
+    dprov_cap_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DPROV_CAP_GET);
     return dprov_client_send(pmodel_info, dst, net_key_index, (uint8_t *)&msg,
                              sizeof(dprov_cap_get_t));
@@ -92,7 +92,7 @@ mesh_msg_send_cause_t dprov_client_cap_get(const mesh_model_info_p pmodel_info, 
 mesh_msg_send_cause_t dprov_client_revoke(const mesh_model_info_p pmodel_info, uint16_t dst,
                                           uint16_t net_key_index)
 {
-    dprov_revoke_t msg;
+    dprov_revoke_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DPROV_REVOKE);
     return dprov_client_send(pmodel_info, dst, net_key_index, (uint8_t *)&msg,
                              sizeof(dprov_revoke_t));
@@ -102,7 +102,7 @@ mesh_msg_send_cause_t dprov_client_report_confirm(const mesh_model_info_p pmodel
                                                   uint16_t dst, uint16_t net_key_index,
                                                   uint16_t unicast_addr, dprov_stat_t status)
 {
-    dprov_node_report_confirm_t msg;
+    dprov_node_report_confirm_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DPROV_NODE_REPORT_CONFIRM);
     msg.unicast_addr = unicast_addr;
     msg.status = status;
@@ -126,7 +126,7 @@ static bool dprov_client_receive(mesh_msg_p pmesh_msg)
             dprov_grant_status_t *pmsg = (dprov_grant_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                dprov_client_grant_status_t cb_data;
+                dprov_client_grant_status_t cb_data = {};
                 cb_data.src = pmesh_msg->src;
                 cb_data.status = pmsg->status;
                 pmodel_info->model_data_cb(pmodel_info, DPROV_CLIENT_GRANT_STATUS, &cb_data);
@@ -181,7 +181,7 @@ static bool dprov_client_receive(mesh_msg_p pmesh_msg)
             dprov_server_status_t *pmsg = (dprov_server_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                dprov_client_server_status_t cb_data;
+                dprov_client_server_status_t cb_data = {};
                 cb_data.src = pmesh_msg->src;
                 cb_data.reason = pmsg->reason;
                 cb_data.addr_next = pmsg->addr_next;
@@ -196,7 +196,7 @@ static bool dprov_client_receive(mesh_msg_p pmesh_msg)
             dprov_cap_status_t *pmsg = (dprov_cap_status_t *)pbuffer;
             if (NULL != pmodel_info->model_data_cb)
             {
-                dprov_client_cap_status_t cb_data;
+                dprov_client_cap_status_t cb_data = {};
                 cb_data.src = pmesh_msg->src;
                 cb_data.willing = pmsg->willing;
                 pmodel_info->model_data_cb(pmodel_info, DPROV_CLIENT_CAP_STATUS, &cb_data);

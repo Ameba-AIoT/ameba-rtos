@@ -697,6 +697,7 @@ void vPortSuppressTicksAndSleep(TickType_t xExpectedIdleTime)
 			if (pmu_get_sleep_type() == SLEEP_PG) {
 				/* CPU1 just come back from pg, so can't sleep here */
 				if (pmu_get_secondary_cpu_state(1) == CPU1_WAKE_FROM_PG) {
+					arm_arch_timer_int_mask(pdFALSE);
 					goto EXIT;
 				}
 
@@ -710,9 +711,17 @@ void vPortSuppressTicksAndSleep(TickType_t xExpectedIdleTime)
 					goto EXIT;
 				}
 
+				for (int i = 1; i < CONFIG_CPUS_NUM; i++) {
+					if (psci_affinity_info(i, 0) != PSCI_0_2_AFFINITY_LEVEL_OFF) {
+						arm_arch_timer_int_mask(pdFALSE);
+						goto EXIT;
+					}
+				}
+
 				/* CG flow */
 			} else {
 				if (!check_core1_wfe_state()) {  // CG need wfe to avoid core1 still running when gating clk
+					arm_arch_timer_int_mask(pdFALSE);
 					goto EXIT;
 				}
 			}
