@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     mesh_provision.h
-  * @brief    Head file for mesh provision.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2015-8-27
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _MESH_PROVISION_H
 #define _MESH_PROVISION_H
 
@@ -54,6 +46,10 @@ enum
     PROV_OOB_INFO_NFC                = BIT4,
     PROV_OOB_INFO_NUMBER             = BIT5,
     PROV_OOB_INFO_STRING             = BIT6,
+#if MESH_CBP
+    PROV_OOB_INFO_CERT_BASED         = BIT7,
+    PROV_OOB_INFO_RECORDS            = BIT8,
+#endif
     PROV_OOB_INFO_ON_BOX             = BIT11,
     PROV_OOB_INFO_INSIDE_BOX         = BIT12,
     PROV_OOB_INFO_ON_PAPER           = BIT13,
@@ -70,7 +66,13 @@ typedef struct
     uint16_t nfc: 1; //!< Near Field Communication (NFC)
     uint16_t number: 1;
     uint16_t string: 1;
+#if MESH_CBP
+    uint16_t cert_based: 1; //!< supports certificate-based provisioning
+    uint16_t records: 1; //!< supports provisioning records
+    uint16_t rfu: 2;
+#else
     uint16_t rfu: 4;
+#endif
     uint16_t on_box: 1;
     uint16_t inside_box: 1;
     uint16_t on_paper: 1;
@@ -95,9 +97,16 @@ enum
     PROV_DATA,
     PROV_COMPLETE,
     PROV_FAILED,
+#if MESH_CBP
+    PROV_RECORD_REQUEST      = 0x0A,
+    PROV_RECORD_RESPONSE     = 0x0B,
+    PROV_RECORDS_GET         = 0x0C,
+    PROV_RECORDS_LIST        = 0x0D,
+#endif
 #if MESH_UNPROVISIONING_SUPPORT
-    UNPROV_CMD,
-    UNPROV_COMPLETE
+    /* vendor private PDUs, kept at the top of the 6-bit range away from SIG assigned values */
+    UNPROV_CMD               = 0x3E,
+    UNPROV_COMPLETE          = 0x3F
 #endif
 } _SHORT_ENUM_;
 typedef uint8_t prov_pdu_type_t;
@@ -275,6 +284,58 @@ enum
 } _SHORT_ENUM_;
 typedef uint8_t prov_result_t;
 
+#if MESH_CBP
+/** Provisioning Record Response status (Mesh Protocol v1.1 Table 5.44) */
+enum
+{
+    PROV_RECORD_STATUS_SUCCESS = 0x00,
+    PROV_RECORD_STATUS_NOT_PRESENT = 0x01, //!< Requested Record Is Not Present
+    PROV_RECORD_STATUS_OFFSET_OUT_OF_BOUNDS = 0x02, //!< Requested Offset Is Out Of Bounds
+    PROV_RECORD_STATUS_INTERNAL_ERROR = 0x80 //!< local only: retrieval aborted by the provisioner
+} _SHORT_ENUM_;
+typedef uint8_t prov_record_status_t;
+
+/** Provisioning Record IDs (Mesh Protocol v1.1 Table 5.52). */
+enum
+{
+    PROV_RECORD_ID_BASE_URI = 0x0000,
+    PROV_RECORD_ID_DEVICE_CERT = 0x0001,
+    PROV_RECORD_ID_INTER_CERT_1 = 0x0002,
+    PROV_RECORD_ID_INTER_CERT_15 = 0x0010,
+    PROV_RECORD_ID_COMPLETE_LOCAL_NAME = 0x0011,
+    PROV_RECORD_ID_APPEARANCE = 0x0012
+};
+typedef uint16_t prov_record_id_t;
+
+/** Record ID of Intermediate Certificate n, n = 1..15 */
+#define PROV_RECORD_ID_INTER_CERT(n)            (PROV_RECORD_ID_INTER_CERT_1 + (n) - 1)
+
+/** provisioner side record sub-protocol state */
+enum
+{
+    PROV_RECORD_STATE_IDLE,
+    PROV_RECORD_STATE_LIST_PENDING,
+    PROV_RECORD_STATE_RETRIEVING
+} _SHORT_ENUM_;
+typedef uint8_t prov_record_state_t;
+
+typedef struct
+{
+    prov_record_status_t status;
+    prov_record_id_t record_id;
+    uint16_t fragment_offset;
+    uint16_t total_length;
+    uint8_t data[];
+} _PACKED4_ prov_record_response_t, *prov_record_response_p;
+
+typedef struct
+{
+    prov_record_id_t record_id;
+    uint16_t fragment_offset;
+    uint16_t max_size;
+} _PACKED4_ prov_record_request_t, *prov_record_request_p;
+#endif
+
 typedef struct
 {
     prov_result_t failed_reason;
@@ -294,6 +355,9 @@ typedef struct
         prov_random_t prov_random;
         prov_data_t prov_data;
         prov_failed_t prov_failed;
+#if MESH_CBP
+        prov_record_request_t prov_record_request;
+#endif
     };
 } _PACKED4_ prov_pdu_t, *prov_pdu_p;
 /** @} End of Provision_PDU */
@@ -341,6 +405,10 @@ typedef enum
     PROV_CB_TYPE_COMPLETE, /**< only notified in the prov procedure */
     PROV_CB_TYPE_FAIL,
     PROV_CB_TYPE_PROV, /**< added to notify the stack is ready */
+#if MESH_CBP
+    PROV_CB_TYPE_RECORDS_LIST, /**< provisioner: record ID list + extensions */
+    PROV_CB_TYPE_RECORD_DATA, /**< provisioner: one complete record delivered */
+#endif
 #if MESH_PROV_WO_AUTH_VALUE
     PROV_CB_TYPE_CONF_CHECK,
 #endif
@@ -373,6 +441,33 @@ typedef struct
 } prov_check_conf_t;
 #endif
 
+#if MESH_CBP
+/** one provisioning record stored on the device (provisionee) */
+typedef struct
+{
+    prov_record_id_t record_id;
+    const uint8_t *data;    //!< record raw bytes (e.g. an X.509 DER certificate)
+    uint16_t len;
+} prov_record_t, *prov_record_p;
+
+/** record ID list delivered by the provisioner's RECORDS_LIST callback */
+typedef struct
+{
+    uint16_t extensions;    //!< Provisioning Extensions field
+    uint16_t record_id_num;
+    const prov_record_id_t *record_ids; //!< valid until the next prov_records_get() or link close
+} prov_records_list_t, *prov_records_list_p;
+
+/** complete record data delivered by the provisioner's RECORD_DATA callback */
+typedef struct
+{
+    prov_record_id_t record_id;
+    uint16_t total_length;  //!< 0 unless status is success
+    const uint8_t *data;    //!< valid until the next record operation or link close
+    prov_record_status_t status;
+} prov_record_data_t, *prov_record_data_p;
+#endif
+
 /** little endian interfaced with app */
 typedef struct
 {
@@ -384,6 +479,10 @@ typedef struct
         prov_data_t *pprov_data; //!< used in PROV_CB_TYPE_COMPLETE
         prov_random_t *pprov_random; //!< used in PROV_CB_TYPE_RANDOM by device and provisioner
         prov_cb_fail_t prov_fail; //!< used in PROV_CB_TYPE_FAIL
+#if MESH_CBP
+        prov_records_list_t records_list; //!< used in PROV_CB_TYPE_RECORDS_LIST
+        prov_record_data_t record_data; //!< used in PROV_CB_TYPE_RECORD_DATA
+#endif
 #if MESH_PROV_WO_AUTH_VALUE
         prov_check_conf_t prov_check_conf;
 #endif
@@ -410,6 +509,16 @@ typedef struct _prov_ctx_t
     uint16_t assign_net_key_index;
     uint16_t assign_addr;
     int16_t assign_idx;
+#endif
+#if MESH_CBP
+    /* provisioner side record retrieval */
+    prov_record_state_t record_state;
+    prov_record_id_t record_id;
+    uint16_t record_next_offset;
+    uint16_t record_total_len;
+    uint8_t *record_buf;
+    prov_record_id_t *record_ids;
+    uint16_t record_id_num;
 #endif
 } prov_ctx_t, *prov_ctx_p;
 /** @} */
@@ -467,6 +576,19 @@ void provisioner_prov_cb(prov_bearer_t bearer, prov_generic_cb_type_t type, uint
   * @return operation result
   */
 bool prov_ctx_set_cnt(uint8_t cnt);
+
+/**
+  * @brief compute the public key from the private key
+  *
+  * It is used when only the private key is stored on the device, e.g. the device certificate
+  * is provided by URI. The result can be set by prov_params_set with PROV_PARAMS_PUBLIC_KEY.
+  * @param[in] private_key: the private key, big endian
+  * @param[out] public_key: the public key X || Y, big endian
+  * @return operation result
+  * @retval true: success
+  * @retval false: the private key is not in the range [1, n-1]
+  */
+bool prov_ecc_public_key_gen(const uint8_t private_key[32], uint8_t public_key[64]);
 
 /**
   * @brief set prov current environment

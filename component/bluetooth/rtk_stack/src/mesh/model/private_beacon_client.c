@@ -38,7 +38,7 @@ static mesh_msg_send_cause_t private_beacon_client_send(const mesh_model_info_p 
 
 mesh_msg_send_cause_t private_beacon_get(uint16_t dst, uint16_t net_key_index)
 {
-    private_beacon_get_t msg;
+    private_beacon_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_BEACON_GET);
 
     return private_beacon_client_send(&private_beacon_client_model, dst, net_key_index, (uint8_t *)&msg,
@@ -48,7 +48,7 @@ mesh_msg_send_cause_t private_beacon_get(uint16_t dst, uint16_t net_key_index)
 mesh_msg_send_cause_t private_beacon_set(uint16_t dst, uint16_t net_key_index,
                                          uint8_t private_beacon, bool has_random_update, uint8_t random_update_interval_steps)
 {
-    private_beacon_set_t msg;
+    private_beacon_set_t msg = {};
     uint8_t msg_len = sizeof(private_beacon_set_t) - 1;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_BEACON_SET);
     msg.private_beacon = private_beacon;
@@ -64,7 +64,7 @@ mesh_msg_send_cause_t private_beacon_set(uint16_t dst, uint16_t net_key_index,
 
 mesh_msg_send_cause_t private_gatt_proxy_get(uint16_t dst, uint16_t net_key_index)
 {
-    private_gatt_proxy_get_t msg;
+    private_gatt_proxy_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_GATT_PROXY_GET);
 
     return private_beacon_client_send(&private_beacon_client_model, dst, net_key_index, (uint8_t *)&msg,
@@ -74,7 +74,7 @@ mesh_msg_send_cause_t private_gatt_proxy_get(uint16_t dst, uint16_t net_key_inde
 mesh_msg_send_cause_t private_gatt_proxy_set(uint16_t dst, uint16_t net_key_index,
                                              uint8_t private_gatt_proxy)
 {
-    private_gatt_proxy_set_t msg;
+    private_gatt_proxy_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_GATT_PROXY_SET);
     msg.private_gatt_proxy = private_gatt_proxy;
 
@@ -85,7 +85,7 @@ mesh_msg_send_cause_t private_gatt_proxy_set(uint16_t dst, uint16_t net_key_inde
 mesh_msg_send_cause_t private_node_identity_get(uint16_t dst, uint16_t net_key_index,
                                                 uint16_t sub_net_key_index)
 {
-    private_node_identity_get_t msg;
+    private_node_identity_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_NODE_IDENTITY_GET);
     msg.net_key_index = sub_net_key_index;
 
@@ -96,7 +96,7 @@ mesh_msg_send_cause_t private_node_identity_get(uint16_t dst, uint16_t net_key_i
 mesh_msg_send_cause_t private_node_identity_set(uint16_t dst, uint16_t net_key_index,
                                                 uint16_t sub_net_key_index, uint8_t private_identity)
 {
-    private_node_identity_set_t msg;
+    private_node_identity_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PRIVATE_NODE_IDENTITY_SET);
     msg.net_key_index = sub_net_key_index;
     msg.private_identity = private_identity;

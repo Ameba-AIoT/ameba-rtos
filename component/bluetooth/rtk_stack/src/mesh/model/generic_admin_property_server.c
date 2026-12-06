@@ -118,7 +118,7 @@ static mesh_msg_send_cause_t generic_admin_property_status_internal(mesh_model_i
     }
     else
     {
-        generic_admin_property_status_t msg;
+        generic_admin_property_status_t msg = {};
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ADMIN_PROPERTY_STATUS);
         msg.property_id = property_id;
         ret = generic_admin_property_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
@@ -194,14 +194,14 @@ static bool generic_admin_property_server_receive(mesh_msg_p pmesh_msg)
         break;
     case MESH_MSG_GENERIC_ADMIN_PROPERTY_SET:
     case MESH_MSG_GENERIC_ADMIN_PROPERTY_SET_UNACK:
+        if (pmesh_msg->msg_len >= sizeof(generic_admin_property_set_t))
         {
             generic_admin_property_set_t *pmsg = (generic_admin_property_set_t *)pbuffer;
             generic_property_db_t *pdb = generic_admin_property_find(pmodel_info, pmsg->property_id);
             bool valid = TRUE;
             if (NULL != pdb)
             {
-                uint16_t value_len = pmesh_msg->msg_len - MEMBER_OFFSET(generic_admin_property_set_t,
-                                                                        property_value);
+                uint16_t value_len = pmesh_msg->msg_len - sizeof(generic_admin_property_set_t);
                 if ((pdb->value_len != value_len) ||
                     (pmsg->property_access > GENERIC_PROPERTY_ACCESS_READ_AND_WRITE))
                 {
@@ -214,7 +214,7 @@ static bool generic_admin_property_server_receive(mesh_msg_p pmesh_msg)
                     memcpy(pdb->pproperty_value, pmsg->property_value, value_len);
                     pdb->value_len = value_len;
                     /* notify app admin property changed */
-                    generic_admin_property_server_set_t set_data;
+                    generic_admin_property_server_set_t set_data = {};
                     set_data.property_id = pmsg->property_id;
                     set_data.property_access = pmsg->property_access;
                     set_data.pproperty_value = pdb->pproperty_value;

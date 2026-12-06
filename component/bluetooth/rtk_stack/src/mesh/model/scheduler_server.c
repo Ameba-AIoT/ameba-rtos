@@ -38,7 +38,7 @@ mesh_msg_send_cause_t scheduler_status(mesh_model_info_p pmodel_info, uint16_t d
                                        uint16_t app_key_index, uint16_t schedulers,
                                        uint32_t delay_time)
 {
-    scheduler_status_t msg;
+    scheduler_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCHEDULER_STATUS);
     msg.schedulers = schedulers;
 
@@ -49,7 +49,7 @@ mesh_msg_send_cause_t scheduler_action_status(mesh_model_info_p pmodel_info, uin
                                               uint16_t app_key_index, bool optional, scheduler_register_t scheduler,
                                               uint32_t delay_time)
 {
-    scheduler_action_status_t msg;
+    scheduler_action_status_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_SCHEDULER_ACTION_STATUS);
     msg.scheduler = scheduler;
 
@@ -112,8 +112,7 @@ static bool scheduler_server_receive(mesh_msg_p pmesh_msg)
             scheduler_action_get_t *pmsg = (scheduler_action_get_t *)pbuffer;
             if (IS_SCHEDULER_INDEX_VALID(pmsg->index))
             {
-                scheduler_server_get_action_t get_data;
-                memset(&get_data, 0, sizeof(get_data));
+                scheduler_server_get_action_t get_data = {};
                 if (NULL != pmodel_info->model_data_cb)
                 {
                     get_data.index = pmsg->index;
@@ -141,9 +140,8 @@ static bool scheduler_server_receive(mesh_msg_p pmesh_msg)
 static int32_t scheduler_server_publish(mesh_model_info_p pmodel_info, bool retrans)
 {
     UNUSED(retrans);
-    scheduler_server_get_action_t get_data;
-    scheduler_server_get_action_t get_data_zero;
-    memset(&get_data_zero, 0, sizeof(scheduler_server_get_action_t));
+    scheduler_server_get_action_t get_data = {};
+    scheduler_server_get_action_t get_data_zero = {};
     if (NULL != pmodel_info->model_data_cb)
     {
         for (uint8_t i = 0; i < 15; ++i)

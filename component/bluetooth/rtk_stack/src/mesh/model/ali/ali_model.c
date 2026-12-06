@@ -46,7 +46,7 @@ mesh_msg_send_cause_t ali_attr_get(mesh_model_info_t *pmodel_info, uint16_t dst,
 mesh_msg_send_cause_t ali_attr_conf(mesh_model_info_t *pmodel_info, const mesh_msg_t *pmesh_msg,
                                     uint8_t tid)
 {
-    ali_attr_conf_t msg;
+    ali_attr_conf_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_ALI_ATTR_CONF);
     msg.tid = tid;
 

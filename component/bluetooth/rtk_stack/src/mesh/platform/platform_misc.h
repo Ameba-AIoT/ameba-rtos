@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-  * @file     platform_misc.h
-  * @brief    Head file for platform miscellaneous.
-  * @details  Data types and external functions declaration.
-  * @author   bill
-  * @date     2017-3-3
-  * @version  v1.0
-  * *************************************************************************************
-  */
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _PLATFORM_MISC_H
 #define _PLATFORM_MISC_H
 
@@ -125,6 +117,13 @@ uint8_t plt_log2(uint32_t value);
   * @return exp value
   */
 uint32_t plt_exp2(uint8_t log);
+
+/**
+  * @brief integer square root
+  * @param[in] value: radicand
+  * @return the largest integer whose square is not larger than value
+  */
+uint16_t plt_isqrt(uint32_t value);
 
 /**
   * @brief transform the hex string to a binary array (big endian)

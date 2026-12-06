@@ -31,7 +31,7 @@ static mesh_msg_send_cause_t generic_on_off_client_send(const mesh_model_info_p 
 mesh_msg_send_cause_t generic_on_off_get(const mesh_model_info_p pmodel_info, uint16_t dst,
                                          uint16_t app_key_index)
 {
-    generic_on_off_get_t msg;
+    generic_on_off_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_ON_OFF_GET);
     return generic_on_off_client_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg, sizeof(msg));
 }
@@ -41,7 +41,7 @@ mesh_msg_send_cause_t generic_on_off_set(const mesh_model_info_p pmodel_info, ui
                                          uint8_t tid, bool optional,
                                          generic_transition_time_t trans_time, uint8_t delay, bool ack)
 {
-    generic_on_off_set_t msg;
+    generic_on_off_set_t msg = {};
     uint32_t len;
     if (ack)
     {
@@ -76,7 +76,7 @@ static bool generic_on_off_client_receive(mesh_msg_p pmesh_msg)
     case MESH_MSG_GENERIC_ON_OFF_STAT:
         {
             generic_on_off_stat_p pmsg = (generic_on_off_stat_p)pbuffer;
-            generic_on_off_client_status_t status_data;
+            generic_on_off_client_status_t status_data = {};
             status_data.src = pmesh_msg->src;
             status_data.present_on_off = pmsg->present_on_off;
             status_data.optional = FALSE;

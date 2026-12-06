@@ -1,15 +1,8 @@
-/**
-*********************************************************************************************************
-*               Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*********************************************************************************************************
-* @file      blob_client_app.c
-* @brief     Smart mesh blob client application
-* @details
-* @author    sterling_jiang
-* @date      2023-02-23
-* @version   v1.0
-* *********************************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #define MM_ID MM_APP
 
@@ -32,6 +25,8 @@
 
 /* transfer capabilities */
 #define BLOB_CLIENT_MTU                             376
+/* block_size is uint16_t, so the block size log must stay below 16 */
+#define BLOB_CLIENT_BLOCK_SIZE_LOG_MAX              15
 
 typedef struct _blob_recvs_caps_t
 {
@@ -95,7 +90,7 @@ struct
     uint16_t current_total_chunks;
     uint16_t current_chunk_size;
     uint8_t *sending_chunks;
-    uint8_t current_sending_chunks_len;
+    uint16_t current_sending_chunks_len;
 } blob_client_ctx;
 
 // RTK porting:do not need extern xxx_handle
@@ -164,6 +159,8 @@ bool blob_recvs_caps_delete_by_addr(uint16_t addr)
 
     printi("blob_recvs_caps_delete_by_addr: addr 0x%04x", pcaps->addr);
     plt_list_remove(&blob_client_ctx.blob_caps_list, pcaps);
+    plt_free(pcaps, RAM_TYPE_DATA_ON);
+    pcaps = NULL;
     return true;
 }
 
@@ -173,8 +170,10 @@ void blob_recvs_caps_clear_all(void)
     blob_recvs_caps_p pcaps = (blob_recvs_caps_p)blob_client_ctx.blob_caps_list.pfirst;
     while (pcaps)
     {
+        /* pcaps is freed by the delete call, so advance before deleting */
+        blob_recvs_caps_p pnext = pcaps->pnext;
         blob_recvs_caps_delete_by_addr(pcaps->addr);
-        pcaps = pcaps->pnext;
+        pcaps = pnext;
     }
 }
 
@@ -251,14 +250,27 @@ bool blob_recvs_node_delete_by_addr(uint16_t addr)
     return true;
 }
 
+static bool blob_recvs_node_missing_chunks_alloc(blob_recvs_node_p pnode)
+{
+    if (pnode->pmissing_chunks == NULL)
+    {
+        pnode->pmissing_chunks = plt_zalloc(blob_client_ctx.current_total_chunks * sizeof(uint16_t),
+                                            RAM_TYPE_DATA_ON);
+    }
+
+    return pnode->pmissing_chunks != NULL;
+}
+
 void blob_recvs_node_clear_all(void)
 {
     printi("blob_recvs_node_clear_all");
     blob_recvs_node_p pnode = (blob_recvs_node_p)blob_client_ctx.blob_recvs_list.pfirst;
     while (pnode)
     {
+        /* pnode is freed by the delete call, so advance before deleting */
+        blob_recvs_node_p pnext = pnode->pnext;
         blob_recvs_node_delete_by_addr(pnode->addr);
-        pnode = pnode->pnext;
+        pnode = pnext;
     }
 }
 
@@ -418,14 +430,16 @@ static bool blob_client_blob_init(uint32_t blob_size, blob_transfer_mode_t trans
     pnode = (blob_recvs_node_p)blob_client_ctx.blob_recvs_list.pfirst;
     while (pnode)
     {
+        /* pnode may be freed by the delete call, so advance before deleting */
+        blob_recvs_node_p pnext = pnode->pnext;
         pcaps = blob_recvs_caps_get_by_addr(pnode->addr);
         if (pcaps->caps.max_blob_size < blob_size)
         {
-            blob_recvs_node_delete_by_addr(pnode->addr);
             printw("blob_client_blob_init: delete 0x%04x, blob size not match %d > %d", pnode->addr,
                    blob_size, pcaps->caps.max_blob_size);
+            blob_recvs_node_delete_by_addr(pnode->addr);
         }
-        pnode = pnode->pnext;
+        pnode = pnext;
     }
 
     if (blob_client_ctx.blob_recvs_list.count == 0)
@@ -438,15 +452,17 @@ static bool blob_client_blob_init(uint32_t blob_size, blob_transfer_mode_t trans
     pnode = (blob_recvs_node_p)blob_client_ctx.blob_recvs_list.pfirst;
     while (pnode)
     {
+        /* pnode may be freed by the delete call, so advance before deleting */
+        blob_recvs_node_p pnext = pnode->pnext;
         pcaps = blob_recvs_caps_get_by_addr(pnode->addr);
         if ((transfer_mode == BLOB_TRANSFER_MODE_PUSH && pcaps->caps.mode_push_support == 0) ||
             (transfer_mode == BLOB_TRANSFER_MODE_PULL && pcaps->caps.mode_pull_support == 0))
         {
-            blob_recvs_node_delete_by_addr(pnode->addr);
             printw("blob_client_blob_init: delete 0x%04x, transfer mode not support %d", pnode->addr,
                    transfer_mode);
+            blob_recvs_node_delete_by_addr(pnode->addr);
         }
-        pnode = pnode->pnext;
+        pnode = pnext;
     }
 
     if (blob_client_ctx.blob_recvs_list.count == 0)
@@ -485,8 +501,8 @@ static bool blob_client_blob_init(uint32_t blob_size, blob_transfer_mode_t trans
         }
         printi("blob_client_blob_init: choose chunk size %d", chunk_size);
 
-        /* choose block log size */
-        for (uint8_t i = BLOB_BLOCK_SIZE_LOG_MIN; i <= BLOB_BLOCK_SIZE_LOG_MAX; i++)
+        /* choose block log size, capped so that block_size fits in uint16_t, protocol limit is BLOB_BLOCK_SIZE_LOG_MAX */
+        for (uint8_t i = BLOB_BLOCK_SIZE_LOG_MIN; i <= BLOB_CLIENT_BLOCK_SIZE_LOG_MAX; i++)
         {
             avail_count = 0;
             pnode = (blob_recvs_node_p)blob_client_ctx.blob_recvs_list.pfirst;
@@ -550,12 +566,14 @@ static bool blob_client_blob_init(uint32_t blob_size, blob_transfer_mode_t trans
             pnode = (blob_recvs_node_p)blob_client_ctx.blob_recvs_list.pfirst;
             while (pnode)
             {
+                /* pnode may be freed by the delete call, so advance before deleting */
+                blob_recvs_node_p pnext = pnode->pnext;
                 if (!pnode->active)
                 {
-                    blob_recvs_node_delete_by_addr(pnode->addr);
                     printw("blob_client_blob_init: delete 0x%04x", pnode->addr);
+                    blob_recvs_node_delete_by_addr(pnode->addr);
                 }
-                pnode = pnode->pnext;
+                pnode = pnext;
             }
             break;
         }
@@ -1026,12 +1044,23 @@ bool blob_client_blob_transfer(uint16_t multicast_addr, uint8_t app_key_index, u
             pnode->blocks_not_recv_len = blob_client_ctx.total_blocks;
             pnode->blocks_not_recv = plt_zalloc(pnode->blocks_not_recv_len * sizeof(uint16_t),
                                                 RAM_TYPE_DATA_ON);
+            if (pnode->blocks_not_recv == NULL)
+            {
+                printe("blob_client_blob_transfer: blocks not recv alloc failed, total blocks %d",
+                       pnode->blocks_not_recv_len);
+                ret = false;
+                break;
+            }
             for (uint16_t i = 0; i < pnode->blocks_not_recv_len; i++)
             {
                 pnode->blocks_not_recv[i] = pnode->blocks_not_recv_len - i - 1;
             }
             pnode = pnode->pnext;
         }
+    }
+
+    if (ret)
+    {
         blob_client_ctx.phase = BLOB_CLIENT_PHASE_BLOB_TRANSFER_START;
         blob_client_active_transfer_start_send();
     }
@@ -1115,7 +1144,11 @@ void blob_client_missing_chunks_update(blob_node_phase_t node_phase)
             {
                 for (uint16_t i = 0; i < pnode->current_missing_chunks_len; ++i)
                 {
-                    plt_bit_pool_set(blob_client_ctx.sending_chunks, pnode->pmissing_chunks[i], 1);
+                    /* skip chunk number out of the current block */
+                    if (pnode->pmissing_chunks[i] < blob_client_ctx.current_total_chunks)
+                    {
+                        plt_bit_pool_set(blob_client_ctx.sending_chunks, pnode->pmissing_chunks[i], 1);
+                    }
                 }
             }
         }
@@ -1164,6 +1197,7 @@ void blob_client_data_send(void)
     /* all node received blob block start message, start chunk transfer */
     blob_client_ctx.current_total_chunks = BLOB_DIV_ROUND_UP(blob_client_ctx.block_size,
                                                              blob_client_ctx.chunk_size);
+    /* current_sending_chunks_len is uint16_t, so the bitmap length is not truncated */
     blob_client_ctx.current_sending_chunks_len = (blob_client_ctx.current_total_chunks % 8) ?
                                                  (blob_client_ctx.current_total_chunks / 8 + 1) :
                                                  (blob_client_ctx.current_total_chunks / 8);
@@ -1822,38 +1856,42 @@ int32_t blob_client_app_handle_data(const mesh_model_info_p pmodel_info, uint32_
                     (blob_client_ctx.phase == BLOB_CLIENT_PHASE_BLOB_BLOCK_GET &&
                      pnode->node_phase == BLOB_NODE_PHASE_BLOCK_GETTING))
                 {
-                    if (pnode->pmissing_chunks == NULL)
+                    if (!blob_recvs_node_missing_chunks_alloc(pnode))
                     {
-                        pnode->pmissing_chunks = plt_zalloc(blob_client_ctx.current_total_chunks * sizeof(uint16_t),
-                                                            RAM_TYPE_DATA_ON);
+                        printe("blob block status: node 0x%04x allocate missing chunks failed", pdata->src);
+                        blob_client_handle_node_fail(BLOB_CB_PROCEDURE_TRANSFER, pnode->addr);
                     }
-                    switch (pdata->missing_format)
+                    else
                     {
-                    case BLOB_CHUNK_MISSING_FORMAT_ALL:
+                        switch (pdata->missing_format)
                         {
-                            pnode->current_missing_chunks_len = blob_client_ctx.current_total_chunks;
-                            printi("blob block status: 0x%04x missing all chunk", pdata->src);
+                        case BLOB_CHUNK_MISSING_FORMAT_ALL:
+                            {
+                                pnode->current_missing_chunks_len = blob_client_ctx.current_total_chunks;
+                                printi("blob block status: 0x%04x missing all chunk", pdata->src);
+                            }
+                            break;
+                        case BLOB_CHUNK_MISSING_FORMAT_NONE:
+                            {
+                                pnode->current_missing_chunks_len = 0;
+                                memset((uint8_t *)pnode->pmissing_chunks, 0,
+                                       blob_client_ctx.current_total_chunks * sizeof(uint16_t));
+                                printi("blob block status: 0x%04x missing none chunk", pdata->src);
+                            }
+                            break;
+                        case BLOB_CHUNK_MISSING_FORMAT_SOME:
+                            {
+                                pnode->current_missing_chunks_len = MIN(pdata->missing_chunks_len,
+                                                                        blob_client_ctx.current_total_chunks);
+                                memcpy((uint8_t *)pnode->pmissing_chunks, (uint8_t *)pdata->pmissing_chunks,
+                                       pnode->current_missing_chunks_len * sizeof(uint16_t));
+                                printi("blob block status: 0x%04x missing chunks", pdata->src);
+                                dprinti((uint8_t *)pnode->pmissing_chunks, pnode->current_missing_chunks_len * sizeof(uint16_t));
+                            }
+                            break;
+                        default:
+                            break;
                         }
-                        break;
-                    case BLOB_CHUNK_MISSING_FORMAT_NONE:
-                        {
-                            pnode->current_missing_chunks_len = 0;
-                            memset((uint8_t *)pnode->pmissing_chunks, 0,
-                                   blob_client_ctx.current_total_chunks * sizeof(uint16_t));
-                            printi("blob block status: 0x%04x missing none chunk", pdata->src);
-                        }
-                        break;
-                    case BLOB_CHUNK_MISSING_FORMAT_SOME:
-                        {
-                            pnode->current_missing_chunks_len = pdata->missing_chunks_len;
-                            memcpy((uint8_t *)pnode->pmissing_chunks, (uint8_t *)pdata->pmissing_chunks,
-                                   pdata->missing_chunks_len * sizeof(uint16_t));
-                            printi("blob block status: 0x%04x missing chunks", pdata->src);
-                            dprinti((uint8_t *)pnode->pmissing_chunks, pnode->current_missing_chunks_len * sizeof(uint16_t));
-                        }
-                        break;
-                    default:
-                        break;
                     }
                 }
 
@@ -1933,16 +1971,18 @@ int32_t blob_client_app_handle_data(const mesh_model_info_p pmodel_info, uint32_
                 {
                     blob_client_retry_timer_stop();
                 }
-                if (pnode->pmissing_chunks == NULL)
+                if (!blob_recvs_node_missing_chunks_alloc(pnode))
                 {
-                    pnode->pmissing_chunks = plt_zalloc(blob_client_ctx.current_total_chunks * sizeof(uint16_t),
-                                                        RAM_TYPE_DATA_ON);
+                    printe("blob partial block report: 0x%04x allocate missing chunks failed", pdata->src);
+                    blob_client_handle_node_fail(BLOB_CB_PROCEDURE_TRANSFER, pnode->addr);
+                    blob_client_handle_partial_report_complete();
                 }
-                if (pdata->missing_chunks_len > 0)
+                else if (pdata->missing_chunks_len > 0)
                 {
-                    pnode->current_missing_chunks_len = pdata->missing_chunks_len;
+                    pnode->current_missing_chunks_len = MIN(pdata->missing_chunks_len,
+                                                            blob_client_ctx.current_total_chunks);
                     memcpy(pnode->pmissing_chunks, pdata->pmissing_chunks,
-                           pdata->missing_chunks_len * sizeof(uint16_t));
+                           pnode->current_missing_chunks_len * sizeof(uint16_t));
                     printi("blob partial block report: 0x%04x missing chunks", pdata->src);
                     dprinti((uint8_t *)pnode->pmissing_chunks, pnode->current_missing_chunks_len * sizeof(uint16_t));
 
@@ -1952,7 +1992,11 @@ int32_t blob_client_app_handle_data(const mesh_model_info_p pmodel_info, uint32_
                     /* update sending list */
                     for (uint16_t i = 0; i < pnode->current_missing_chunks_len; ++i)
                     {
-                        plt_bit_pool_set(blob_client_ctx.sending_chunks, pnode->pmissing_chunks[i], 1);
+                        /* skip chunk number out of the current block */
+                        if (pnode->pmissing_chunks[i] < blob_client_ctx.current_total_chunks)
+                        {
+                            plt_bit_pool_set(blob_client_ctx.sending_chunks, pnode->pmissing_chunks[i], 1);
+                        }
                     }
 
                     if (sending_chunk_num == 0)
