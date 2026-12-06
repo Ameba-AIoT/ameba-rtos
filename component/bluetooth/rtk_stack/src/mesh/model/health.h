@@ -1,17 +1,9 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     health.h
-* @brief    Head file for health models.
-* @details  Data types and external functions declaration.
-* @author   bill
-* @date     2017-3-10
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
-/* Define to prevent recursive inclusion */
 #ifndef _HEALTH_H
 #define _HEALTH_H
 
@@ -125,7 +117,7 @@ typedef struct
     uint8_t opcode[ACCESS_OPCODE_SIZE(MESH_MSG_HEALTH_CURT_STAT)];
     uint8_t test_id;
     uint16_t company_id;
-    uint8_t fault_array[1]; //!< variable length
+    uint8_t fault_array[0]; //!< variable length
 } _PACKED4_ health_curt_stat_t, *health_curt_stat_p;
 
 typedef struct
@@ -165,7 +157,7 @@ typedef struct
     uint8_t opcode[ACCESS_OPCODE_SIZE(MESH_MSG_HEALTH_FAULT_STAT)];
     uint8_t test_id;
     uint16_t company_id;
-    uint8_t fault_array[1]; //!< variable length
+    uint8_t fault_array[0]; //!< variable length
 } _PACKED4_ health_fault_stat_t, *health_fault_stat_p;
 
 typedef struct
@@ -231,7 +223,7 @@ typedef struct
 #define HEALTH_SERVER_SET_ATTENTION                		6 //!< @ref health_server_attn_t
 #define HEALTH_SERVER_GET_CURRENT          				7 //!< @ref health_server_current_get_t
 
-typedef void (*health_server_test_cb_t)(const mesh_model_info_p pmodel_info, uint16_t company_id,
+ typedef void (*health_server_test_cb_t)(const mesh_model_info_p pmodel_info, uint16_t company_id,
                                         uint8_t test_id);
 typedef struct
 {

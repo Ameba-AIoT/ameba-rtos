@@ -117,7 +117,7 @@ static mesh_msg_send_cause_t generic_manu_property_status_internal(mesh_model_in
     }
     else
     {
-        generic_manufacturer_property_status_t msg;
+        generic_manufacturer_property_status_t msg = {};
         ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_MANUFACTURER_PROPERTY_STATUS);
         msg.property_id = property_id;
         ret = generic_manu_property_send(pmodel_info, dst, app_key_index, (uint8_t *)&msg,
@@ -208,7 +208,7 @@ static bool generic_manu_property_server_receive(mesh_msg_p pmesh_msg)
                 {
                     pdb->property_access = pmsg->property_access;
                     /* notify app manufacturer property changed */
-                    generic_manufacturer_property_server_set_t set_data;
+                    generic_manufacturer_property_server_set_t set_data = {};
                     set_data.property_id = pmsg->property_id;
                     set_data.property_access = pmsg->property_access;
                     if (NULL != pmodel_info->model_data_cb)

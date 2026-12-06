@@ -38,7 +38,7 @@ static mesh_msg_send_cause_t ping_control_send(uint16_t dst, uint8_t ttl, uint8_
 mesh_msg_send_cause_t ping(uint16_t dst, uint8_t ttl, uint16_t app_key_index,
                            uint16_t pong_max_delay)
 {
-    ping_t msg;
+    ping_t msg = {};
     msg.init_ttl = ttl;
     msg.pong_max_delay = pong_max_delay;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PING);
@@ -66,7 +66,7 @@ mesh_msg_send_cause_t big_ping(uint16_t dst, uint8_t ttl, uint16_t app_key_index
 mesh_msg_send_cause_t pong(uint16_t dst, uint8_t ttl, uint16_t app_key_index, uint8_t hops_forward,
                            uint16_t pong_delay)
 {
-    pong_t msg;
+    pong_t msg = {};
     msg.init_ttl = ttl;
     msg.hops_forward = hops_forward;
     msg.pong_delay = pong_delay;

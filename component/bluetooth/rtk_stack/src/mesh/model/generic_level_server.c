@@ -45,7 +45,7 @@ static mesh_msg_send_cause_t generic_level_stat(mesh_model_info_p pmodel_info, u
                                                 bool optional, int16_t target_level,
                                                 generic_transition_time_t remaining_time, uint32_t delay_time)
 {
-    generic_level_stat_t msg;
+    generic_level_stat_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_GENERIC_LEVEL_STAT);
     uint16_t msg_len;
     if (optional)
@@ -130,7 +130,7 @@ static int32_t generic_level_trans_step_change(const mesh_model_info_p pmodel_in
     // RTK porting:avoid compile warning
     (void) type;
     int32_t ret = MODEL_SUCCESS;
-    generic_level_server_set_t set_data;
+    generic_level_server_set_t set_data = {};
     generic_level_info_t *plevel_info = pmodel_info->pargs;
     if (NULL == plevel_info)
     {
@@ -171,8 +171,8 @@ static int16_t generic_level_process(const mesh_model_info_p pmodel_info, uint32
     level_after_set = level_before_set;
 
     int32_t ret = MODEL_SUCCESS;
-    generic_level_server_set_t trans_set_data;
-    generic_level_server_set_move_t move_set_data;
+    generic_level_server_set_t trans_set_data = {};
+    generic_level_server_set_move_t move_set_data = {};
     switch (type)
     {
     case GENERIC_LEVEL_SERVER_SET:
@@ -325,7 +325,7 @@ static bool generic_level_server_receive(mesh_msg_p pmesh_msg)
         {
             generic_level_info_t *plevel_info = pmodel_info->pargs;
 
-            generic_transition_time_t remaining_time;
+            generic_transition_time_t remaining_time = {};
             if (plevel_info->delay_time > 0)
             {
                 remaining_time = plevel_info->trans_time;

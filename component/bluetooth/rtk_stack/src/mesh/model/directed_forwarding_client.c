@@ -38,7 +38,7 @@ static mesh_msg_send_cause_t directed_forwarding_client_send(uint16_t dst, uint1
 mesh_msg_send_cause_t directed_control_get(uint16_t dst, uint16_t net_key_index,
                                            uint16_t net_key_index_df)
 {
-    directed_control_get_t msg;
+    directed_control_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -48,7 +48,7 @@ mesh_msg_send_cause_t directed_control_get(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t directed_control_set(uint16_t dst, uint16_t net_key_index,
                                            uint16_t net_key_index_df, directed_control_t ctl)
 {
-    directed_control_set_t msg;
+    directed_control_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_SET);
     msg.net_key_index = net_key_index_df;
     msg.directed_ctl = ctl;
@@ -59,7 +59,7 @@ mesh_msg_send_cause_t directed_control_set(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t path_metric_get(uint16_t dst, uint16_t net_key_index,
                                       uint16_t net_key_index_df)
 {
-    path_metric_get_t msg;
+    path_metric_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_METRIC_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -70,7 +70,7 @@ mesh_msg_send_cause_t path_metric_set(uint16_t dst, uint16_t net_key_index,
                                       uint16_t net_key_index_df,
                                       path_metric_t metric)
 {
-    path_metric_set_t msg;
+    path_metric_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_METRIC_SET);
     msg.net_key_index = net_key_index_df;
     msg.path_metric = metric;
@@ -81,7 +81,7 @@ mesh_msg_send_cause_t path_metric_set(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t discovery_table_capabilities_get(uint16_t dst, uint16_t net_key_index,
                                                        uint16_t net_key_index_df)
 {
-    discovery_table_capabilities_get_t msg;
+    discovery_table_capabilities_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DISCOVERY_TABLE_CAPABILITIES_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -93,7 +93,7 @@ mesh_msg_send_cause_t discovery_table_capabilities_get(uint16_t dst, uint16_t ne
 mesh_msg_send_cause_t discovery_table_capabilities_set(uint16_t dst, uint16_t net_key_index,
                                                        uint16_t net_key_index_df, uint8_t max_concurrent_init)
 {
-    discovery_table_capabilities_set_t msg;
+    discovery_table_capabilities_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DISCOVERY_TABLE_CAPABILITIES_SET);
     msg.net_key_index = net_key_index_df;
     msg.max_concurrent_init = max_concurrent_init;
@@ -106,7 +106,7 @@ mesh_msg_send_cause_t discovery_table_capabilities_set(uint16_t dst, uint16_t ne
 mesh_msg_send_cause_t forwarding_table_add(uint16_t dst, uint16_t net_key_index,
                                            uint16_t net_key_index_df, const forwarding_table_param_t *ptable_param)
 {
-    forwarding_table_add_t msg;
+    forwarding_table_add_t msg = {};
     uint8_t *pdata = msg.variable_data;
     mesh_addr_range_t *paddr = (mesh_addr_range_t *)pdata;
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FORWARDING_TABLE_ADD);
@@ -160,7 +160,7 @@ mesh_msg_send_cause_t forwarding_table_add(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t forwarding_table_delete(uint16_t dst, uint16_t net_key_index,
                                               uint16_t net_key_index_df, uint16_t path_origin, uint16_t path_target)
 {
-    forwarding_table_delete_t msg;
+    forwarding_table_delete_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FORWARDING_TABLE_DELETE);
     msg.net_key_index = net_key_index_df;
     msg.path_origin = path_origin;
@@ -214,7 +214,7 @@ mesh_msg_send_cause_t forwarding_table_dependents_get(uint16_t dst, uint16_t net
                                                       uint16_t path_origin, uint16_t path_target,
                                                       bool update_id_exist, uint16_t update_id)
 {
-    forwarding_table_dependents_get_t msg;
+    forwarding_table_dependents_get_t msg = {};
     uint8_t msg_len = sizeof(forwarding_table_dependents_get_t);
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FORWARDING_TABLE_DEPENDENTS_GET);
     msg.net_key_index = net_key_index_df;
@@ -236,7 +236,7 @@ mesh_msg_send_cause_t forwarding_table_dependents_get(uint16_t dst, uint16_t net
 mesh_msg_send_cause_t forwarding_table_entries_count_get(uint16_t dst, uint16_t net_key_index,
                                                          uint16_t net_key_index_df)
 {
-    forwarding_table_entries_count_get_t msg;
+    forwarding_table_entries_count_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_FORWARDING_TABLE_ENTRIES_COUNT_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -266,7 +266,7 @@ mesh_msg_send_cause_t forwarding_table_entries_get(uint16_t dst, uint16_t net_ke
 mesh_msg_send_cause_t wanted_lanes_get(uint16_t dst, uint16_t net_key_index,
                                        uint16_t net_key_index_df)
 {
-    wanted_lanes_get_t msg;
+    wanted_lanes_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_WANTED_LANES_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -277,7 +277,7 @@ mesh_msg_send_cause_t wanted_lanes_get(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t wanted_lanes_set(uint16_t dst, uint16_t net_key_index,
                                        uint16_t net_key_index_df, uint8_t wanted_lanes)
 {
-    wanted_lanes_set_t msg;
+    wanted_lanes_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_WANTED_LANES_SET);
     msg.net_key_index = net_key_index_df;
     msg.wanted_lanes = wanted_lanes;
@@ -289,7 +289,7 @@ mesh_msg_send_cause_t wanted_lanes_set(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t two_way_path_get(uint16_t dst, uint16_t net_key_index,
                                        uint16_t net_key_index_df)
 {
-    two_way_path_get_t msg;
+    two_way_path_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TWO_WAY_PATH_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -300,7 +300,7 @@ mesh_msg_send_cause_t two_way_path_get(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t two_way_path_set(uint16_t dst, uint16_t net_key_index,
                                        uint16_t net_key_index_df, uint8_t two_way_path)
 {
-    two_way_path_set_t msg;
+    two_way_path_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_TWO_WAY_PATH_SET);
     msg.net_key_index = net_key_index_df;
     msg.two_way_path.two_way_path = two_way_path;
@@ -313,7 +313,7 @@ mesh_msg_send_cause_t two_way_path_set(uint16_t dst, uint16_t net_key_index,
 mesh_msg_send_cause_t path_echo_interval_get(uint16_t dst, uint16_t net_key_index,
                                              uint16_t net_key_index_df)
 {
-    path_echo_interval_get_t msg;
+    path_echo_interval_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_ECHO_INTERVAL_GET);
     msg.net_key_index = net_key_index_df;
 
@@ -325,7 +325,7 @@ mesh_msg_send_cause_t path_echo_interval_set(uint16_t dst, uint16_t net_key_inde
                                              uint16_t net_key_index_df, uint8_t unicast_echo_interval,
                                              uint8_t multicast_echo_interval)
 {
-    path_echo_interval_set_t msg;
+    path_echo_interval_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_ECHO_INTERVAL_SET);
     msg.net_key_index = net_key_index_df;
     msg.unicast_echo_interval = unicast_echo_interval;
@@ -337,7 +337,7 @@ mesh_msg_send_cause_t path_echo_interval_set(uint16_t dst, uint16_t net_key_inde
 
 mesh_msg_send_cause_t directed_network_transmit_get(uint16_t dst, uint16_t net_key_index)
 {
-    directed_network_transmit_get_t msg;
+    directed_network_transmit_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_NETWORK_TRANSMIT_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg,
@@ -348,7 +348,7 @@ mesh_msg_send_cause_t directed_network_transmit_get(uint16_t dst, uint16_t net_k
 mesh_msg_send_cause_t directed_network_transmit_set(uint16_t dst, uint16_t net_key_index,
                                                     uint8_t count, uint8_t interval_steps)
 {
-    directed_network_transmit_set_t msg;
+    directed_network_transmit_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_NETWORK_TRANSMIT_SET);
     msg.network_transmit.directed_network_transmit_count = count;
     msg.network_transmit.directed_network_transmit_interval_steps = interval_steps;
@@ -360,7 +360,7 @@ mesh_msg_send_cause_t directed_network_transmit_set(uint16_t dst, uint16_t net_k
 
 mesh_msg_send_cause_t directed_relay_retransmit_get(uint16_t dst, uint16_t net_key_index)
 {
-    directed_relay_retransmit_get_t msg;
+    directed_relay_retransmit_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_RELAY_RETRANSMIT_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg,
@@ -371,7 +371,7 @@ mesh_msg_send_cause_t directed_relay_retransmit_get(uint16_t dst, uint16_t net_k
 mesh_msg_send_cause_t directed_relay_retransmit_set(uint16_t dst, uint16_t net_key_index,
                                                     uint8_t count, uint8_t interval_steps)
 {
-    directed_relay_retransmit_set_t msg;
+    directed_relay_retransmit_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_RELAY_RETRANSMIT_SET);
     msg.relay_retransmit.directed_relay_retransmit_count = count;
     msg.relay_retransmit.directed_relay_retransmit_interval_steps = interval_steps;
@@ -383,7 +383,7 @@ mesh_msg_send_cause_t directed_relay_retransmit_set(uint16_t dst, uint16_t net_k
 
 mesh_msg_send_cause_t rssi_threshold_get(uint16_t dst, uint16_t net_key_index)
 {
-    rssi_threshold_get_t msg;
+    rssi_threshold_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_RSSI_THRESHOLD_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg, sizeof(rssi_threshold_get_t),
@@ -393,7 +393,7 @@ mesh_msg_send_cause_t rssi_threshold_get(uint16_t dst, uint16_t net_key_index)
 mesh_msg_send_cause_t rssi_threshold_set(uint16_t dst, uint16_t net_key_index,
                                          uint8_t rssi_margin)
 {
-    rssi_threshold_set_t msg;
+    rssi_threshold_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_RSSI_THRESHOLD_SET);
     msg.rssi_margin = rssi_margin;
 
@@ -403,7 +403,7 @@ mesh_msg_send_cause_t rssi_threshold_set(uint16_t dst, uint16_t net_key_index,
 
 mesh_msg_send_cause_t directed_paths_get(uint16_t dst, uint16_t net_key_index)
 {
-    directed_paths_get_t msg;
+    directed_paths_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_PATHS_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg, sizeof(directed_paths_get_t),
@@ -413,7 +413,7 @@ mesh_msg_send_cause_t directed_paths_get(uint16_t dst, uint16_t net_key_index)
 mesh_msg_send_cause_t directed_publish_policy_get(uint16_t dst, uint16_t net_key_index,
                                                   uint16_t elem_addr, uint32_t model_id)
 {
-    directed_publish_policy_get_t msg;
+    directed_publish_policy_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_PUBLISH_POLICY_GET);
     msg.element_addr = elem_addr;
     msg.model_id = MESH_MODEL_CONVERT(model_id);
@@ -427,7 +427,7 @@ mesh_msg_send_cause_t directed_publish_policy_set(uint16_t dst, uint16_t net_key
                                                   directed_publish_policy_t publish_policy,
                                                   uint16_t elem_addr, uint32_t model_id)
 {
-    directed_publish_policy_set_t msg;
+    directed_publish_policy_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_PUBLISH_POLICY_SET);
     msg.publish_policy = publish_policy;
     msg.element_addr = elem_addr;
@@ -440,7 +440,7 @@ mesh_msg_send_cause_t directed_publish_policy_set(uint16_t dst, uint16_t net_key
 
 mesh_msg_send_cause_t path_discovery_timing_control_get(uint16_t dst, uint16_t net_key_index)
 {
-    path_discovery_timing_control_get_t msg;
+    path_discovery_timing_control_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_DISCOVERY_TIMING_CONTROL_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg,
@@ -451,7 +451,7 @@ mesh_msg_send_cause_t path_discovery_timing_control_get(uint16_t dst, uint16_t n
 mesh_msg_send_cause_t path_discovery_timing_control_set(uint16_t dst, uint16_t net_key_index,
                                                         path_discovery_timing_control_t timing_ctl)
 {
-    path_discovery_timing_control_set_t msg;
+    path_discovery_timing_control_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_PATH_DISCOVERY_TIMING_CONTROL_SET);
     msg.timing_ctl = timing_ctl;
 
@@ -462,7 +462,7 @@ mesh_msg_send_cause_t path_discovery_timing_control_set(uint16_t dst, uint16_t n
 
 mesh_msg_send_cause_t directed_control_network_transmit_get(uint16_t dst, uint16_t net_key_index)
 {
-    directed_control_network_transmit_get_t msg;
+    directed_control_network_transmit_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_NETWORK_TRANSMIT_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg,
@@ -473,7 +473,7 @@ mesh_msg_send_cause_t directed_control_network_transmit_get(uint16_t dst, uint16
 mesh_msg_send_cause_t directed_control_network_transmit_set(uint16_t dst, uint16_t net_key_index,
                                                             directed_control_network_transmit_t net_transmit)
 {
-    directed_control_network_transmit_set_t msg;
+    directed_control_network_transmit_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_NETWORK_TRANSMIT_SET);
     msg.control_network_transmit = net_transmit;
 
@@ -484,7 +484,7 @@ mesh_msg_send_cause_t directed_control_network_transmit_set(uint16_t dst, uint16
 
 mesh_msg_send_cause_t directed_control_relay_retransmit_get(uint16_t dst, uint16_t net_key_index)
 {
-    directed_control_relay_retransmit_get_t msg;
+    directed_control_relay_retransmit_get_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_RELAY_RETRANSMIT_GET);
 
     return directed_forwarding_client_send(dst, net_key_index, &msg,
@@ -495,7 +495,7 @@ mesh_msg_send_cause_t directed_control_relay_retransmit_get(uint16_t dst, uint16
 mesh_msg_send_cause_t directed_control_relay_retransmit_set(uint16_t dst, uint16_t net_key_index,
                                                             directed_control_relay_retransmit_t relay_retransmit)
 {
-    directed_control_relay_retransmit_set_t msg;
+    directed_control_relay_retransmit_set_t msg = {};
     ACCESS_OPCODE_BYTE(msg.opcode, MESH_MSG_DIRECTED_CONTROL_RELAY_RETRANSMIT_SET);
     msg.control_relay_retransmit = relay_retransmit;
 
@@ -587,6 +587,7 @@ static bool directed_forwarding_client_receive(mesh_msg_p pmesh_msg)
             // uint16_t path_origin = MESH_UNASSIGNED_ADDR;
             // uint16_t dst = MESH_UNASSIGNED_ADDR;
             // uint16_t forwarding_table_update_counter = 0;
+
             forwarding_table_entries_status_t *pmsg = (forwarding_table_entries_status_t *)pbuffer;
 
             forwarding_table_entries_status_for_call_t call_data;
@@ -819,13 +820,12 @@ static bool directed_forwarding_client_receive(mesh_msg_p pmesh_msg)
                 // &call_data, sizeof(forwarding_table_dependents_get_status_for_call_t));
             // if (pmsg->status == MESH_MSG_STAT_SUCCESS || pmsg->status == MESH_MSG_STAT_OBSOLETE_INFORMATION)
             // {
-            //     // forwarding_table_update_counter = LE_EXTRN2WORD(pdata);
+            //     forwarding_table_update_counter = LE_EXTRN2WORD(pdata);
             //     pdata += 2;
             // }
 
             // if (pmsg->status == MESH_MSG_STAT_SUCCESS)
             // {
-
             //     dependent_origin_list_size = *pdata;
             //     pdata += 1;
 

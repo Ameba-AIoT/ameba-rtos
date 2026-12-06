@@ -1,15 +1,8 @@
-/**
-*****************************************************************************************
-*     Copyright(c) 2015, Realtek Semiconductor Corporation. All rights reserved.
-*****************************************************************************************
-* @file     model_config.h
-* @brief    Head file for model configuration.
-* @details  Data types and external functions declaration.
-* @author   hector_huang
-* @date     2018-12-4
-* @version  v1.0
-* *************************************************************************************
-*/
+/*
+ * Copyright (c) 2026, Realtek Semiconductor Corporation
+ *
+ * SPDX-License-Identifier: LicenseRef-Realtek-5-Clause
+ */
 
 #ifndef _MODEL_CONFIG_H_
 #define _MODEL_CONFIG_H_
