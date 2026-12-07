@@ -2538,6 +2538,16 @@ struct bt_hci_evt_le_enhanced_connection_complete {
 	uint8_t clock_accuracy;
 } __attribute__((packed));
 
+/* Core Spec 6.3, Vol 4, Part E, 7.7.65.10: v1 followed by Advertising_Handle and Sync_Handle */
+#define BT_HCI_EVT_LE_ENHANCED_CONNECTION_COMPLETE_V2   0x29
+#define BT_HCI_ADV_HANDLE_NONE                          0xFF
+#define BT_HCI_SYNC_HANDLE_NONE                         0xFFFF
+struct bt_hci_evt_le_enhanced_connection_complete_v2 {
+	struct bt_hci_evt_le_enhanced_connection_complete v1;
+	uint8_t adv_handle;
+	uint16_t sync_handle;
+} __attribute__((packed));
+
 #define BT_HCI_EVT_LE_DIRECT_ADV_REPORT         0x0B
 struct bt_hci_evt_le_direct_adv_info {
 	uint8_t subevent;

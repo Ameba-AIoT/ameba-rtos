@@ -66,7 +66,8 @@ int whc_host_scan_done_indicate(unsigned int scanned_AP_num, void *user_data);
 u64 whc_host_get_tsft(u8 iface_type);
 int whc_host_regd_update(struct rtw_country_code_table *ptab);
 void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *request);
-int whc_host_regd_init(void);
+int whc_host_regd_register(void);
+void whc_host_regd_init(void);
 void rtw_ethtool_ops_init(void);
 
 #ifdef CONFIG_NAN
@@ -113,6 +114,9 @@ int whc_host_get_dfs_master(u8 *dfs_master);
 int whc_host_get_txpower(u8 rate, s8 *txpwr);
 int whc_host_get_ant_info(u8 *antdiv_mode, u8 *curr_ant);
 int whc_host_set_country_code(char *cc);
+void whc_host_get_efuse_regd(struct whc_efuse_regd *efuse);
+int whc_host_set_regd(struct whc_regd_info *info);
+bool wifi_get_country_code_info(u8 *country_code, u8 *channel_plan, u8 *power_limit);
 int whc_host_get_country_code(struct rtw_country_code_table *table);
 int whc_host_dev_driver_is_mp(u8 *is_mp);
 #ifdef CONFIG_WHC_HCI_IPC

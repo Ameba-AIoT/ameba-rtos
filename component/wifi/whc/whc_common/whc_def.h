@@ -176,14 +176,13 @@ enum WHC_WIFI_H2C_API_ID {
 	WHC_API_WIFI_SET_CHPLAN					= MISC_API_BASE + 7,
 	WHC_API_WIFI_SET_EDCCA_PARAM				= MISC_API_BASE + 8,
 	WHC_API_WIFI_GET_EDCCA_MODE				= MISC_API_BASE + 9,
-	WHC_API_WIFI_SET_COUNTRY_CODE				= MISC_API_BASE + 10,
+	WHC_API_WIFI_SET_REGD				= MISC_API_BASE + 10,
 	WHC_API_WIFI_GET_COUNTRY_CODE				= MISC_API_BASE + 11,
 	WHC_API_WIFI_SET_TX_ADVANCED_CFG			= MISC_API_BASE + 12,
 	WHC_API_WIFI_TSF_SYNC_TO_TARGET				= MISC_API_BASE + 13,
 	WHC_API_WIFI_SET_P1_TO_P0_TSF_OFFSET			= MISC_API_BASE + 14,
 	WHC_API_WIFI_GET_DFS_MASTER					= MISC_API_BASE + 15,
 	WHC_API_WIFI_GET_EFUSE_REGD					= MISC_API_BASE + 16,
-	WHC_API_WIFI_SET_REGD						= MISC_API_BASE + 17,
 
 	/* 0x4001~0x5000 reserved for nan API */
 	WHC_API_NAN_INIT							= NAN_API_BASE + 1,
@@ -337,14 +336,14 @@ struct whc_ps_cmd {
 	uint8_t		rsvd[3];
 };
 
-/* WHC_API_WIFI_GET_EFUSE_REGD result, read from OTP without wifi_on */
+/* WHC_API_WIFI_GET_EFUSE_REGD result, read from OTP */
 struct whc_efuse_regd {
 	uint8_t		country_code[2];	/* 0xff 0xff: not programmed */
 	uint8_t		channel_plan;
 	uint8_t		rsvd;
 };
 
-/* WHC_API_WIFI_SET_REGD payload: regd looked up by host, sent after every WIFI_ON */
+/* WHC_API_WIFI_SET_REGD payload: regd looked up by host, sent before WIFI_ON */
 struct whc_regd_info {
 	uint8_t		country_code[2];	/* 0xff 0xff: by channel plan */
 	uint8_t		channel_plan;

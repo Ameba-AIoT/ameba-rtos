@@ -84,17 +84,6 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel)
 }
 
 //----------------------------------------------------------------------------//
-s32 wifi_set_countrycode(u8 *cntcode)
-{
-	int ret = 0;
-	u32 param_buf[1];
-
-	param_buf[0] = (u32)cntcode;
-
-	whc_host_api_message_send(WHC_API_WIFI_SET_COUNTRY_CODE, (u8 *)param_buf, 4, (u8 *)&ret, sizeof(ret));
-	return ret;
-}
-
 s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
 {
 	if (pinfo == NULL) {
@@ -103,6 +92,19 @@ s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
 	whc_host_api_message_send(WHC_API_WIFI_GET_COUNTRY_CODE, NULL, 0, (u8 *)pinfo, sizeof(struct rtw_country_code_table));
 
 	return 0;
+}
+
+s32 wifi_set_regd(struct whc_regd_info *info)
+{
+	s32 ret = RTK_FAIL;
+
+	whc_host_api_message_send(WHC_API_WIFI_SET_REGD, (u8 *)info, sizeof(struct whc_regd_info), (u8 *)&ret, sizeof(ret));
+	return ret;
+}
+
+void wifi_get_efuse_regd(struct whc_efuse_regd *efuse)
+{
+	whc_host_api_message_send(WHC_API_WIFI_GET_EFUSE_REGD, NULL, 0, (u8 *)efuse, sizeof(struct whc_efuse_regd));
 }
 
 int wifi_set_chplan(u8 chplan)

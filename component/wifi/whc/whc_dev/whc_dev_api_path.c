@@ -42,7 +42,6 @@ const struct event_func_t whc_dev_api_handlers[] = {
 	{WHC_API_WIFI_IWPRIV_INFO,	whc_event_wifi_iwpriv_info},
 	{WHC_API_WIFI_AP_CH_SWITCH,		whc_event_wifi_ap_switch_ch},
 	{WHC_API_WIFI_SET_CHPLAN,	whc_event_wifi_set_chplan},
-	{WHC_API_WIFI_SET_COUNTRY_CODE,	whc_event_wifi_set_countrycode},
 	{WHC_API_WIFI_SET_WPA_MODE,	whc_event_wifi_set_wpa_mode},
 	{WHC_API_WIFI_SET_WPS_PHASE,	whc_event_wifi_set_wps_phase},
 	{WHC_API_WIFI_SET_GEN_IE,	whc_event_wifi_set_gen_ie},
@@ -896,14 +895,6 @@ void whc_event_wifi_set_chplan(u32 api_id, u32 *param_buf)
 	int ret = 0;
 	u8 chplan = (u8)param_buf[0];
 	ret = wifi_set_chplan(chplan);
-	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
-}
-
-void whc_event_wifi_set_countrycode(u32 api_id, u32 *param_buf)
-{
-	int ret = 0;
-
-	ret = wifi_set_countrycode((u8 *)param_buf);
 	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
 }
 

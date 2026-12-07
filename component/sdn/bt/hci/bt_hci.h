@@ -185,7 +185,7 @@ void bt_hci_evt_le_ext_adv_report(void *pri_pkt, void *sec_pkt,
 								  uint8_t chain_num, uint8_t prim_phy, uint8_t scan_rsp_valid);
 void bt_hci_evt_le_ext_adv_legacy_report(void *pkt);
 void bt_hci_evt_le_connection_complete(uint8_t status, uint16_t conn_handle, uint8_t role, struct bt_le_addr_t *peer_addr,
-									   uint8_t *local_rpa, uint8_t *peer_rpa, void *conn_param);
+									   uint8_t *local_rpa, uint8_t *peer_rpa, void *conn_param, uint8_t adv_handle, uint16_t sync_handle);
 void bt_hci_evt_le_conn_update_complete(uint16_t conn_handle, uint8_t status, void *connparam);
 void bt_hci_evt_le_conn_param_req(uint16_t conn_handle, uint16_t interval_min, uint16_t interval_max, uint16_t latency, uint16_t timeout);
 void bt_hci_evt_le_data_len_change(uint16_t conn_handle, uint16_t max_tx_octets, uint16_t max_tx_time,

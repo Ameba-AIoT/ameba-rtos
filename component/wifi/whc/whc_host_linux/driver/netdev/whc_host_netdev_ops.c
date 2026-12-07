@@ -740,7 +740,7 @@ int rtw_netdev_probe(struct device *pdev)
 	}
 
 #if defined(CONFIG_WHC_WIFI_API_PATH)
-	whc_host_regd_init();
+	whc_host_regd_register();
 	rtw_drv_proc_init();
 #ifdef CONFIG_IEEE80211R
 	whc_host_ft_init();

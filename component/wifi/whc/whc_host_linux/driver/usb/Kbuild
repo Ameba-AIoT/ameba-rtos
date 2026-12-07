@@ -86,4 +86,7 @@ endif
 include $(src)/../fwdl/Kbuild
 whc_usb-$(CONFIG_FW_DOWNLOAD) += $(addprefix ../fwdl/, $(FWDL_OBJS))
 
+include $(src)/../usrcfg/Kbuild
+whc_usb-$(CONFIG_WHC_HCI_USB) += $(addprefix ../usrcfg/, $(USRCFG_OBJS))
+
 obj-m += whc_usb.o
