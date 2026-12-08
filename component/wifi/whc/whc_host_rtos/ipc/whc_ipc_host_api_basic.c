@@ -16,6 +16,7 @@
   */
 
 #include "rtw_inic_common.h"
+#include "whc_host_regd.h"
 #ifndef ZEPHYR_WIFI
 #ifdef CONFIG_LWIP_LAYER
 #include <lwip_netconf.h>
@@ -249,6 +250,8 @@ s32 wifi_on(u8 mode)
 
 	whc_ipc_host_init_skb();
 	whc_ipc_host_init_rtwpbuf_pool();
+
+	whc_host_regd_init();
 
 	param_buf[0] = mode;
 	ret = whc_host_api_message_send(WHC_API_WIFI_ON, param_buf, 1);

@@ -22,7 +22,8 @@ FLASH_TOOL   = os.path.realpath(os.path.join(SCRIPT_DIR, "../ameba/Flash/AmebaFl
 # own "download + chip-erase" combined mode; it never had a standalone meaning here.
 # --key-prog is likewise excluded — it must run in the same floader session as the
 # firmware download, so --download is always injected alongside it.
-_NON_DOWNLOAD_OPS = {'--erase', '-e', '--read-wifimac'}
+# --force-flash-status only qualifies --write-flash-status, it is not an operation itself.
+_NON_DOWNLOAD_OPS = {'--erase', '-e', '--read-wifimac', '--read-flash-status', '--write-flash-status'}
 
 
 class MemoryInfo:

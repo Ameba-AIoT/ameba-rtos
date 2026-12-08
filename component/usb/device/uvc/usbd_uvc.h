@@ -173,15 +173,6 @@ extern "C" {
  */
 
 /**
-	* @brief UVC class configuration structure.
-	* @details Used to configure endpoint addresses at runtime.
-	*/
-typedef struct {
-	u32 iso_in_xfer_size;  /**< ISOC IN transfer buffer size (0 = use default). */
-	u8 iso_in_addr;    /**< ISOC IN endpoint address for video streaming */
-} usbd_uvc_config_t;
-
-/**
 	* @brief UVC user callback structure.
 	*/
 typedef struct {
@@ -213,6 +204,18 @@ typedef struct {
 	u32 fcc;
 	usbd_uvc_frame_info_t *frames;
 } usbd_uvc_format_info_t;
+
+/**
+	* @brief UVC class configuration structure.
+	* @details Used to configure endpoint addresses and advertised formats at runtime.
+	*/
+typedef struct {
+	u32 iso_in_xfer_size;  /**< ISOC IN transfer buffer size (0 = use default). */
+	const usbd_uvc_format_info_t *formats; /**< Formats to advertise in bFormatIndex order, each fcc once, frames ended by
+	                                            width 0, intervals ended by 0; NULL = all formats of usbd_uvc_desc. */
+	u32 nformats;      /**< Number of entries in formats, 1 to uvcd_nformats. */
+	u8 iso_in_addr;    /**< ISOC IN endpoint address for video streaming */
+} usbd_uvc_config_t;
 
 /**
 	* @brief UVC vendor-specific command structure.

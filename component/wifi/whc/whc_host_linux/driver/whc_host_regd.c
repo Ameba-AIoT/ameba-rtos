@@ -1381,6 +1381,50 @@ static void _whc_host_regd_set_dfs_offload(struct wiphy *wiphy)
 	}
 }
 
+/* country table is on host: look up and send the result to device */
+int whc_host_set_country_code(char *cc)
+{
+	struct whc_regd_info info = {0};
+
+	info.country_code[0] = toupper(cc[0]);
+	info.country_code[1] = toupper(cc[1]);
+	if (!wifi_get_country_code_info(info.country_code, &info.channel_plan, &info.pwr_lmt)) {
+		dev_err(global_idev.pwhc_dev, "%s: country %c%c invalid\n", __func__, cc[0], cc[1]);
+		return -EINVAL;
+	}
+
+	return whc_host_set_regd(&info);
+}
+
+/* call before every wifi on, device applies it in wifi_on. Priority: user country > efuse country > efuse chplan */
+void whc_host_regd_init(void)
+{
+	struct whc_efuse_regd efuse;
+	struct whc_regd_info info = {0};
+	u8 *cc = global_idev.wifi_user_config.country_code;
+
+	if (!cc[0] || !cc[1]) {
+		memset(&efuse, 0xff, sizeof(efuse));
+		whc_host_get_efuse_regd(&efuse);
+		if ((efuse.country_code[0] == 0xff) || (efuse.country_code[1] == 0xff)) {
+			/* device checks the chplan, WW if invalid */
+			memset(info.country_code, 0xff, sizeof(info.country_code));
+			info.channel_plan = efuse.channel_plan;
+			info.by_chplan = 1;
+			whc_host_set_regd(&info);
+			return;
+		}
+		cc = efuse.country_code;
+	}
+
+	if (whc_host_set_country_code((char *)cc) == -EINVAL) {
+		memcpy(info.country_code, "00", sizeof(info.country_code));
+		info.channel_plan = 0x17;
+		info.pwr_lmt = TXPWR_LMT_WW;
+		whc_host_set_regd(&info);
+	}
+}
+
 static void _whc_host_regd_set_country_code(struct wiphy *wiphy, u8 *country)
 {
 	int ret = 0;
@@ -1449,7 +1493,7 @@ void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *requ
 	return;
 }
 
-int whc_host_regd_init(void)
+int whc_host_regd_register(void)
 {
 	struct wiphy *wiphy = global_idev.pwiphy_global;
 	struct rtw_country_code_table table;
@@ -1498,8 +1542,7 @@ int whc_host_regd_init(void)
 		dev_err(global_idev.pwhc_dev, "%s regulatory_set_wiphy_regd_sync_rtnl return %d\n", __func__, ret);
 	}
 
-	/* add reg_notifier to set channel plan by user.
-	because _whc_host_regd_set_country_code must be called after wifi on, whc_host_regd_init assignement should be moved to whc_host_regd_init */
+	/* reg_notifier calls _whc_host_regd_set_country_code, which needs wifi on, so it is set here */
 	wiphy->reg_notifier = whc_host_regd_notifier;
 
 	return 0;

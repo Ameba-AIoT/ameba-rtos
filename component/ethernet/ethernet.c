@@ -15,8 +15,8 @@ static const char *const TAG = "ETH";
 /* Retry count for transmission */
 #define ETH_TX_RETRY_CNT        3
 
-/* Only SoCs whose fwlib provides Ethernet_SwapRXSegBuf() define ETH_RX_ZERO_COPY. */
-#if defined(ETH_RX_ZERO_COPY) && ETH_RX_ZERO_COPY
+/* Only SoCs whose fwlib provides Ethernet_SwapRXSegBuf() define ETH_RX_ZERO_COPY. It hands the buffers to lwIP, so it needs CONFIG_LWIP_LAYER. */
+#if defined(ETH_RX_ZERO_COPY) && ETH_RX_ZERO_COPY && defined(CONFIG_LWIP_LAYER)
 #define ETH_RX_ZC               1
 #else
 #define ETH_RX_ZC               0
@@ -24,6 +24,9 @@ static const char *const TAG = "ETH";
 
 /* Set by the user before eth_init(); the ISR gives it on every link change. NULL means nobody is listening. */
 rtos_sema_t eth_link_sema = NULL;
+
+/* set once eth_init_thread has populated MAC and brought up the controller */
+static volatile int eth_init_status = 0;
 
 ETH_InitTypeDef eth_handle;
 
@@ -122,6 +125,26 @@ eth_rx_prehandler_t eth_rx_preprocess_cb = NULL;
 void eth_register_rx_patch(eth_rx_prehandler_t pfunc1)
 {
 	eth_rx_preprocess_cb = pfunc1;
+}
+
+/* read the MAC that eth_init derived from efuse (valid once eth_get_init_status() != 0) */
+void eth_get_mac(u8 *mac)
+{
+	if (mac) {
+		memcpy(mac, (void *)eth_handle.ETH_MacAddr, ETH_MAC_ADDR_LEN);
+	}
+}
+
+/* current PHY link status: 1 = up, 0 = down */
+int eth_get_link(void)
+{
+	return Ethernet_GetLinkStatus() ? 1 : 0;
+}
+
+/* 1 once eth_init has finished (MAC ready, controller up); 0 while still initializing */
+int eth_get_init_status(void)
+{
+	return eth_init_status;
 }
 
 /**
@@ -235,6 +258,47 @@ int eth_send(struct pbuf *p)
 	return ret;
 }
 
+/* Raw TX: send a flat ethernet frame without lwIP/pbuf (for bridge use, e.g. WHC ETH) */
+int eth_send_raw(u8 *buf, u32 len)
+{
+	int ret = RTK_FAIL;
+	ETH_PktMetaDef meta;
+	u8 *dma_buffer = NULL;
+	u32 retry;
+
+	/* eth_tx_mutex and eth_handle are only valid once eth_init_thread has finished */
+	if (!eth_init_status || buf == NULL || len == 0 || len > ETH_MAX_BUF_SIZE) {
+		return ret;
+	}
+	memset(&meta, 0, sizeof(ETH_PktMetaDef));
+	rtos_mutex_take(eth_tx_mutex, MUTEX_WAIT_TIMEOUT);
+
+	dma_buffer = Ethernet_GetTXPktInfo(&eth_handle);
+	for (retry = 0; dma_buffer == NULL && retry < ETH_TX_RETRY_CNT; retry++) {
+		rtos_time_delay_ms(1);
+		dma_buffer = Ethernet_GetTXPktInfo(&eth_handle);
+	}
+
+	if (dma_buffer != NULL) {
+		/* The descriptor written below is the one dma_buffer belongs to: Ethernet_GetTXPktInfo() and
+		 * Ethernet_UpdateTXDESCAndSend() both index ETH_TxDesc[] with ETH_TxDescCurrentNum, and only the latter
+		 * advances it, as its last step. Both calls sit inside eth_tx_mutex, so nothing moves the index between
+		 * them. If either function ever changes that (prefetching the next descriptor, advancing in GetTXPktInfo),
+		 * this write-back must take the index from the API instead.
+		 * dma_buffer is the buffer start only because: Ethernet_Init() sets each addr word aligned, eth_send()
+		 * moves addr forward by at most 3 bytes (payload & 3), and Ethernet_GetTXPktInfo() returns addr & ~3U.
+		 * Changing any of the three breaks this. eth_send() may have left addr off the start: point it back. */
+		eth_handle.ETH_TxDesc[eth_handle.ETH_TxDescCurrentNum].addr = (u32)dma_buffer;
+		memcpy(dma_buffer, buf, len);
+		meta.pkt_len = len;
+		Ethernet_UpdateTXDESCAndSend(&eth_handle, &meta);
+		ret = RTK_SUCCESS;
+	}
+
+	rtos_mutex_give(eth_tx_mutex);
+	return ret;
+}
+
 u32 eth_isr_handler(void *data)
 {
 	UNUSED(data);
@@ -334,13 +398,19 @@ void eth_rx_thread(void *param)
 					/* Optional: Custom Pre-processing for test*/
 					if (eth_rx_preprocess_cb) {
 						ret = eth_rx_preprocess_cb(&p, buf + 2, meta.pkt_len);
+#ifdef CONFIG_LWIP_LAYER
 						if (ret == UPLOAD_TO_LWIP && p != NULL) {
 							netif_adapter_eth_recv(p);
 						} else if (p != NULL) {
 							pbuf_free(p);
 							p = NULL;
 						}
-					} else {
+#else
+						(void)ret;	/* no lwIP: frame already consumed by prehandler */
+#endif
+					}
+#ifdef CONFIG_LWIP_LAYER
+					else {
 #if ETH_RX_ZC
 						p = eth_rx_zc_take();
 #else
@@ -352,6 +422,7 @@ void eth_rx_thread(void *param)
 							netif_adapter_eth_recv(p);
 						}
 					}
+#endif
 				}
 			}
 
@@ -392,7 +463,7 @@ static void eth_init_thread(void *param)
 	};
 
 	/* Initialize LwIP Stack (One-time) */
-#ifndef CONFIG_RMII_VERIFY
+#if defined(CONFIG_LWIP_LAYER) && !defined(CONFIG_RMII_VERIFY)
 	if (!lwip_init_done) {
 		lwip_module_init();
 	}
@@ -468,7 +539,9 @@ static void eth_init_thread(void *param)
 
 	/* Set MAC in Handle and LwIP struct */
 	memcpy((void *)(eth_handle.ETH_MacAddr), (void *)eth_mac, ETH_MAC_ADDR_LEN);
+#ifdef CONFIG_LWIP_LAYER
 	memcpy((void *)pnetif_eth->hwaddr, (void *)eth_mac, ETH_MAC_ADDR_LEN);
+#endif
 
 	ret = Ethernet_Init(&eth_handle);
 	if (ret != RTK_SUCCESS) {
@@ -484,14 +557,22 @@ static void eth_init_thread(void *param)
 	InterruptRegister((IRQ_FUN)eth_isr_handler, (IRQn_Type)RMII_IRQ, (u32)&eth_handle, 5);
 	InterruptEn(RMII_IRQ, 5);
 
-#ifndef CONFIG_RMII_VERIFY
+#if defined(CONFIG_LWIP_LAYER) && !defined(CONFIG_RMII_VERIFY)
 	netifapi_netif_set_up(pnetif_eth);
 #endif
 
 	/* Must stay below tcpip_thread: higher starves the socket reader, lower drains
 	 * the ring too slowly. */
 	if (RTK_SUCCESS != rtos_task_create(NULL, "ETH_RX", eth_rx_thread, NULL, 512, 6)) {
+		/* The buffers are deliberately not freed here (no goto error): Ethernet_Init() has already started
+		 * the MAC, whose descriptors still point at eth_tx_pkt_buf/eth_rx_pkt_buf (or the RX blocks) and
+		 * the IRQ is enabled, so freeing them would let DMA write into freed memory. The fwlib has no
+		 * way to stop the MAC yet; until it does, leaking them once is the safe choice. eth_init_status
+		 * stays 0, so nothing is forwarded. */
 		RTK_LOGE(TAG, "Create ETH_RX task failed\n");
+	} else {
+		/* Signal Init Done only once the RX task can recycle descriptors */
+		eth_init_status = 1;
 	}
 	rtos_task_delete(NULL);
 	return;

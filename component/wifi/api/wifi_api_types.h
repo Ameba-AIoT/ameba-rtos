@@ -242,6 +242,7 @@ enum rtw_band_type {
 	RTW_BAND_ON_24G	= 0,   /**< Operating on the 2.4 GHz band. */
 	RTW_BAND_ON_5G	= 1,   /**< Operating on the 5 GHz band. */
 	RTW_BAND_ON_6G	= 2,   /**< Operating on the 6 GHz band. */
+	RTW_BAND_ON_S1G	= 3,   /**< Operating on the sub-1 GHz band. */
 	RTW_BAND_MAX,          /**< Maximum band type (for bounds checking).*/
 };
 
@@ -654,6 +655,7 @@ enum rtw_wireless_mode {
 	RTW_80211_AC      = BIT(4),
 	RTW_80211_AX      = BIT(5),
 	RTW_80211_BE      = BIT(6),
+	RTW_80211_AH      = BIT(7),
 
 	/* Type for current wireless mode */
 	RTW_80211_BG      = (RTW_80211_B | RTW_80211_G),
@@ -722,6 +724,7 @@ enum rtw_frame_type {
 	RTW_MGT_TYPE  =	(0),                     /**< Management frame */
 	RTW_CTRL_TYPE =	(BIT(2)),                /**< Control frame */
 	RTW_DATA_TYPE =	(BIT(3)),                /**< Data frame */
+	RTW_EXT_TYPE  =	(BIT(3) | BIT(2)),       /**< Extension frame */
 	RTW_QOS_DATA_TYPE	= (BIT(7) | BIT(3)), /**< QoS data frame */
 };
 
@@ -864,7 +867,7 @@ struct rtw_scan_result {
 	u32                security;         /**< Security type of the AP: @ref RTW_SECURITY_OPEN, @ref RTW_SECURITY_WEP_PSK, etc. */
 	u8				   wps_type;         /**< WPS types supported by the AP: @ref RTW_WPS_TYPE_DEFAULT, @ref RTW_WPS_TYPE_USER_SPECIFIED, etc. */
 	u32                channel;          /**< Radio channel where the AP beacon was detected.*/
-	u8                 band;             /**< Frequency band used by the AP: @ref RTW_BAND_ON_5G, @ref RTW_BAND_ON_24G. */
+	u8                 band;             /**< Frequency band used by the AP: @ref RTW_BAND_ON_5G, @ref RTW_BAND_ON_24G, @ref RTW_BAND_ON_S1G. */
 
 	/** The wireless spectrum management regulations followed by the AP. Coded according to ISO 3166 standard. \n
 	 *  Reference: ameba_wifi_country_code_table_usrcfg.c for specific values. \n

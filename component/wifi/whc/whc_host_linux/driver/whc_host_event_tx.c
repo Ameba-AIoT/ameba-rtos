@@ -1075,24 +1075,16 @@ int whc_host_get_ant_info(u8 *antdiv_mode, u8 *curr_ant)
 	return ret;
 }
 
-int whc_host_set_country_code(char *cc)
+void whc_host_get_efuse_regd(struct whc_efuse_regd *efuse)
 {
-	int ret = 0;
-	u8 param[2];
+	whc_host_send_event(WHC_API_WIFI_GET_EFUSE_REGD, NULL, 0, (u8 *)efuse, sizeof(struct whc_efuse_regd));
+}
 
-	if (strlen(cc) != 2) {
-		dev_err(global_idev.pwhc_dev, "%s: the length of country is not 2.\n", __func__);
-		return -EINVAL;
-	}
+int whc_host_set_regd(struct whc_regd_info *info)
+{
+	int ret = -1;
 
-	if ((cc[0] == '0') && (cc[1] == '0')) {
-		param[0] = 0xff;
-		param[1] = 0xff;
-	} else {
-		memcpy(param, cc, 2);
-	}
-
-	whc_host_send_event(WHC_API_WIFI_SET_COUNTRY_CODE, param, sizeof(param), (u8 *)&ret, sizeof(int));
+	whc_host_send_event(WHC_API_WIFI_SET_REGD, (u8 *)info, sizeof(struct whc_regd_info), (u8 *)&ret, sizeof(int));
 
 	return ret;
 }

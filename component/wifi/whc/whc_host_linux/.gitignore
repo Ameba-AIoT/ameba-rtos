@@ -8,6 +8,7 @@
 /driver/spi/rtb_spi.h
 /driver/sdio/rtb_sdio.c
 /driver/sdio/rtb_sdio.h
+/driver/usrcfg/*/
 
 # Kernel out-of-tree module build artifacts
 *.o

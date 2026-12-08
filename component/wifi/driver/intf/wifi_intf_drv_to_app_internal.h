@@ -146,6 +146,10 @@ struct rtw_crypt_info {
 	u8 device_id : 5;       /**<  tx_raw: Flag for no linked peer, and will be converted to camid when force_cam_entry = 1. */
 	u8 force_cam_entry : 1; /**<  tx_raw must set force_cam_entry = 1. Upper layer direct set specified cam entry, not dependent on 4 way or stainfo. */
 	u8 rpt_mode : 1;
+#ifdef CONFIG_80211BE_MLO
+	u8 link_valid : 1;      /**<  MLO group key (GTK / IGTK) of one link, link_id is valid. */
+	u8 link_id : 4;         /**<  MLO link id of the group key. */
+#endif
 };
 
 /**
@@ -169,6 +173,9 @@ struct wpa_sae_param_t {
 	u8					h2e;  /**< A flag indicating the use of Hash-to-Element (H2E) optimization in SAE. */
 	u8					sae_reauth_limit;
 	u8					rsn_auth_key_mgmt[4];
+#ifdef CONFIG_80211BE_MLO
+	u8					mlo;
+#endif
 };
 
 /**

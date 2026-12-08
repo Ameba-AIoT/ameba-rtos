@@ -713,6 +713,16 @@ static u16 usbd_uvc_get_desc(usb_dev_t *dev, usb_setup_req_t *req, u8 *buf, u16 
 		break;
 	}
 
+	/* The application advertises only its own formats: build the descriptor straight into buf */
+	if ((is_cfg != 0) && (usbd_uvc_dev.ep_cfg->formats != NULL)) {
+		desc = NULL;
+		len = usbd_uvc_desc_build(buf, buf_len, usbd_uvc_dev.ep_cfg->formats, usbd_uvc_dev.ep_cfg->nformats);
+		if (len == 0U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Desc build fail\n");
+			return 0;
+		}
+	}
+
 	if (desc != NULL) {
 		/* Truncation is not allowed: a short descriptor is illegal, so stall instead */
 		if (len > buf_len) {
@@ -1206,8 +1216,43 @@ static int usbd_uvc_private_init(const usbd_uvc_cb_t *cb, const usbd_uvc_config_
 		return -RTK_ERR_BADARG;
 	}
 
+	if ((ep_cfg->formats != NULL) && ((ep_cfg->nformats == 0U) || (ep_cfg->nformats > uvcd_nformats))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid format num %d\n", ep_cfg->nformats);
+		return -RTK_ERR_BADARG;
+	}
+
 	dev->cb = cb;
 	dev->ep_cfg = ep_cfg;
+
+	/* Probe/commit defaults must name a format the descriptor carries: H264 if present
+	   (the default of the stock table), otherwise the first one */
+	if (ep_cfg->formats != NULL) {
+		const usbd_uvc_frame_info_t *frame;
+		u32 def = ep_cfg->nformats;
+		u32 f;
+		u32 t;
+		/* Reject here what usbd_uvc_desc_build() would stall on at enumeration: an fcc
+		   the template has no descriptor for, or a format without frames */
+		for (f = 0U; f < ep_cfg->nformats; f++) {
+			for (t = 0U; (t < uvcd_nformats) && (uvcd_formats[t].fcc != ep_cfg->formats[f].fcc); t++) {
+			}
+			frame = ep_cfg->formats[f].frames;
+			if ((t == uvcd_nformats) || (frame == NULL) || (frame[0].width == 0U) || (frame[0].intervals[0] == 0U)) {
+				RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid format %d\n", f);
+				return -RTK_ERR_BADARG;
+			}
+			if ((def == ep_cfg->nformats) && (ep_cfg->formats[f].fcc == USBD_UVC_FORMAT_TYPE_H264)) {
+				def = f;
+			}
+		}
+		f = (def == ep_cfg->nformats) ? 0U : def;
+		frame = ep_cfg->formats[f].frames;
+		dev->probe.bFormatIndex = (u8)(f + 1U);
+		dev->probe.bFrameIndex = 1U;
+		dev->probe.dwFrameInterval = frame[0].intervals[0];
+		dev->probe.dwMaxVideoFrameSize = usbd_uvc_desc_frame_size(ep_cfg->formats[f].fcc, frame[0].width, frame[0].height);
+		dev->commit = dev->probe;
+	}
 
 	usbd_uvc_patch_ep_addresses(USBD_UVC_ISO_IN_EP, dev->ep_cfg->iso_in_addr);
 

@@ -55,7 +55,6 @@ void whc_event_wifi_ap_del_client(u32 api_id, u32 *param_buf);
 void whc_event_wifi_iwpriv_info(u32 api_id, u32 *param_buf);
 void whc_event_wifi_ap_switch_ch(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_chplan(u32 api_id, u32 *param_buf);
-void whc_event_wifi_set_countrycode(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_wpa_mode(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_wps_phase(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_gen_ie(u32 api_id, u32 *param_buf);

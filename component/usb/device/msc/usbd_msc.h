@@ -153,6 +153,13 @@ typedef struct {
 	 * @details Space-padded to @ref USBD_MSC_INQUIRY_REVISION_LEN; longer is rejected at init.
 	 */
 	const char *inquiry_revision;
+#ifdef CONFIG_USBD_MSC_USER_DISK
+	/**
+	 * @brief Storage media operations supplied by the application, mandatory with USBD_MSC_USER_DISK.
+	 * @details Copied at init. Called from the MSC TX/RX tasks, serialized by the class.
+	 */
+	const usbd_msc_disk_ops_t *disk_ops;
+#endif
 	u16 trx_task_stack_size;                    /**< TX/RX task stack size in bytes, 0 uses @ref USBD_MSC_DEFAULT_TRX_TASK_STACK_SIZE. */
 	u8  bulk_in_addr;                           /**< Bulk IN endpoint address */
 	u8  bulk_out_addr;                          /**< Bulk OUT endpoint address */
@@ -264,6 +271,7 @@ int usbd_composite_msc_init(const usbd_msc_cb_t *cb, const usbd_msc_config_t *cf
  */
 void usbd_msc_deinit(void);
 
+#ifndef CONFIG_USBD_MSC_USER_DISK
 /**
  * @brief Initializes the underlying storage disk.
  * @return 0 on success, non-zero on failure.
@@ -276,6 +284,7 @@ int usbd_msc_disk_init(void);
  *         the log, and the caller has no way to recover from it anyway.
  */
 void usbd_msc_disk_deinit(void);
+#endif
 
 /** @} End of Device_MSC_Functions group */
 /** @} End of USB_Device_Functions group */

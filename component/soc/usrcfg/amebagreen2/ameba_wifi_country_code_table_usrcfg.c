@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifdef CONFIG_WHC_HOST_LINUX
+#include <whc_host_linux.h>
+#else
 #include "wifi_api.h"
+#endif
 
 #define COUNTRY_CODE_LEN 2
 
@@ -288,7 +292,7 @@ bool wifi_get_country_code_info(u8 *country_code, u8 *channel_plan, u8 *power_li
 {
 	u8 i, j;
 	if (!country_code) {
-		return FALSE;
+		return false;
 	}
 
 	for (i = 0; i < sizeof(country_code_table) / sizeof(country_code_table[0]); i++) {
@@ -300,7 +304,7 @@ bool wifi_get_country_code_info(u8 *country_code, u8 *channel_plan, u8 *power_li
 			if (power_limit) {
 				*power_limit = country_code_table[i].pwr_lmt;
 			}
-			return TRUE;
+			return true;
 		}
 	}
 
@@ -314,10 +318,10 @@ bool wifi_get_country_code_info(u8 *country_code, u8 *channel_plan, u8 *power_li
 				if (power_limit) {
 					*power_limit = country_code_table_common[i].pwr_lmt;
 				}
-				return TRUE;
+				return true;
 			}
 		}
 	}
 
-	return FALSE;
+	return false;
 }

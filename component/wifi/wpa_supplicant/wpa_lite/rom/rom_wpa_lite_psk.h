@@ -218,13 +218,6 @@ struct eapol_params_2 {
 	union  _OCTET32_INTEGER *pCounter;
 };
 
-struct decrypt_gtk_data {
-	struct arc4context  rc4_ctx;
-	unsigned int		keydatapos;
-	unsigned char		tmp1[PSK_LOCAL_BUF_LEN];
-	unsigned char		tmp2[PSK_LOCAL_BUF_LEN];
-};
-
 struct _LIB1X_EAPOL_KEY {
 	unsigned char		key_desc_ver;
 	unsigned char		key_info[2];
@@ -277,10 +270,6 @@ void wifi_rom_inc_largeinteger(union _LARGE_INTEGER *x);
 union  _OCTET32_INTEGER *wifi_rom_inc_octet32_integer(union  _OCTET32_INTEGER *x);
 void wifi_rom_set_eapolkeyiv(struct _OCTET_STRING ocDst, union  _OCTET32_INTEGER oc32Counter);
 int wifi_rom_check_mic(struct _OCTET_STRING EAPOLMsgRecvd, u32 AuthKeyMgmt, unsigned char *key, int keylen);
-int wifi_rom_decrypt_WPA2keydata(struct _OCTET_STRING EAPOLMsgRecvd, struct _OCTET_STRING EapolKeyMsgRecvd, unsigned char *key, int keylen, unsigned char *kek,
-								 int keklen,
-								 unsigned char *kout, int kout_size);
-int wifi_rom_decrypt_GTK(struct _OCTET_STRING EAPOLMsgRecvd, unsigned char *kek, int keklen, int keylen, unsigned char *kout, int kout_size);
 void wifi_rom_client_constructEAPOL_2Of4Way(struct _OCTET_STRING *pEapolKeyMsgSend, struct _OCTET_STRING StaInfoEapolKeyMsgRecvd,
 		struct _OCTET_STRING StaInfoSNonce);
 void wifi_rom_client_constructEAPOL_4Of4Way(struct _OCTET_STRING *pEapolKeyMsgSend, struct _OCTET_STRING StaInfoEapolKeyMsgRecvd, u32 AuthKeyMgmt);

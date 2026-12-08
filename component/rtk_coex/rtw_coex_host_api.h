@@ -56,6 +56,7 @@ enum coex_subtype_h2c_com {
 	COEX_H2C_COM_STATE_GET,
 	COEX_H2C_COM_COEX_DBG,
 	COEX_H2C_COM_WEIGHT_MODE,
+	COEX_H2C_COM_BT_ANT_ISO_SET,
 	/* end */
 	COEX_H2C_COM_INVALID = ((1 << SUBTYPE_BITS) - 1),
 };
@@ -306,6 +307,16 @@ void rtk_coex_com_vendor_info_set(u8 vendor_id, u8 product_id);
  *             - None.
  */
 void rtk_coex_com_wl_weight_set(u8 wl_weight);
+/**
+ * @brief      BT/WL antenna isolation set.
+ * @param[in]  iso_db  isolation actually measured between the BT and WL antennas, unit: dB, value: [1-60].
+ *                     Dedicated-antenna boards start from efuse 0x133 Bit[4] (20 dB low / 35 dB high).
+ *                     Values outside [1-60] are rejected; on a shared-antenna board the value is kept
+ *                     but has no effect (coex never enters FDD there).
+ * @return
+ *             - None.
+ */
+void rtk_coex_com_bt_ant_iso_set(u8 iso_db);
 /**
  * @brief      coex state get.
  * @return

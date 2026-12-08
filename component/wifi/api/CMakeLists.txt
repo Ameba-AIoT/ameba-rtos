@@ -70,10 +70,20 @@ elseif(CONFIG_WHC_NONE)
     endif()
 endif()
 
+# country table is looked up by the host when WHC uses the wifi api path
+if(CONFIG_WHC_WIFI_API_PATH)
+    ameba_list_append_if(CONFIG_WHC_HOST private_sources
+        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
+    )
+elseif(NOT CONFIG_WHC_HOST)
+    ameba_list_append(private_sources
+        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
+    )
+endif()
+
 if(NOT CONFIG_WHC_HOST)
     ameba_list_append(private_sources
         ${c_CMPT_USRCFG_DIR}/ameba_wifi_power_table_usrcfg.c
-        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
     )
     ameba_list_append_if(CONFIG_WIFI_POWER_TABLE_USRCFG_1v8 private_sources
         ${c_CMPT_USRCFG_DIR}/ameba_wifi_power_table_usrcfg_1v8.c

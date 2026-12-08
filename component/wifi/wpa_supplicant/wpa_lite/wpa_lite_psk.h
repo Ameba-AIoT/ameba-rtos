@@ -50,6 +50,12 @@
 
 #define GK_REKEY_TIME		3600000		//Set rekey period to 1 hour
 
+/* EAPOL-Key Key Data decryption (rtw_psk_decrypt_key_data) */
+#define WPA_RC4_SKIP_LEN			256	/* RC4 keystream bytes discarded before decryption */
+#define WPA_AES_WRAP_IV_LEN			8	/* AES key wrap IV (A6..A6) prepended to the plaintext */
+#define WPA_AES_WRAP_MIN_LEN		24	/* IV + one 16 B key, AES key wrap needs at least two blocks */
+#define WPA_AES_WRAP_MAX_LEN		600	/* AES_UnWRAP keeps at most 74 blocks (R[74][8]) + IV */
+
 enum {
 	PSK_STATE_IDLE,
 	PSK_STATE_PTKSTART,
@@ -102,8 +108,8 @@ struct wpa_global {
 	u8					transition_disable_bitmap;
 	u8					transition_disable_exist;
 #ifdef CONFIG_80211BE_MLO
-	u8					link_num;	/* 1 for non-MLO or single link */
-	u8					is_mlo;
+	u8					link_num : 3;
+	u8					is_mlo : 1;
 #endif
 };
 
@@ -275,7 +281,8 @@ void rtw_psk_timer_hdl(void *task_psta);
 struct wpa_sta_info *rtw_psk_stainfo_get(u8 port, u8 *hwaddr);
 struct wpa_sta_info *rtw_psk_stainfo_alloc(u8 port, u8 *hwaddr);
 int rtw_psk_stainfo_free(u8 port, u8 *hwaddr);
-void rtw_psk_set_key(u8 port, enum key_type type, struct wpa_sta_info *pStaInfo, struct wpa_global *pGblInfo);
+void rtw_psk_set_key(u8 port, enum key_type type, struct wpa_sta_info *pStaInfo, struct wpa_global *pGblInfo, u8 link_idx);
+u8 rtw_psk_decrypt_key_data(struct wpa_sta_info *pStaInfo, u8 *key_data, u16 key_data_len, u8 *kek, u8 kek_len, u8 *out, u32 out_size);
 void rtw_psk_get_global_joininfo(struct wpa_global *pGblInfo);
 void rtw_psk_free_global_joininfo(struct wpa_global *pGblInfo);
 

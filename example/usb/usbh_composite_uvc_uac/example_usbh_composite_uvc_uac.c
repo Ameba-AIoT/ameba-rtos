@@ -90,8 +90,11 @@
 #define USBH_UVC_STREAM_INDEX                 0
 
 /* Frame buffer size in bytes.
- * H264 @ 1080p 30 fps: I-frames peak well under 250 KB. */
+ * H264 @ 1080p 30 fps: I-frames peak well under 250 KB. A build may override it, e.g. for a
+ * board without PSRAM. */
+#ifndef USBH_UVC_FRAME_BUF_SIZE
 #define USBH_UVC_FRAME_BUF_SIZE               (250 * 1024)
+#endif
 
 /* Ctrl setup timeouts: UVC Probe/Commit callback and UAC CLASS_REQUEST ready */
 #define USBH_COMPOSITE_CTRL_TIMEOUT_MS        2000U

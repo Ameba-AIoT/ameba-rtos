@@ -1214,28 +1214,43 @@ func_exit:
 	return ret;
 }
 
-int whc_host_set_country_code(char *cc)
+void whc_host_get_efuse_regd(struct whc_efuse_regd *efuse)
+{
+	u32 param_buf[1];
+	dma_addr_t phy_addr = 0;
+	struct whc_efuse_regd *virt_addr = NULL;
+
+	virt_addr = rtw_malloc(sizeof(struct whc_efuse_regd), &phy_addr);
+	if (!virt_addr) {
+		dev_err(global_idev.pwhc_dev, "%s: malloc failed\n", __func__);
+		return;
+	}
+
+	param_buf[0] = (u32)phy_addr;
+	/* efuse keeps its input if no reply */
+	if (!whc_ipc_host_send_msg(WHC_API_WIFI_GET_EFUSE_REGD, param_buf, 1)) {
+		memcpy(efuse, virt_addr, sizeof(struct whc_efuse_regd));
+	}
+	rtw_mfree(sizeof(struct whc_efuse_regd), virt_addr, phy_addr);
+}
+
+int whc_host_set_regd(struct whc_regd_info *info)
 {
 	int ret = 0;
 	u32 param_buf[1];
 	dma_addr_t phy_addr = 0;
-	char *country_code = NULL;
+	struct whc_regd_info *virt_addr = NULL;
 
-	if (strlen(cc) != 2) {
-		dev_err(global_idev.pwhc_dev, "%s: the length of country is not 2.\n", __func__);
-		return -EINVAL;
-	}
-
-	country_code = rtw_malloc(2, &phy_addr);
-	if (!country_code) {
-		dev_err(global_idev.pwhc_dev, "%s: maolloc failed\n", __func__);
+	virt_addr = rtw_malloc(sizeof(struct whc_regd_info), &phy_addr);
+	if (!virt_addr) {
+		dev_err(global_idev.pwhc_dev, "%s: malloc failed\n", __func__);
 		return -ENOMEM;
 	}
-	memcpy(country_code, cc, 2);
+	memcpy(virt_addr, info, sizeof(struct whc_regd_info));
 
 	param_buf[0] = (u32)phy_addr;
-	ret = whc_ipc_host_send_msg(WHC_API_WIFI_SET_COUNTRY_CODE, param_buf, 1);
-	rtw_mfree(2, country_code, phy_addr);
+	ret = whc_ipc_host_send_msg(WHC_API_WIFI_SET_REGD, param_buf, 1);
+	rtw_mfree(sizeof(struct whc_regd_info), virt_addr, phy_addr);
 
 	return ret;
 }

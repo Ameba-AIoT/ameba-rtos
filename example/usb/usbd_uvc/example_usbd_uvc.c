@@ -19,6 +19,8 @@
 // Video parameters
 #define USBD_UVC_VIDEO_BUF_NUM                   1U
 #define USBD_UVC_VIDEO_FPS                       30U
+#define USBD_UVC_VIDEO_WIDTH                     1920U  /* Resolution of example_usbd_uvc_sample_h264.h */
+#define USBD_UVC_VIDEO_HEIGHT                    1080U
 #define USBD_UVC_H264_NAL_SIZE                   4U
 
 // Thread priorities
@@ -51,9 +53,21 @@ static const char *const TAG = "UVC";
 static video_array_t video;
 static usbd_uvc_buffer_t uvc_payload[USBD_UVC_VIDEO_BUF_NUM];
 
+/* Only the H.264 sample clip is streamed, so only H.264 is advertised */
+static usbd_uvc_frame_info_t uvc_frames_h264[] = {
+	{ USBD_UVC_VIDEO_WIDTH, USBD_UVC_VIDEO_HEIGHT, { USBD_UVC_FPS(USBD_UVC_VIDEO_FPS), 0 }, },
+	{ 0, 0, { 0, }, },
+};
+
+static const usbd_uvc_format_info_t uvc_formats[] = {
+	{ USBD_UVC_FORMAT_TYPE_H264, uvc_frames_h264 },
+};
+
 static const usbd_uvc_config_t uvc_ep = {
 	.iso_in_addr = USBD_UVC_ISO_IN_EP,
 	.iso_in_xfer_size = USBD_UVC_IN_BUF_SIZE,
+	.formats = uvc_formats,
+	.nformats = sizeof(uvc_formats) / sizeof(uvc_formats[0]),
 };
 
 /* Start/stop state: the video thread streams on the running stack, example_usbd_uvc_stop() asks
