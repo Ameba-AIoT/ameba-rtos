@@ -21,10 +21,10 @@
 #include <whc_host_linux.h>
 #include "whc_host_xfer.h"
 
-#define WHC_SDIO_ROM_PAGE_SIZE	4096	/* Use 4KB page size for ROM mode */
+#define WHC_SDIO_FWDL_REG_PAGE_SIZE	4096	/* Use 4KB page size for register download mode */
 
 /**
- * @brief	Write a single page of firmware data to ROM
+ * @brief	Write a single page of firmware data through the download registers
  * @param	priv: SDIO device handle
  * @param	offset: Memory offset
  * @param	pdata: Data buffer
@@ -33,7 +33,7 @@
  * 			0: Success
  * 			Others: Error
  */
-static int whc_sdio_rom_write_page(struct whc_sdio *priv, u32 offset, void *pdata, u32 size)
+static int whc_sdio_fwdl_reg_write_page(struct whc_sdio *priv, u32 offset, void *pdata, u32 size)
 {
 	u8 ret;
 	int try_cnt = 100;
@@ -98,7 +98,7 @@ exit:
 }
 
 /**
- * @brief	Verify firmware checksum after ROM write
+ * @brief	Verify firmware checksum after register download write
  * @param	priv: SDIO device handle
  * @param	buf: Firmware data buffer
  * @param	addr: Start address
@@ -107,7 +107,7 @@ exit:
  * 			0: Success (checksum match)
  * 			Others: Error (checksum mismatch)
  */
-static int whc_sdio_rom_verify_checksum(struct whc_sdio *priv, u8 *buf, u32 addr, u32 size)
+static int whc_sdio_fwdl_reg_verify_checksum(struct whc_sdio *priv, u8 *buf, u32 addr, u32 size)
 {
 	u32 checksum = 0;
 	u32 checksum_device;
@@ -178,7 +178,7 @@ exit:
 }
 
 /**
- * @brief	Write firmware data in ROM mode - writes all pages
+ * @brief	Write firmware data in register download mode - writes all pages
  * @param	adapter: Adapter handler
  * @param	buf: Data buffer
  * @param	addr: Target address
@@ -186,13 +186,13 @@ exit:
  * @retval	Result
  * 			0: Success
  * 			Others: Error
- * @note	ROM mode always uses 4-byte aligned writes
+ * @note	register download mode always uses 4-byte aligned writes
  */
-static int whc_sdio_rom_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size)
+static int whc_sdio_fwdl_reg_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size)
 {
 	struct whc_sdio *priv = (struct whc_sdio *)adapter->interface;
-	u32 page_num = size / WHC_SDIO_ROM_PAGE_SIZE;
-	u32 remain_size = size % WHC_SDIO_ROM_PAGE_SIZE;
+	u32 page_num = size / WHC_SDIO_FWDL_REG_PAGE_SIZE;
+	u32 remain_size = size % WHC_SDIO_FWDL_REG_PAGE_SIZE;
 	u32 page;
 	u32 offset;
 	u32 write_size;
@@ -202,8 +202,8 @@ static int whc_sdio_rom_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *b
 
 	/* Write complete pages */
 	for (page = 0; page < page_num;) {
-		offset = page * WHC_SDIO_ROM_PAGE_SIZE;
-		ret = whc_sdio_rom_write_page(priv, addr + offset, buf + offset, WHC_SDIO_ROM_PAGE_SIZE);
+		offset = page * WHC_SDIO_FWDL_REG_PAGE_SIZE;
+		ret = whc_sdio_fwdl_reg_write_page(priv, addr + offset, buf + offset, WHC_SDIO_FWDL_REG_PAGE_SIZE);
 		if (ret == 0) {
 			page++;
 			retry_cnt = 3;
@@ -215,7 +215,7 @@ static int whc_sdio_rom_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *b
 
 	/* Handle remaining data with 4-byte alignment */
 	if (remain_size) {
-		offset = page_num * WHC_SDIO_ROM_PAGE_SIZE;
+		offset = page_num * WHC_SDIO_FWDL_REG_PAGE_SIZE;
 		write_size = (remain_size + 3) & ~3;  /* 4-byte aligned */
 
 		if (write_size > remain_size) {
@@ -229,7 +229,7 @@ static int whc_sdio_rom_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *b
 			write_buf = buf + offset;
 		}
 
-		ret = whc_sdio_rom_write_page(priv, addr + offset, write_buf, write_size);
+		ret = whc_sdio_fwdl_reg_write_page(priv, addr + offset, write_buf, write_size);
 
 		if (write_size > remain_size) {
 			whc_xfer_mfree(write_buf);
@@ -240,25 +240,25 @@ static int whc_sdio_rom_write_firmware(struct whc_xfer_adapter_t *adapter, u8 *b
 }
 
 /**
- * @brief	Write data in ROM mode with verification
+ * @brief	Write data in register download mode with verification
  * @param	adapter: Adapter handler
  * @param	buf: Data buffer
  * @param	addr: Target address
  * @param	size: Data size
- * @param	need_padding: Unused (ROM mode always uses 4-byte aligned padding)
+ * @param	need_padding: Unused (register download mode always uses 4-byte aligned padding)
  * @retval	Result
  * 			0: Success
  * 			Others: Error
  */
-int whc_sdio_rom_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size, bool need_padding)
+int whc_sdio_fwdl_reg_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size, bool need_padding)
 {
 	int ret;
 	struct whc_sdio *priv = (struct whc_sdio *)adapter->interface;
 
-	(void)need_padding;  /* Unused - ROM mode always uses 4-byte aligned padding */
+	(void)need_padding;  /* Unused - register download mode always uses 4-byte aligned padding */
 
 	/* Write firmware data */
-	ret = whc_sdio_rom_write_firmware(adapter, buf, addr, size);
+	ret = whc_sdio_fwdl_reg_write_firmware(adapter, buf, addr, size);
 	if (ret != 0) {
 		dev_err(&priv->func->dev, "Firmware write failed (%d)\n", ret);
 		return ret;
@@ -266,7 +266,7 @@ int whc_sdio_rom_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u3
 
 #if CONFIG_WHC_DOWNLOAD_CHK_EN
 	/* Verify checksum after write completes */
-	ret = whc_sdio_rom_verify_checksum(priv, buf, addr, size);
+	ret = whc_sdio_fwdl_reg_verify_checksum(priv, buf, addr, size);
 	if (ret != 0) {
 		dev_err(&priv->func->dev, "Checksum verification failed (%d)\n", ret);
 		return ret;
@@ -277,14 +277,14 @@ int whc_sdio_rom_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u3
 }
 
 /**
- * @brief	Boot image in ROM mode - SDIO specific handling
+ * @brief	Boot image in register download mode - SDIO specific handling
  * @param	adapter: Adapter handler
  * @retval	Result
  * 			0: Success
  * 			Others: Error
  * @note	On success, sets dev_state to WHC_XFER_FW_TYPE_BOOTLOADER
  */
-int whc_sdio_rom_boot(struct whc_xfer_adapter_t *adapter)
+int whc_sdio_fwdl_reg_boot(struct whc_xfer_adapter_t *adapter)
 {
 	struct whc_sdio *priv = (struct whc_sdio *)adapter->interface;
 	u8 reg8;
