@@ -103,6 +103,7 @@ static void usbh_uac_free_resources(void);
 static int usbh_uac_parse_itf_desc(usb_host_t *host);
 static int usbh_uac_parse_ac(usbh_itf_t *ac_itf);
 static int usbh_uac_parse_as(usbh_itf_t *as_itf);
+static bool usbh_uac_dev_is_configured(const usb_host_t *host);
 static int usbh_uac_usb_status_check(void);
 
 /* Private variables ---------------------------------------------------------*/
@@ -135,14 +136,25 @@ static usbh_uac_t usbh_uac;
 /* Private functions ---------------------------------------------------------*/
 
 /**
+  * @brief  Tell whether the device of the class is configured, Ref USB 2.0 9.1.1.5
+  * @note   True from setup() on, not only once the core marks the device ready: usbh_uac_cb_t::setup runs
+  *         inside setup(), and the application starts its requests from there.
+  * @param  host: Host handle, NULL with no device
+  * @retval true if the device is configured, being set up or set up
+  */
+static bool usbh_uac_dev_is_configured(const usb_host_t *host)
+{
+	return (host != NULL) && (usbh_dev_is_ready(host) || (usbh_dev_get_state(host) == USBH_STATE_ATTACH));
+}
+
+/**
   * @brief  Check whether the USB host connection is ready.
-  * @retval RTK_SUCCESS if connected and set up, -RTK_ERR_BUSY otherwise.
+  * @retval RTK_SUCCESS if the device is configured, -RTK_ERR_BUSY otherwise.
   */
 static int usbh_uac_usb_status_check(void)
 {
-	usbh_uac_t *uac = &usbh_uac;
-
-	if ((uac->host != NULL) && (usbh_dev_is_ready(uac->host))) {
+	/* Read once: a detach in the host task on another core may clear it */
+	if (usbh_uac_dev_is_configured(usbh_uac.host)) {
 		return RTK_SUCCESS;
 	}
 
@@ -2336,7 +2348,8 @@ static int usbh_uac_write_ring_buf(usbh_uac_buf_ctrl_t *pdata_ctrl, const u8 *bu
 			return 1;
 		}
 
-		usb_os_memcpy((void *)(uac->ring_buf_partial_write_buf), (const void *)buffer, size);
+		/* offset is the length consumed above, the remainder starts there */
+		usb_os_memcpy((void *)(uac->ring_buf_partial_write_buf), (const void *)(buffer + offset), size);
 		pdata_ctrl->written = size;
 		*written_len += size;
 	}
@@ -2753,7 +2766,7 @@ static int usbh_uac_ctrl_lock(usb_host_t **host, int not_ready)
 	}
 
 	*host = uac->host;
-	if (!usbh_dev_is_ready(*host)) {
+	if (!usbh_uac_dev_is_configured(*host)) {
 		usb_os_unlock(uac->alt_set_mutex);
 		return not_ready;
 	}
