@@ -32,6 +32,11 @@
  *   5. Set SERVER_HOST to the server WiFi IP (same IP used for the server cert SAN)
  */
 
+#include "platform_autoconf.h"
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+/* [A] 4.x: the custom pk_info needs the private PK layer (mbedtls_pk_setup, pk_context fields) */
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
+#endif
 #include "ameba_soc.h"
 #include "os_wrapper.h"
 #include "lwip_netconf.h"
@@ -47,8 +52,12 @@
 /*
  * pk_wrap.h declares struct mbedtls_pk_info_t -- internal mbedtls header.
  * Provides the type required to register the custom ECDSA sign callback.
- * The mbedtls-3.6.5/library directory is added to private_includes in CMakeLists.
+ * 3.x: mbedtls-3.6.5/library; 4.x: mbedtls-4.1.1/tf-psa-crypto/extras (added to private_includes in CMakeLists).
  */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+/* [A] 4.x: mbedtls_pk_setup() is declared in the private pk header */
+#include "mbedtls/private/pk_private.h"
+#endif
 #include "pk_wrap.h"
 
 #include <string.h>
@@ -100,11 +109,13 @@ static const char ca_crt_pem[] =
  * get_bitlen: tell mbedtls this is a 256-bit key (P-256).
  * Required for cipher suite matching (ECDHE-ECDSA needs >= 256-bit key).
  */
+#if defined(CONFIG_MBEDTLS_USE_LEGACY_API)
 static size_t ecc_nsc_get_bitlen(mbedtls_pk_context *pk)
 {
 	(void)pk;
 	return 256;
 }
+#endif
 
 /*
  * can_do: report that this pk_context can perform ECKEY and ECDSA operations.
@@ -125,6 +136,15 @@ static int ecc_nsc_can_do(mbedtls_pk_type_t type)
  * Routes to secure_ecc_client_sign NSC -> S-heap ECDSA private key d.
  * The private key NEVER crosses the S/NS boundary.
  */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+/* [A] 4.x: sign_func has no RNG arguments (the S-side uses its own TRNG) */
+static int ecc_nsc_sign(mbedtls_pk_context *pk,
+						mbedtls_md_type_t   md_alg,
+						const unsigned char *hash, size_t hash_len,
+						unsigned char *sig, size_t sig_size, size_t *sig_len)
+{
+	(void)pk;
+#else
 static int ecc_nsc_sign(mbedtls_pk_context *pk,
 						mbedtls_md_type_t   md_alg,
 						const unsigned char *hash, size_t hash_len,
@@ -134,6 +154,7 @@ static int ecc_nsc_sign(mbedtls_pk_context *pk,
 	(void)pk;
 	(void)f_rng;
 	(void)p_rng;  /* S-side uses TRNG_get_random_bytes_f_rng directly */
+#endif
 
 	secure_ecc_sign_req_t req;
 	req.md_alg   = (unsigned int)md_alg;
@@ -156,6 +177,16 @@ static int ecc_nsc_sign(mbedtls_pk_context *pk,
  *       mbedtls-3.6.5), so sign_rs_func does not exist in the struct and
  *       mbedtls_pk_sign_restartable falls through directly to sign_func.
  */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+/* [A] 4.x pk_info: key size / PSA type / public key live in the pk_context itself (see proxy setup below) */
+static const mbedtls_pk_info_t g_ecc_nsc_info = {
+	.type            = MBEDTLS_PK_ECKEY,
+	.name            = "ECKEY-NSC",
+	.can_do          = ecc_nsc_can_do,
+	.verify_func     = NULL,
+	.sign_func       = ecc_nsc_sign,
+};
+#else
 static const mbedtls_pk_info_t g_ecc_nsc_info = {
 	.type            = MBEDTLS_PK_ECKEY,
 	.name            = "ECKEY-NSC",
@@ -170,6 +201,7 @@ static const mbedtls_pk_info_t g_ecc_nsc_info = {
 	.ctx_free_func   = NULL,
 	.debug_func      = NULL,
 };
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* Certificate verify callback                                                 */
@@ -294,6 +326,14 @@ static void demo_task(void *param)
 	 * mbedtls_pk_init already set pk_info = NULL, so mbedtls_pk_setup
 	 * will succeed.
 	 */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	/* [A] 4.x: TLS reads the key's PSA type / bit length / raw public key from the pk_context
+	 * (mbedtls_pk_get_key_type(), mbedtls_pk_get_bitlen()). Take them from the client certificate's
+	 * public key (a plain value, no PSA key behind it: priv_id is NULL), then route signing through
+	 * the custom pk_info. */
+	proxy_pk = cli_crt.pk;
+	proxy_pk.MBEDTLS_PRIVATE(pk_info) = NULL;
+#endif
 	ret = mbedtls_pk_setup(&proxy_pk, &g_ecc_nsc_info);
 	if (ret != 0) {
 		RTK_LOGI(TAG, "pk_setup fail %d\n", ret);

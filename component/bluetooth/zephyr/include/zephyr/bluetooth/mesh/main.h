@@ -233,9 +233,16 @@ struct bt_mesh_prov {
 	 *  @param uri_hash Pointer to URI Hash value. NULL if no hash was
 	 *                  present in the beacon.
 	 */
+#if ZEPHYR_RTK_PATCH
+	void        (*unprovisioned_beacon)(uint8_t uuid[16],
+					    bt_mesh_prov_oob_info_t oob_info,
+					    uint32_t *uri_hash,
+					    const bt_addr_le_t *addr, int8_t rssi);
+#else
 	void        (*unprovisioned_beacon)(uint8_t uuid[16],
 					    bt_mesh_prov_oob_info_t oob_info,
 					    uint32_t *uri_hash);
+#endif
 
 	/** @brief PB-GATT Unprovisioned Advertising has been received.
 	 *
@@ -284,6 +291,20 @@ struct bt_mesh_prov {
 	 *  @param len  Length of data.
 	 */
 	void        (*proxy_adv)(const bt_addr_le_t *addr, int8_t rssi, const uint8_t *data, uint8_t len);
+
+	/** @brief Secure Network Beacon has been received from the advertising channel.
+	 *
+	 *  It is reported before the authentication, whether the beacon matches a local subnet or not.
+	 *
+	 *  @param addr     Advertiser address.
+	 *  @param rssi     RSSI of the advertising report.
+	 *  @param flags    Flags field of the beacon.
+	 *  @param net_id   Network ID, 8 bytes.
+	 *  @param iv_index IV Index.
+	 *  @param auth     Authentication Value, 8 bytes.
+	 */
+	void        (*secure_beacon)(const bt_addr_le_t *addr, int8_t rssi, uint8_t flags, const uint8_t net_id[8],
+				     uint32_t iv_index, const uint8_t auth[8]);
 #endif
 
 	/** @brief Provisioning is complete.

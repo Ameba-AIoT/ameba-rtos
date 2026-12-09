@@ -514,11 +514,11 @@ static void _sdn_ctrl_rx(struct sdn_data_buf *pdata_buf)
 		break;
 
 	case SDN_INTF_CTRL_PROTO_ADD:
-		sdn_add_protocol(pdata_buf->data[0]);
+		sdn_add_protocol(pdata_buf->data[0], pdata_buf->data[1]);
 		break;
 
 	case SDN_INTF_CTRL_PROTO_REMOVE:
-		sdn_remove_protocol(pdata_buf->data[0]);
+		sdn_remove_protocol(pdata_buf->data[0], pdata_buf->data[1]);
 		break;
 
 #ifdef CONFIG_MP_INCLUDED
@@ -872,8 +872,9 @@ bool sdn_enable(void)
 	return true;
 }
 
-void sdn_add_protocol(uint8_t protocol)
+void sdn_add_protocol(uint8_t protocol, uint8_t sub)
 {
+	(void)sub;
 	switch (protocol) {
 #ifdef CONFIG_BT_SDN
 	case SDN_INTF_BT:
@@ -899,8 +900,9 @@ void sdn_add_protocol(uint8_t protocol)
 	}
 }
 
-void sdn_remove_protocol(uint8_t protocol)
+void sdn_remove_protocol(uint8_t protocol, uint8_t sub)
 {
+	(void)sub;
 	switch (protocol) {
 #ifdef CONFIG_BT_SDN
 	case SDN_INTF_BT:

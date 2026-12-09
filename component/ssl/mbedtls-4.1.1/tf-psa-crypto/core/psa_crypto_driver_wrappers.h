@@ -63,9 +63,6 @@
 #if defined(RTK_PSA_CIPHER_DRIVER)
 #include "rtk_psa_cipher.h"
 #endif
-#if defined(RTK_PSA_MAC_DRIVER)
-#include "rtk_psa_mac.h"
-#endif
 
 /* END-driver headers */
 
@@ -2490,14 +2487,6 @@ static inline psa_status_t psa_driver_wrapper_mac_compute(
             /* Key is stored in the slot in export representation, so
              * cycle through all known transparent accelerators */
 #if defined(PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT)
-#if defined(RTK_PSA_MAC_DRIVER)
-            status = rtk_transparent_mac_compute(
-                attributes, key_buffer, key_buffer_size, alg,
-                input, input_length,
-                mac, mac_size, mac_length );
-            if( status != PSA_ERROR_NOT_SUPPORTED )
-                return( status );
-#endif /* RTK_PSA_MAC_DRIVER */
 #if defined(PSA_CRYPTO_DRIVER_TEST)
             status = mbedtls_test_transparent_mac_compute(
                 attributes, key_buffer, key_buffer_size, alg,

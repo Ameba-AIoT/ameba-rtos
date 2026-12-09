@@ -898,6 +898,11 @@ _LONG_CALL_ u32 ADC_GetSampleValue(s32 VolMV);
   * @}
   */
 
+/// @cond
+/* ADC calibration parameters read from OTP, also used by the thermal meter to get the temperature gain */
+extern ADC_CalParaTypeDef CalParaNorm;
+/// @endcond
+
 #ifdef __cplusplus
 }
 #endif

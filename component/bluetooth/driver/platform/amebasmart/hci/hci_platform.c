@@ -11,9 +11,9 @@
 #include "bt_debug.h"
 #include "platform_autoconf.h"
 #if defined(CONFIG_WLAN) && CONFIG_WLAN
-#include "wifi_api.h"
-#include "wifi_intf_drv_to_app_internal.h"
-extern int wifi_set_ips_internal(u8 enable);
+#include "wifi_api_types.h"
+extern void wifi_ps_en_by_bt_state(u8 enable);
+extern int wifi_is_running(unsigned char wlan_idx);
 #endif
 
 #define HCI_PHY_EFUSE_OFFSET       0x740
@@ -75,7 +75,7 @@ unsigned char hci_init_config_s0[] = {
 	0x82, 0x02, 0x08, 0x4D, 0x51, 0x51, 0x4D, 0x4D, 0x4D, 0x4D, 0x4D,
 
 	/* RF: iqm_max_txgain_LE1M_2402(1), iqm_max_txgain_LE1M_2480(1), iqm_max_txgain_LE2M_2402(1), iqm_max_txgain_LE2M_2480(1)*/
-	0x8A, 0x02, 0x04, 0x70, 0x70, 0x70, 0x70
+	0x8A, 0x02, 0x04, 0x5C, 0x5C, 0x5C, 0x5C
 };
 unsigned int hci_init_config_len_s0 = sizeof(hci_init_config_s0);
 
@@ -112,7 +112,7 @@ unsigned char hci_init_config_s1[] = {
 	0x82, 0x02, 0x08, 0x4F, 0x53, 0x53, 0x4F, 0x4F, 0x4F, 0x4F, 0x4F,
 
 	/* RF: iqm_max_txgain_LE1M_2402(1), iqm_max_txgain_LE1M_2480(1), iqm_max_txgain_LE2M_2402(1), iqm_max_txgain_LE2M_2480(1)*/
-	0x8A, 0x02, 0x04, 0x70, 0x70, 0x70, 0x70
+	0x8A, 0x02, 0x04, 0x5C, 0x5C, 0x5C, 0x5C
 };
 unsigned int hci_init_config_len_s1 = sizeof(hci_init_config_s1);
 

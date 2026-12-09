@@ -4,12 +4,10 @@
 #include "rom/log.h"
 
 
-#ifndef BIT
-#define BIT(x)              (1UL << (x))
-#endif
-
 void *sdn_host_mtx = NULL;
-uint8_t sdn_host_protos = 0;
+uint32_t sdn_host_protos = 0;
+
+#define SDNPBIT(proto, sub)	(1UL << (((proto) << 3) + (sub)))
 
 extern int rtk_wpan_vhdlc_receive(uint8_t *buf, uint32_t length);
 SDN_C2H_CB bt_c2h_cb = NULL;
@@ -34,16 +32,12 @@ bool sdn_host_is_enabled(void)
 	return ret;
 }
 
-uint32_t sdn_host_enable(uint8_t protocol)
+uint32_t sdn_host_enable(uint8_t protocol, uint8_t sub)
 {
 	uint32_t ret = SDN_INTF_ERR_OK;
 
-	if (protocol >= SDN_INTF_PROTOCOL_MAX) {
-		return SDN_INTF_ERR_INVALID_PARAM;
-	}
-
 	rtos_mutex_take(sdn_host_mtx, MUTEX_WAIT_TIMEOUT);
-	if (!(sdn_host_protos & BIT(protocol))) {
+	if (!(sdn_host_protos & SDNPBIT(protocol, sub))) {
 		if (!sdn_host_protos) {
 			sdn_enable();
 		}
@@ -51,8 +45,8 @@ uint32_t sdn_host_enable(uint8_t protocol)
 		if (sdn_bt_addr_fixed && (protocol == SDN_INTF_BT)) {
 			sdn_fix_bt_addr(sdn_bt_addr);
 		}
-		sdn_add_protocol(protocol);
-		sdn_host_protos |= BIT(protocol);
+		sdn_add_protocol(protocol, sub);
+		sdn_host_protos |= SDNPBIT(protocol, sub);
 	}
 	rtos_mutex_give(sdn_host_mtx);
 
@@ -63,29 +57,23 @@ uint32_t sdn_host_send(uint8_t protocol, uint8_t type, uint8_t *pdata, uint16_t 
 {
 	uint32_t ret = SDN_INTF_ERR_TX_DATA_FAIL;
 
-	if (protocol >= SDN_INTF_PROTOCOL_MAX || pdata == NULL || len == 0) {
+	if (pdata == NULL || len == 0) {
 		return SDN_INTF_ERR_INVALID_PARAM;
 	}
 
 	rtos_mutex_take(sdn_host_mtx, MUTEX_WAIT_TIMEOUT);
-	if (sdn_host_protos & BIT(protocol)) {
-		ret = sdn_h2c(protocol, type, pdata, len);
-	}
+	ret = sdn_h2c(protocol, type, pdata, len);
 	rtos_mutex_give(sdn_host_mtx);
 
 	return ret;
 }
 
-void sdn_host_disable(uint8_t protocol)
+void sdn_host_disable(uint8_t protocol, uint8_t sub)
 {
-	if (protocol >= SDN_INTF_PROTOCOL_MAX) {
-		return;
-	}
-
 	rtos_mutex_take(sdn_host_mtx, MUTEX_WAIT_TIMEOUT);
-	if (sdn_host_protos & BIT(protocol)) {
-		sdn_remove_protocol(protocol);
-		sdn_host_protos &= (~BIT(protocol));
+	if (sdn_host_protos & SDNPBIT(protocol, sub)) {
+		sdn_remove_protocol(protocol, sub);
+		sdn_host_protos &= (~SDNPBIT(protocol, sub));
 		if (!sdn_host_protos) {
 			sdn_disable();
 		}

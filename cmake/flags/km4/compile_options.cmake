@@ -13,6 +13,13 @@ ameba_list_append(c_GLOBAL_MCU_COMPILE_DEFINES
 if(CONFIG_TOOLCHAIN_LLVM AND CONFIG_AMEBASMART)
     ameba_list_append(c_GLOBAL_MCU_COMPILE_DEFINES __ARM_ARCH_8M_MAIN__=1)
 endif()
+
+# 4.x: the crypto layer (tf-psa-crypto) has its own config file
+if(v_MBEDTLS_VER VERSION_GREATER_EQUAL 4.0.0)
+    ameba_list_append(c_GLOBAL_MCU_COMPILE_DEFINES
+        TF_PSA_CRYPTO_CONFIG_FILE="psa/crypto_config_rtk.h"
+    )
+endif()
 # +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ #
 
 # +++++++++++++++ c_GLOBAL_MCU_COMPILE_ASM_OPTIONS ++++++++++++++ #

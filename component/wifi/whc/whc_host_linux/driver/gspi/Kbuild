@@ -112,4 +112,7 @@ whc_gspi-$(CONFIG_BT_INIC) += rtb_gspi.o
 include $(src)/../fwdl/Kbuild
 whc_gspi-$(CONFIG_FW_DOWNLOAD) += $(addprefix ../fwdl/, $(FWDL_OBJS))
 
+include $(src)/../usrcfg/Kbuild
+whc_gspi-$(CONFIG_WHC_WIFI_API_PATH) += $(addprefix ../usrcfg/, $(USRCFG_OBJS))
+
 obj-m += whc_gspi.o

@@ -42,7 +42,6 @@ const struct event_func_t whc_dev_api_handlers[] = {
 	{WHC_API_WIFI_IWPRIV_INFO,	whc_event_wifi_iwpriv_info},
 	{WHC_API_WIFI_AP_CH_SWITCH,		whc_event_wifi_ap_switch_ch},
 	{WHC_API_WIFI_SET_CHPLAN,	whc_event_wifi_set_chplan},
-	{WHC_API_WIFI_SET_COUNTRY_CODE,	whc_event_wifi_set_countrycode},
 	{WHC_API_WIFI_SET_WPA_MODE,	whc_event_wifi_set_wpa_mode},
 	{WHC_API_WIFI_SET_WPS_PHASE,	whc_event_wifi_set_wps_phase},
 	{WHC_API_WIFI_SET_GEN_IE,	whc_event_wifi_set_gen_ie},
@@ -94,10 +93,9 @@ const struct event_func_t whc_dev_api_handlers[] = {
 	{WHC_API_WIFI_ON,	whc_event_wifi_on},
 	{WHC_API_WIFI_DRIVE_IS_MP,	whc_event_wifi_driver_is_mp},
 	{WHC_API_WIFI_GET_SETTING, whc_event_wifi_get_setting},
-	{WHC_API_WIFI_GET_COUNTRY_CODE,	whc_event_wifi_get_countrycode},
+	{WHC_API_WIFI_SET_REGD, whc_event_wifi_set_regd},
 	{WHC_API_WIFI_SET_USR_CFG, whc_event_wifi_set_usr_config},
 	{WHC_API_WIFI_GET_EFUSE_REGD, whc_event_wifi_get_efuse_regd},
-	{WHC_API_WIFI_SET_REGD, whc_event_wifi_set_regd},
 
 };
 
@@ -431,15 +429,6 @@ void whc_event_wifi_set_owe_param(u32 api_id, u32 *param_buf)
 	int ret = 0;
 	wifi_set_owe_param((struct rtw_owe_param_t *)param_buf);
 	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
-}
-
-void whc_event_wifi_get_countrycode(u32 api_id, u32 *param_buf)
-{
-	(void)param_buf;
-	struct rtw_country_code_table countryCode_t;
-
-	wifi_get_countrycode(&countryCode_t);
-	whc_send_api_ret_value(api_id, (u8 *)&countryCode_t, sizeof(countryCode_t));
 }
 
 void whc_event_wifi_disconnect(u32 api_id, u32 *param_buf)
@@ -899,14 +888,6 @@ void whc_event_wifi_set_chplan(u32 api_id, u32 *param_buf)
 	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
 }
 
-void whc_event_wifi_set_countrycode(u32 api_id, u32 *param_buf)
-{
-	int ret = 0;
-
-	ret = wifi_set_countrycode((u8 *)param_buf);
-	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
-}
-
 
 void whc_event_wifi_set_wpa_mode(u32 api_id, u32 *param_buf)
 {
@@ -1046,7 +1027,7 @@ void whc_event_wifi_get_dfs_master(u32 api_id, u32 *param_buf)
 void whc_event_wifi_get_efuse_regd(u32 api_id, u32 *param_buf)
 {
 	(void)param_buf;
-	struct whc_efuse_regd efuse;
+	struct rtw_efuse_regd efuse;
 
 	wifi_get_efuse_regd(&efuse);
 	whc_send_api_ret_value(api_id, (u8 *)&efuse, sizeof(efuse));
@@ -1054,7 +1035,7 @@ void whc_event_wifi_get_efuse_regd(u32 api_id, u32 *param_buf)
 
 void whc_event_wifi_set_regd(u32 api_id, u32 *param_buf)
 {
-	s32 ret = wifi_set_regd((struct whc_regd_info *)param_buf);
+	s32 ret = wifi_set_regd((struct rtw_regd_info *)param_buf);
 
 	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
 }

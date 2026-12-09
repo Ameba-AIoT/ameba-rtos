@@ -101,7 +101,7 @@ static void _indicate_adv_stop(uint8_t stop_reason)
 
 		p_le_adv_stop_ind = (rtk_bt_le_adv_stop_ind_t *)p_evt->data;
 		p_le_adv_stop_ind->err = 0;
-		p_le_adv_stop_ind->stop_reason = stop_reason;
+		p_le_adv_stop_ind->stop_reason = (rtk_bt_le_adv_stop_reason_t)stop_reason;
 		rtk_bt_evt_indicate(p_evt, NULL);
 	}
 }
@@ -150,7 +150,7 @@ static void bt_zephyr_connected_callback(struct bt_conn *conn, uint8_t err)
 	}
 
 	bt_stack_le_conn_handle[bt_conn_index(conn)] = conn->handle;
-	p_conn_ind->role = conn->role;
+	p_conn_ind->role = (rtk_bt_le_link_role_t)conn->role;
 	p_conn_ind->conn_handle = conn->handle;
 	p_conn_ind->conn_interval = conn->le.interval;
 	p_conn_ind->conn_latency = conn->le.latency;
@@ -158,7 +158,7 @@ static void bt_zephyr_connected_callback(struct bt_conn *conn, uint8_t err)
 
 	peer_addr = (BT_HCI_ROLE_PERIPHERAL == conn->role) ? &conn->le.init_addr : &conn->le.resp_addr;
 	if (!conn->le.dst_flag) {
-		p_conn_ind->peer_addr.type = conn->le.dst.type;
+		p_conn_ind->peer_addr.type = (rtk_bt_le_addr_type_t)conn->le.dst.type;
 		if (!err && memcmp(peer_addr->a.val, conn->le.dst.a.val, BT_ADDR_SIZE)) {
 			/* If the peer_addr not equal to dst addr(identity address), that means peer_addr is RPA,
 			 * translate the public(0)/random(1) addr type to public-ident(2)/random-ident(3) addr type */
@@ -168,7 +168,7 @@ static void bt_zephyr_connected_callback(struct bt_conn *conn, uint8_t err)
 	} else {
 		/* dst addr is resolved by host, this situation is for stack internal use.
 		 * So, not report dst addr in conn/disconn callback to APP in this situation. */
-		p_conn_ind->peer_addr.type = peer_addr->type;
+		p_conn_ind->peer_addr.type = (rtk_bt_le_addr_type_t)peer_addr->type;
 		memcpy(p_conn_ind->peer_addr.addr_val, peer_addr->a.val, BT_ADDR_SIZE);
 	}
 
@@ -212,18 +212,18 @@ static void bt_zephyr_disconnected_callback(struct bt_conn *conn, uint8_t reason
 	p_disconn_ind = (rtk_bt_le_disconn_ind_t *)p_evt->data;
 
 	p_disconn_ind->reason = reason ? RTK_BT_HCI_ERR(reason) : 0;
-	p_disconn_ind->role = conn->role;
+	p_disconn_ind->role = (rtk_bt_le_link_role_t)conn->role;
 	p_disconn_ind->conn_handle = conn->handle;
 
 	peer_addr = (BT_HCI_ROLE_PERIPHERAL == conn->role) ? &conn->le.init_addr : &conn->le.resp_addr;
 	if (!conn->le.dst_flag) {
-		p_disconn_ind->peer_addr.type = conn->le.dst.type;
+		p_disconn_ind->peer_addr.type = (rtk_bt_le_addr_type_t)conn->le.dst.type;
 		if (memcmp(peer_addr->a.val, conn->le.dst.a.val, BT_ADDR_SIZE)) {
 			p_disconn_ind->peer_addr.type |= 0x2;
 		}
 		memcpy(p_disconn_ind->peer_addr.addr_val, conn->le.dst.a.val, BT_ADDR_SIZE);
 	} else {
-		p_disconn_ind->peer_addr.type = peer_addr->type;
+		p_disconn_ind->peer_addr.type = (rtk_bt_le_addr_type_t)peer_addr->type;
 		memcpy(p_disconn_ind->peer_addr.addr_val, peer_addr->a.val, BT_ADDR_SIZE);
 	}
 
@@ -435,7 +435,7 @@ static void _indicate_scan_start(void)
 	}
 
 	p_scan_start_ind = (rtk_bt_le_scan_start_ind_t *)p_evt->data;
-	p_scan_start_ind->scan_type = scan_param.type;
+	p_scan_start_ind->scan_type = (rtk_bt_le_scan_type_t)scan_param.type;
 	p_scan_start_ind->err = 0;
 
 	rtk_bt_evt_indicate(p_evt, NULL);
@@ -455,7 +455,7 @@ static void _indicate_scan_stop(uint8_t reason)
 
 	p_scan_stop_ind = (rtk_bt_le_scan_stop_ind_t *)p_evt->data;
 	p_scan_stop_ind->err = 0;
-	p_scan_stop_ind->stop_reason = reason;
+	p_scan_stop_ind->stop_reason = (rtk_bt_le_scan_stop_reason_t)reason;
 	rtk_bt_evt_indicate(p_evt, NULL);
 }
 
@@ -505,7 +505,7 @@ static void scan_cb_recv(const struct bt_le_scan_recv_info *info, struct net_buf
 			ext_scan_res->evt_type = info->adv_props & 0x1F ;
 			ext_scan_res->addr.type = (rtk_bt_le_addr_type_t)info->addr->type;
 			memcpy(ext_scan_res->addr.addr_val, info->addr->a.val, BT_ADDR_SIZE);
-			ext_scan_res->direct_addr.type = info->direct_addr->type;
+			ext_scan_res->direct_addr.type = (rtk_bt_le_addr_type_t)info->direct_addr->type;
 			memcpy(ext_scan_res->direct_addr.addr_val, info->direct_addr->a.val, BT_ADDR_SIZE);
 			ext_scan_res->rssi = info->rssi;
 			ext_scan_res->primary_phy = info->primary_phy;
@@ -701,11 +701,11 @@ void bond_info_indicate(rtk_bt_le_bond_op_t op, const bt_addr_le_t *id_addr, con
 	bond_modify = (rtk_bt_le_bond_modify_ind_t *)p_evt->data;
 	bond_modify->op = op;
 	if (RTK_BT_LE_BOND_ADD == op || RTK_BT_LE_BOND_DELETE == op) {
-		bond_modify->ident_addr.type = id_addr->type;
+		bond_modify->ident_addr.type = (rtk_bt_le_ident_addr_type_t)id_addr->type;
 		memcpy(bond_modify->ident_addr.addr_val, id_addr->a.val, BT_ADDR_SIZE);
 	}
 	if (RTK_BT_LE_BOND_ADD == op) {
-		bond_modify->remote_addr.type = remote->type;
+		bond_modify->remote_addr.type = (rtk_bt_le_addr_type_t)remote->type;
 		memcpy(bond_modify->remote_addr.addr_val, remote->a.val, BT_ADDR_SIZE);
 	}
 	rtk_bt_evt_indicate(p_evt, NULL);
@@ -1221,7 +1221,7 @@ static uint16_t bt_stack_le_gap_stop_adv(void)
 
 static void adv_idle_check_func(struct bt_le_ext_adv *adv, void *data)
 {
-	bool *p_idle = data;
+	bool *p_idle = (bool *)data;
 
 	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
 		*p_idle = false;
@@ -1263,7 +1263,7 @@ static void _indicate_ext_adv(uint8_t handle, bool is_start, uint8_t stop_reason
 	p_ext_adv_ind->adv_handle = handle;
 	p_ext_adv_ind->is_start = is_start;
 	p_ext_adv_ind->err = 0;
-	p_ext_adv_ind->stop_reason = stop_reason;
+	p_ext_adv_ind->stop_reason = (rtk_bt_le_adv_stop_reason_t)stop_reason;
 	p_ext_adv_ind->conn_handle = stop_conn_handle;
 
 	rtk_bt_evt_indicate(p_evt, NULL);
@@ -2369,7 +2369,7 @@ static uint16_t bt_stack_le_gap_get_conn_info(void *param)
 		info->role = RTK_BT_LE_ROLE_UNKNOWN;
 	}
 
-	info->remote.type = conn_info.le.remote->type;
+	info->remote.type = (rtk_bt_le_addr_type_t)conn_info.le.remote->type;
 	memcpy(info->remote.addr_val, conn_info.le.remote->a.val, BT_ADDR_SIZE);
 
 	info->interval = conn_info.le.interval;
@@ -2667,7 +2667,7 @@ void bt_zephyr_rslv_op_cb(struct bt_keys *keys, bool is_add, uint8_t privacy_mod
 		p_ind->entry.device_mode = privacy_mode;
 		/* When adding all-zero resolving list, keys is NULL */
 		if (keys) {
-			p_ind->entry.addr_type = keys->addr.type;
+			p_ind->entry.addr_type = (rtk_bt_le_ident_addr_type_t)keys->addr.type;
 			memcpy(p_ind->entry.addr, keys->addr.a.val, RTK_BD_ADDR_LEN);
 		}
 		rtk_bt_evt_indicate(p_evt, NULL);
@@ -3084,10 +3084,10 @@ static void get_bonded_info(const struct bt_bond_info *info, void *p_param)
 	rtk_bt_le_get_bond_info_param_t *param = (rtk_bt_le_get_bond_info_param_t *)p_param;
 
 	if (param->size < * (param->p_size)) {
-		param->p_bond_info[param->size].remote_addr.type = info->addr.type;
+		param->p_bond_info[param->size].remote_addr.type = (rtk_bt_le_addr_type_t)info->addr.type;
 		memcpy(param->p_bond_info[param->size].remote_addr.addr_val, info->addr.a.val, BT_ADDR_SIZE);
 
-		param->p_bond_info[param->size].ident_addr.type = info->addr.type;
+		param->p_bond_info[param->size].ident_addr.type = (rtk_bt_le_ident_addr_type_t)info->addr.type;
 		memcpy(param->p_bond_info[param->size].ident_addr.addr_val, info->addr.a.val, BT_ADDR_SIZE);
 
 		if (!bt_addr_eq(&info->rpa, BT_ADDR_ANY)) {
@@ -3812,7 +3812,7 @@ static uint16_t bt_stack_le_gap_coc_set_psm_security(void *param)
 		 * level 1-4 to judge if security is satisfied. */
 	}
 
-	le_coc_server->sec_level = sec_level;
+	le_coc_server->sec_level = (bt_security_t)sec_level;
 
 	return 0;
 }

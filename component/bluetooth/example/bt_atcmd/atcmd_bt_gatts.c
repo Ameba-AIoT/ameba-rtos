@@ -242,7 +242,7 @@ static int atcmd_bt_gatts_cte_set_param(int argc, char **argv)
 	int ret = 0;
 	CTE_SRV_PARAM_TYPE_e param_type;
 
-	param_type = str_to_int(argv[0]);
+	param_type = (CTE_SRV_PARAM_TYPE_e)str_to_int(argv[0]);
 
 	switch (param_type) {
 	case CTE_SRV_PARAM_TYPE_ENABLE_ADV_CTE:

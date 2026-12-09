@@ -1077,43 +1077,29 @@ int whc_host_get_ant_info(u8 *antdiv_mode, u8 *curr_ant)
 
 int whc_host_set_country_code(char *cc)
 {
-	int ret = 0;
-	u8 param[2];
+	return whc_host_set_regd_info_from_country_code(cc);
+}
 
-	if (strlen(cc) != 2) {
-		dev_err(global_idev.pwhc_dev, "%s: the length of country is not 2.\n", __func__);
-		return -EINVAL;
+void whc_host_get_efuse_regd(struct rtw_efuse_regd *efuse)
+{
+	whc_host_send_event(WHC_API_WIFI_GET_EFUSE_REGD, NULL, 0, (u8 *)efuse, sizeof(struct rtw_efuse_regd));
+}
+
+int whc_host_set_regd(struct rtw_regd_info *info)
+{
+	int ret = -1;
+
+	whc_host_send_event(WHC_API_WIFI_SET_REGD, (u8 *)info, sizeof(struct rtw_regd_info), (u8 *)&ret, sizeof(int));
+	if (ret == 0) {
+		whc_host_save_regd_info(info->country_code, info->channel_plan, info->pwr_lmt);
 	}
-
-	if ((cc[0] == '0') && (cc[1] == '0')) {
-		param[0] = 0xff;
-		param[1] = 0xff;
-	} else {
-		memcpy(param, cc, 2);
-	}
-
-	whc_host_send_event(WHC_API_WIFI_SET_COUNTRY_CODE, param, sizeof(param), (u8 *)&ret, sizeof(int));
 
 	return ret;
 }
 
 int whc_host_get_country_code(struct rtw_country_code_table *table)
 {
-	int ret = 0;
-
-	if (table == NULL) {
-		dev_err(global_idev.pwhc_dev, "%s: input is NULL.\n", __func__);
-		return -EINVAL;
-	}
-
-	whc_host_send_event(WHC_API_WIFI_GET_COUNTRY_CODE, NULL, 0, (u8 *)table, sizeof(struct rtw_country_code_table));
-
-	if ((table->char2[0] == 0xff) && (table->char2[1] == 0xff)) {
-		table->char2[0] = '0';
-		table->char2[1] = '0';
-	}
-
-	return ret;
+	return whc_host_get_regd_info(table);
 }
 
 

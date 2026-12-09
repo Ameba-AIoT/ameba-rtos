@@ -68,6 +68,8 @@ struct whc_host_cli_setmac_t {
 	u8  mac[6];         // MAC address (big-endian order)
 } __attribute__((packed));
 
+#define RTW_CLI_PHY_STATS_COMMON_IDX 0xFF
+
 struct whc_host_cli_phy_stats_t {
 	u32 category;       // WHC_WPA_OPS_UTIL
 	u8  cmd_id;         // WHC_WPA_OPS_UTIL_GET_PHY_STATS

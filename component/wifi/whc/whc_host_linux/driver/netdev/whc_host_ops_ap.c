@@ -668,6 +668,15 @@ static int whc_host_start_ap_ops(struct wiphy *wiphy, struct net_device *ndev, s
 		/* DFS channel: the device runs CAC and stays silent; carrier on at RTW_EVENT_DFS_CAC_DONE */
 		whc_host_dfs_cac_start(ndev, &settings->chandef);
 		ret = 0;
+	} else if (ret == 0 && wiphy_ext_feature_isset(wiphy, NL80211_EXT_FEATURE_DFS_OFFLOAD) &&
+			   cfg80211_chandef_dfs_required(wiphy, &settings->chandef, NL80211_IFTYPE_AP) > 0) {
+		/* SCC: device skipped CAC but hostapd waits for CAC started + finished; not via whc_host_dfs_cac_start, it resets whc_host_ap_cur_ch */
+		*whc_host_ap_chandef(ndev->ieee80211_ptr) = settings->chandef;
+		whc_host_cac_event(ndev, &settings->chandef, NL80211_RADAR_CAC_STARTED);
+		WHC_WDEV_CAC(ndev->ieee80211_ptr).cac_start_time = jiffies;
+		WHC_WDEV_CAC(ndev->ieee80211_ptr).cac_time_ms = 0;
+		whc_host_cac_event(ndev, &settings->chandef, NL80211_RADAR_CAC_FINISHED);
+		netif_carrier_on(ndev);
 	} else if (ret == 0) {
 		/* a refused start (e.g. DFS channel in NOP) gets no stop_ap from hostapd: leave the carrier off */
 		netif_carrier_on(ndev);

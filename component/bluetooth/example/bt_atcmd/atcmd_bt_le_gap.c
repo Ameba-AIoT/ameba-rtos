@@ -941,7 +941,7 @@ static int atcmd_ble_gap_pa_sync_modify_list(int argc, char **argv)
 {
 	uint16_t ret = 0;
 	uint8_t op;
-	rtk_bt_le_addr_t addr = {0};
+	rtk_bt_le_addr_t addr = {RTK_BT_LE_ADDR_TYPE_PUBLIC, {0}};
 	uint8_t adv_sid = 0;
 
 	op = str_to_int(argv[0]);
@@ -1081,7 +1081,7 @@ static int atcmd_ble_gap_past_recv(int argc, char **argv)
 	}
 
 	if (argc > 1) {
-		param.mode = str_to_int(argv[1]);
+		param.mode = (rtk_bt_le_past_recv_mode_t)str_to_int(argv[1]);
 	}
 
 	if (argc > 2) {
@@ -1118,7 +1118,7 @@ static int atcmd_ble_gap_default_past_recv(int argc, char **argv)
 	};
 
 	if (argc > 0) {
-		param.mode = str_to_int(argv[0]);
+		param.mode = (rtk_bt_le_past_recv_mode_t)str_to_int(argv[0]);
 	}
 
 	if (argc > 1) {
@@ -2444,7 +2444,7 @@ static int atcmd_ble_gap_cte_conn_rx_set(int argc, char **argv)
 			rx_params.req_cte_len       = str_to_int(argv[3]);
 		}
 		if (argc > 4) {
-			rx_params.req_cte_type      = str_to_int(argv[4]);
+			rx_params.req_cte_type      = (rtk_bt_le_gap_cte_type_t)str_to_int(argv[4]);
 		}
 		if (argc > 5) {
 			rx_params.slot_durations    = str_to_int(argv[5]);
@@ -2585,7 +2585,7 @@ static int atcmd_ble_gap_coc_set_psm_security(int argc, char *argv[])
 	uint8_t sec_mode = str_to_int(argv[2]);
 	uint8_t key_size = str_to_int(argv[3]);
 
-	ret = rtk_bt_le_gap_coc_set_psm_security(le_psm, active, sec_mode, key_size);
+	ret = rtk_bt_le_gap_coc_set_psm_security(le_psm, active, (rtk_bt_le_coc_security_mode_t)sec_mode, key_size);
 	if (ret) {
 		BT_LOGE("GAP coc se psm security failed! err: 0x%x\r\n", ret);
 		return -1;
@@ -2602,7 +2602,7 @@ static int atcmd_ble_gap_coc_set_param(int argc, char *argv[])
 	uint8_t param_type = str_to_int(argv[0]);
 	uint16_t value = str_to_int(argv[1]);
 
-	ret = rtk_bt_le_gap_coc_set_param(param_type, value);
+	ret = rtk_bt_le_gap_coc_set_param((rtk_bt_le_coc_param_type_t)param_type, value);
 	if (ret) {
 		BT_LOGE("GAP coc set param failed! err: 0x%x\r\n", ret);
 		return -1;
@@ -2621,7 +2621,7 @@ static int atcmd_ble_gap_coc_get_param(int argc, char *argv[])
 	uint16_t cid = str_to_int(argv[2]);
 	uint16_t value = 0;
 
-	ret = rtk_bt_le_gap_coc_get_chan_param(param_type, conn_handle, cid, &value);
+	ret = rtk_bt_le_gap_coc_get_chan_param((rtk_bt_le_coc_chan_param_type_t)param_type, conn_handle, cid, &value);
 	if (ret) {
 		BT_LOGE("GAP coc get chan param failed! err: 0x%x\r\n", ret);
 		return -1;
@@ -2887,8 +2887,8 @@ static int atcmd_ble_gap_pawr_connect(int argc, char **argv)
 	rtk_bt_le_gap_pawr_create_conn_param_t pawr_conn = {
 		.adv_handle = 0,
 		.subevent = 0,
-		.own_addr_type = 0,
-		.peer_addr = {0},
+		.own_addr_type = RTK_BT_LE_ADDR_TYPE_PUBLIC,
+		.peer_addr = {RTK_BT_LE_ADDR_TYPE_PUBLIC, {0}},
 		.conn_interval_min = 0x60,
 		.conn_interval_max = 0x60,
 		.conn_latency = 0,
@@ -2903,11 +2903,11 @@ static int atcmd_ble_gap_pawr_connect(int argc, char **argv)
 
 	pawr_conn.adv_handle = str_to_int(argv[0]);
 	pawr_conn.subevent = str_to_int(argv[1]);
-	pawr_conn.peer_addr.type = str_to_int(argv[2]);
+	pawr_conn.peer_addr.type = (rtk_bt_le_addr_type_t)str_to_int(argv[2]);
 	if (false == hexdata_str_to_bd_addr(argv[3], pawr_conn.peer_addr.addr_val, RTK_BD_ADDR_LEN)) {
 		return -1;
 	}
-	pawr_conn.own_addr_type = str_to_int(argv[4]);
+	pawr_conn.own_addr_type = (rtk_bt_le_addr_type_t)str_to_int(argv[4]);
 
 	if (argc == 9) {
 		pawr_conn.conn_interval_min = str_to_int(argv[5]);

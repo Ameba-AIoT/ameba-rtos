@@ -5,6 +5,9 @@
 
 #define whc_dev_send                  whc_usb_dev_send
 #define whc_dev_intf_init             whc_usb_dev_init
+#ifdef CONFIG_WHC_ETH
+#define whc_dev_eth_intf_init         whc_dev_eth_usb_init
+#endif
 #define whc_dev_trigger_rx_handle()   whc_usb_dev_trigger_rx_handle()
 #define whc_dev_bus_is_idle           whc_usb_dev_bus_is_idle
 

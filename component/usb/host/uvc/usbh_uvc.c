@@ -324,7 +324,7 @@ static int usbh_uvc_ctrl_lock(usbh_uvc_host_t *uvc)
 	}
 
 	/* Under the lock: detach() takes it before it drops the host and frees the descriptors */
-	if (!usbh_dev_is_ready(uvc->host)) {
+	if (!usbh_uvc_class_dev_is_configured(uvc)) {
 		usb_os_unlock(uvc->ctrl_lock);
 		return -RTK_ERR_IO;
 	}

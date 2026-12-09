@@ -1661,8 +1661,7 @@ uint16_t rtk_bt_le_gap_conn_cte_rx_stop(uint16_t conn_handle)
 	rtk_bt_le_gap_conn_cte_rx_t stop = {
 		.conn_handle = conn_handle,
 		.enable = false,
-		NULL,
-		NULL
+		.p_rx_param = NULL
 	};
 
 	ret = rtk_bt_send_cmd(RTK_BT_LE_GP_GAP,

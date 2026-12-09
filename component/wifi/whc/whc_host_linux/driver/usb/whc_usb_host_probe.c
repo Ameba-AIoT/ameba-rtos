@@ -44,6 +44,12 @@ static struct usb_device_id whc_usb_ids[] = {
 MODULE_DEVICE_TABLE(usb, whc_usb_ids);
 struct whc_usb whc_usb_host_priv = {0};
 
+#ifdef CONFIG_WHC_ETH
+/* defined below; whc_usb_host_probe() is part of its initializer, so it is declared first to hand it to
+ * whc_usb_host_eth_probe() (usb_driver_claim_interface() needs the driver that owns the ETH interface) */
+static struct usb_driver whc_usb_host_driver;
+#endif
+
 int whc_usb_host_init(struct whc_usb *priv, struct usb_interface *intf)
 {
 	struct usb_interface_descriptor	*desc;
@@ -88,6 +94,10 @@ void whc_usb_host_deinit(struct whc_usb *priv)
 	for (i = 0; i < WIFI_OUT_EP_NUM_TOTAL; i++) {
 		priv->tx_pipe[i] = 0;
 	}
+#ifdef CONFIG_WHC_ETH
+	priv->eth_rx_pipe = 0;
+	priv->eth_tx_pipe = 0;
+#endif
 }
 
 static int whc_usb_host_trx_resource_init(struct list_head *q, int qsize, int pre_submit, u8 is_tx)
@@ -197,6 +207,18 @@ static int whc_usb_host_probe(struct usb_interface *intf, const struct usb_devic
 	int status;
 
 	printk("rtw usb probe start\n");
+
+#ifdef CONFIG_WHC_ETH
+	/* the ETH interface is claimed by the WiFi-interface probe (single netdev);
+	 * decline its direct binding so it stays available for usb_driver_claim_interface. */
+	/* WHY(76896): ETH is ff/00/02; protocol 0x02 alone can also identify unrelated interfaces. */
+	if (intf->cur_altsetting->desc.bInterfaceClass == RTW_WHC_ITF_CLASS &&
+		intf->cur_altsetting->desc.bInterfaceSubClass == RTW_WHC_ITF_SUBCLASS &&
+		intf->cur_altsetting->desc.bInterfaceProtocol == RTW_WHC_ETH_ITF_PROTOCOL) {
+		return -ENODEV;
+	}
+#endif
+
 	for (i = 0; i < id_cnt; i++) {
 		if ((id_table->idVendor == whc_usb_ids[i].idVendor) &&
 			(id_table->idProduct == whc_usb_ids[i].idProduct)) {
@@ -251,6 +273,11 @@ static int whc_usb_host_probe(struct usb_interface *intf, const struct usb_devic
 
 	rtw_netdev_probe(priv->dev);
 
+#ifdef CONFIG_WHC_ETH
+	/* claim + arm the dedicated ETH interface, then register eth0 (only if the device has one) */
+	whc_usb_host_eth_probe(priv, usb, &whc_usb_host_driver);
+#endif
+
 	status = true;
 
 exit:
@@ -268,6 +295,19 @@ static void whc_usb_host_disconnect(struct usb_interface *intf)
 	struct whc_usb *priv = &whc_usb_host_priv;
 
 	printk("%s\n", __func__);
+
+#ifdef CONFIG_WHC_ETH
+	/* disconnect fires once per bound interface; the ETH interface just detaches,
+	 * the WiFi interface performs the real teardown (including the ETH rx pool). */
+	/* WHY(76896): ETH is ff/00/02; protocol 0x02 alone can also identify unrelated interfaces. */
+	if (intf->cur_altsetting->desc.bInterfaceClass == RTW_WHC_ITF_CLASS &&
+		intf->cur_altsetting->desc.bInterfaceSubClass == RTW_WHC_ITF_SUBCLASS &&
+		intf->cur_altsetting->desc.bInterfaceProtocol == RTW_WHC_ETH_ITF_PROTOCOL) {
+		usb_set_intfdata(intf, NULL);
+		return;
+	}
+	whc_usb_host_eth_disconnect(priv);
+#endif
 
 	priv->usb_disconnecting = 1;
 	if (priv->dev && (global_idev.pndev[0] != NULL)) {

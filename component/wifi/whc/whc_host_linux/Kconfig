@@ -84,6 +84,15 @@ config FW_DOWNLOAD
 
 comment "Features"
 
+config WHC_ETH
+	bool "WHC Ethernet data path"
+	depends on WHC_HCI_USB
+	default n
+	help
+	  Tunnel Ethernet frames over USB between the Realtek device and an
+	  independent Linux netdev on the host. The frames use a dedicated
+	  interface (EP2 BULK IN / EP3 BULK OUT).
+
 config NAN
 	bool "NAN (Wi-Fi Aware)"
 

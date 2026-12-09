@@ -121,7 +121,11 @@ static void example_ssl_server_thread(void *param)
 		goto exit;
 	}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	if ((ret = mbedtls_pk_parse_key(&server_pk, (const unsigned char *) mbedtls_test_srv_key, mbedtls_test_srv_key_len, NULL, 0)) != 0) {
+#else
 	if ((ret = mbedtls_pk_parse_key(&server_pk, (const unsigned char *) mbedtls_test_srv_key, mbedtls_test_srv_key_len, NULL, 0, NULL, NULL)) != 0) {
+#endif
 		RTK_LOGS(NOTAG, RTK_LOG_ERROR, " failed\n  ! mbedtls_pk_parse_key returned %d\n\n", ret);
 		goto exit;
 	}

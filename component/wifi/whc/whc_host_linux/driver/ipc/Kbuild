@@ -46,7 +46,8 @@ whc-ipc-objs := ./driver/netdev/whc_host_wiphy.o \
 		./driver/ipc/whc_ipc_host_xmit.o \
 		./driver/ipc/whc_ipc_host_msg.o \
 		./driver/ipc/whc_ipc_host_mem.o \
-		./driver/ipc/ameba_wificfg.o
+		./driver/ipc/ameba_wificfg.o \
+		./driver/ipc/ameba_wifi_country_code_table_usrcfg.o
 
 ifeq ($(CONFIG_WHC_CMD_PATH),y)
 ccflags-y += -DCONFIG_WHC_CMD_PATH

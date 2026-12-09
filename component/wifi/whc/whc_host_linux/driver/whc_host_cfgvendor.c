@@ -132,6 +132,16 @@ static int whc_host_cfgvendor_nan_set_nik_cache(struct wiphy *wiphy,
 static int whc_host_cfgvendor_nandow_entry(struct wiphy *wiphy,
 		struct wireless_dev *wdev, const void *data, int len)
 {
+	const u8 *cmd = (const u8 *)data;
+	char cc[3] = {0};
+
+	/* country table is on host: do the lookup here, then forward regd_info to device */
+	if (cmd && len >= NANDOW_PARA_OFS + 2 && cmd[0] == NANDOW_COUNTRY_CODE && (cmd[1] & NANDOW_TYPE_SET)) {
+		memcpy(cc, &cmd[NANDOW_PARA_OFS], 2);
+		whc_host_set_country_code(cc);
+		return 0;
+	}
+
 	whc_host_nan_cfgvendor_cmd(NAN_SUBCMD_CUSTOMER_NANDOW, data, len);
 
 	return 0;

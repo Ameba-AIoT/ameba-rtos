@@ -7,11 +7,15 @@
 /* Includes ------------------------------------------------------------------*/
 
 #include "usbd.h"
-#include "usbd_uvc.h"
+#include "usbd_uvc_priv.h"
 #include "usbd_video.h"
 #include "usb_video.h"
 
 /* Private defines -----------------------------------------------------------*/
+
+#define USBD_UVC_DESC_FORMAT_NUM      5U    /* Format descriptors in the usbd_uvc_desc template, in uvcd_formats order */
+#define USBD_UVC_VS_HEADER_FIXED_LEN  13U   /* VS input header without bmaControls */
+#define USBD_UVC_FRAME_FIXED_LEN      26U   /* Frame descriptor without dwFrameInterval[] */
 
 /* Private types -------------------------------------------------------------*/
 
@@ -694,6 +698,133 @@ const u32 uvcd_nformats = sizeof(uvcd_formats) / sizeof(uvcd_formats[0]);
 
 /* Private functions ---------------------------------------------------------*/
 
+static void usbd_uvc_desc_put_u32(u8 *p, u32 val)
+{
+	p[0] = (u8)val;
+	p[1] = (u8)(val >> 8);
+	p[2] = (u8)(val >> 16);
+	p[3] = (u8)(val >> 24);
+}
+
 /* Exported functions --------------------------------------------------------*/
+
+/* Frame size as reported in PROBE/COMMIT dwMaxVideoFrameSize (usbd_uvc_event.c) */
+u32 usbd_uvc_desc_frame_size(u32 fcc, u32 width, u32 height)
+{
+	if (fcc == USBD_UVC_FORMAT_TYPE_YUY2) {
+		return width * height * USBD_UVC_YUY2_BPP;
+	}
+	if (fcc == USBD_UVC_FORMAT_TYPE_NV12) {
+		return (width * height * USBD_UVC_NV12_SIZE_NUM) / USBD_UVC_NV12_SIZE_DEN;
+	}
+	return width * height;
+}
+
+u16 usbd_uvc_desc_build(u8 *buf, u16 buf_len, const usbd_uvc_format_info_t *formats, u32 nformats)
+{
+	const u8 *src = usbd_uvc_desc;
+	u16 src_len = (u16)usbd_uvc_desc_size;
+	u16 fmt_off[USBD_UVC_DESC_FORMAT_NUM];
+	u16 hdr = 0U, tail = 0U, len, i;
+	u32 nfmt = 0U, f, t, j, n, cnt;
+	u8 in_vs = 0U;
+
+	/* Locate the VS input header, the format descriptors and the color matching descriptor in the template */
+	for (i = 0U; (i + 6U) < src_len; i = (u16)(i + src[i])) {
+		if (src[i] == 0U) {
+			return 0U;
+		}
+		if (src[i + 1U] == USB_DESC_TYPE_INTERFACE) {
+			in_vs = (src[i + 6U] == USB_VIDEO_SUBCLASS_VIDEOSTREAMING) ? 1U : 0U;
+		} else if ((in_vs != 0U) && (src[i + 1U] == USB_DESC_TYPE_CS_INTERFACE)) {
+			if (src[i + 2U] == USBD_UVC_VS_INPUT_HEADER) {
+				hdr = i;
+			} else if ((src[i + 2U] == USBD_UVC_VS_FORMAT_UNCOMPRESSED) || (src[i + 2U] == USBD_UVC_VS_FORMAT_MJPEG) ||
+					   (src[i + 2U] == USBD_UVC_VS_FORMAT_FRAME_BASED)) {
+				if (nfmt < USBD_UVC_DESC_FORMAT_NUM) {
+					fmt_off[nfmt++] = i;
+				}
+			} else if (src[i + 2U] == USBD_UVC_VS_COLORFORMAT) {
+				tail = i;
+			}
+		}
+	}
+	if ((hdr == 0U) || (tail == 0U) || (nfmt != USBD_UVC_DESC_FORMAT_NUM) || (nformats == 0U) || (nformats > nfmt)) {
+		return 0U;
+	}
+
+	/* Everything up to the VS input header, then the header with one zero bmaControls entry per format */
+	len = (u16)(hdr + USBD_UVC_VS_HEADER_FIXED_LEN + nformats);
+	if (len > buf_len) {
+		return 0U;
+	}
+	usb_os_memcpy(buf, src, (u32)(hdr + USBD_UVC_VS_HEADER_FIXED_LEN));
+	usb_os_memset(&buf[hdr + USBD_UVC_VS_HEADER_FIXED_LEN], 0U, nformats);
+	buf[hdr] = (u8)(USBD_UVC_VS_HEADER_FIXED_LEN + nformats);
+	buf[hdr + 3U] = (u8)nformats;
+
+	for (f = 0U; f < nformats; f++) {
+		for (t = 0U; (t < nfmt) && (uvcd_formats[t].fcc != formats[f].fcc); t++) {
+		}
+		for (n = 0U; (formats[f].frames != NULL) && (formats[f].frames[n].width != 0U); n++) {
+		}
+		if ((t == nfmt) || (n == 0U) || ((u32)len + src[fmt_off[t]] > buf_len)) {
+			return 0U;
+		}
+		/* Format descriptor; its template frame descriptor follows it */
+		usb_os_memcpy(&buf[len], &src[fmt_off[t]], src[fmt_off[t]]);
+		buf[len + 3U] = (u8)(f + 1U);   /* bFormatIndex */
+		buf[len + 4U] = (u8)n;          /* bNumFrameDescriptors */
+		len = (u16)(len + src[fmt_off[t]]);
+		i = (u16)(fmt_off[t] + src[fmt_off[t]]);
+
+		for (j = 0U; j < n; j++) {
+			const usbd_uvc_frame_info_t *frame = &formats[f].frames[j];
+			u8 *p = &buf[len];
+
+			for (cnt = 0U; (cnt < USBD_UVC_FRAME_INTERVAL_CNT) && (frame->intervals[cnt] != 0U); cnt++) {
+			}
+			/* intervals[] must end with 0, see usbd_uvc_streaming_process_data() */
+			if ((cnt == 0U) || (cnt == USBD_UVC_FRAME_INTERVAL_CNT) || ((u32)len + USBD_UVC_FRAME_FIXED_LEN + cnt * 4U > buf_len)) {
+				return 0U;
+			}
+			usb_os_memcpy(p, &src[i], USBD_UVC_FRAME_FIXED_LEN);
+			p[0] = (u8)(USBD_UVC_FRAME_FIXED_LEN + cnt * 4U);   /* bLength */
+			p[3] = (u8)(j + 1U);                                /* bFrameIndex */
+			p[5] = (u8)frame->width;
+			p[6] = (u8)(frame->width >> 8);
+			p[7] = (u8)frame->height;
+			p[8] = (u8)(frame->height >> 8);
+			if (src[i + 2U] == USBD_UVC_VS_FRAME_FRAME_BASED) {
+				usbd_uvc_desc_put_u32(&p[17], frame->intervals[0]);   /* dwDefaultFrameInterval */
+				p[21] = (u8)cnt;                                      /* bFrameIntervalType */
+			} else {
+				usbd_uvc_desc_put_u32(&p[17], usbd_uvc_desc_frame_size(formats[f].fcc, frame->width, frame->height));
+				usbd_uvc_desc_put_u32(&p[21], frame->intervals[0]);
+				p[25] = (u8)cnt;
+			}
+			for (t = 0U; t < cnt; t++) {
+				usbd_uvc_desc_put_u32(&p[USBD_UVC_FRAME_FIXED_LEN + t * 4U], frame->intervals[t]);
+			}
+			len = (u16)(len + p[0]);
+		}
+	}
+
+	/* VS wTotalLength covers the class-specific VS descriptors, up to and including color matching */
+	t = (u32)len + src[tail] - hdr;
+	buf[hdr + 4U] = (u8)t;
+	buf[hdr + 5U] = (u8)(t >> 8);
+
+	/* Color matching, VS alternate setting 1 and its endpoint */
+	if ((u32)len + (src_len - tail) > buf_len) {
+		return 0U;
+	}
+	usb_os_memcpy(&buf[len], &src[tail], (u32)(src_len - tail));
+	len = (u16)(len + (src_len - tail));
+	buf[USB_CFG_DESC_OFFSET_TOTAL_LEN] = (u8)len;
+	buf[USB_CFG_DESC_OFFSET_TOTAL_LEN + 1U] = (u8)(len >> 8);
+
+	return len;
+}
 
 #endif

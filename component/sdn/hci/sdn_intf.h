@@ -13,10 +13,11 @@
 
 enum sdn_protocol_type {
 	SDN_INTF_BT = 0,	/* KEEP it is 0 */
+	SDN_INTF_24G,
 	SDN_INTF_154,
+	/* Following is for internal use */
 	SDN_INTF_COEX,
 	SDN_INTF_CTRL,
-	SDN_INTF_PROTOCOL_MAX,
 };
 
 enum sdn_intf_status {
@@ -73,8 +74,8 @@ struct sdn_intf_task {
 bool sdn_enable(void);
 uint32_t sdn_h2c(uint8_t protocol, uint8_t type, void *pdata, uint16_t len);
 void sdn_disable(void);
-void sdn_add_protocol(uint8_t protocol);
-void sdn_remove_protocol(uint8_t protocol);
+void sdn_add_protocol(uint8_t protocol, uint8_t sub);
+void sdn_remove_protocol(uint8_t protocol, uint8_t sub);
 void sdn_set_mp(bool is_mp);
 void sdn_bridge_open(bool to_loguart);
 void sdn_bridge_close(void);

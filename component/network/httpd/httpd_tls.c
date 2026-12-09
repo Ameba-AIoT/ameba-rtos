@@ -63,7 +63,11 @@ int httpd_tls_setup_init(const char *server_cert, const char *server_key, const 
 		goto exit;
 	}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	if ((ret = mbedtls_pk_parse_key(&httpd_key, (const unsigned char *) server_key, strlen(server_key) + 1, NULL, 0)) != 0) {
+#else
 	if ((ret = mbedtls_pk_parse_key(&httpd_key, (const unsigned char *) server_key, strlen(server_key) + 1, NULL, 0, NULL, NULL)) != 0) {
+#endif
 		httpd_log("\n[HTTPD] ERROR: mbedtls_pk_parse_key %d\n", ret);
 		ret = -1;
 		goto exit;

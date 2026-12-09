@@ -24,7 +24,7 @@ void rtk_bt_mp_power_on(void)
 {
 	hci_set_mp(true);
 #ifdef CONFIG_BT_SDN
-	sdn_host_enable(SDN_INTF_BT);
+	sdn_host_enable(SDN_INTF_BT, 0);
 	sdn_host_set_mp(true);
 #else
 	if (hci_controller_open()) {
@@ -47,7 +47,7 @@ void rtk_bt_mp_power_off(void)
 {
 #ifdef CONFIG_BT_SDN
 	sdn_host_set_mp(false);
-	sdn_host_disable(SDN_INTF_BT);
+	sdn_host_disable(SDN_INTF_BT, 0);
 #else
 	/* just power off controller, uart & transport are already closed & freed */
 	hci_controller_close();

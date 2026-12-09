@@ -1,20 +1,8 @@
-/**
-  ******************************************************************************
-  * @file    wifi_api.h
-  * @author
-  * @version
-  * @date
-  * @brief   This file provides user interface for Wi-Fi station and AP mode configuration
-  *             base on the functionalities provided by Realtek Wi-Fi driver.
-  ******************************************************************************
-  * @attention
-  *
-  * This module is a confidential and proprietary property of RealTek and
-  * possession or use of this module requires written permission of RealTek.
-  *
-  * Copyright(c) 2024, Realtek Semiconductor Corporation. All rights reserved.
-  ******************************************************************************
-  */
+/*
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #ifndef __WIFI_API_H
 #define __WIFI_API_H

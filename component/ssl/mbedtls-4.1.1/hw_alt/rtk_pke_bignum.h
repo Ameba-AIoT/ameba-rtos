@@ -15,16 +15,21 @@
 #ifndef RTK_PKE_BIGNUM_H
 #define RTK_PKE_BIGNUM_H
 
-#include "mbedtls/private/bignum.h"
+#include <stddef.h>
+#include <stdint.h>
+
+/* Return codes of rtk_pke_exp_mod_le(). */
+#define RTK_PKE_EXP_MOD_DONE            0   /* X written */
+#define RTK_PKE_EXP_MOD_NOT_ACCEPTED    1   /* operands out of range or engine error: run the software path */
 
 /**
  * @brief  Compute X = A^E mod N on the PKE engine.
- * @retval 0                                 Done in hardware.
- * @retval MBEDTLS_ERR_MPI_NOT_ACCEPTABLE    Operands out of the engine's range;
- *                                           the caller must run the software path.
- * @retval other MBEDTLS_ERR_MPI_*           Hard failure.
+ * @note   Plain little-endian byte strings, so this file needs no mbedTLS header (the mbedtls_mpi side stays in
+ *         the RTK hunk of tf-psa-crypto/drivers/builtin/src/bignum.c). The caller guarantees N odd and A < N.
+ * @param  X      Output, n_len bytes.
+ * @retval RTK_PKE_EXP_MOD_DONE / RTK_PKE_EXP_MOD_NOT_ACCEPTED
  */
-int rtk_pke_mpi_exp_mod(mbedtls_mpi *X, const mbedtls_mpi *A,
-						const mbedtls_mpi *E, const mbedtls_mpi *N);
+int rtk_pke_exp_mod_le(uint8_t *X, const uint8_t *A, size_t a_len, const uint8_t *E, size_t e_len,
+					   const uint8_t *N, size_t n_len);
 
 #endif /* RTK_PKE_BIGNUM_H */

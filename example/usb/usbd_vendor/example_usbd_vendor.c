@@ -23,13 +23,6 @@
 #define VENDOR_ISOC_OUT_EP                        0x02U
 #define VENDOR_INTR_IN_EP                         0x84U
 #define VENDOR_INTR_OUT_EP                        0x05U
-#elif defined (CONFIG_AMEBAL2)
-#define VENDOR_BULK_IN_EP                         0x84U
-#define VENDOR_BULK_OUT_EP                        0x04U
-#define VENDOR_ISOC_IN_EP                         0x81U
-#define VENDOR_ISOC_OUT_EP                        0x01U
-#define VENDOR_INTR_IN_EP                         0x82U
-#define VENDOR_INTR_OUT_EP                        0x02U
 #else
 #define VENDOR_BULK_IN_EP                         0x81U
 #define VENDOR_BULK_OUT_EP                        0x02U
@@ -103,10 +96,6 @@ static usbd_config_t vendor_cfg = {
 	/*DFIFO total 1024 DWORD, resv 12 DWORD for DMA addr and EP0 fixed 32 DWORD*/
 	.rx_fifo_depth = 340U,
 	.ptx_fifo_depth = {0U, 256U, 0U, 256U, 128U, },
-#elif defined (CONFIG_AMEBAL2)
-	/*DFIFO total 1024 DWORD, resv 11 DWORD for DMA addr and EP0 fixed 32 DWORD*/
-	.rx_fifo_depth = 405U,
-	.ptx_fifo_depth = {256U, 256U, 32U, 32U},
 #elif defined (CONFIG_AMEBAPRO3)
 	/*DFIFO total 2232 DWORD, resv 8 DWORD for DMA addr and EP0 fixed 256 DWORD*/
 	.rx_fifo_depth = 1424U,

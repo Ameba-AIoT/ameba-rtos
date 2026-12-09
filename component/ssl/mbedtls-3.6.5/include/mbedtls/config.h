@@ -21,6 +21,11 @@
 #include "platform_autoconf.h"
 #include "platform_stdlib.h"
 
+/* 3.x is used with the legacy crypto API only; the PSA branch (CONFIG_MBEDTLS_USE_LEGACY_API=n) needs mbedTLS 4.x. */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+#error "mbedTLS 3.x supports the legacy API only (PSA is not supported): set CONFIG_MBEDTLS_USE_LEGACY_API=y"
+#endif
+
 /*
  * we select different Mbedtls configuration files according to different target.
  */
@@ -54,10 +59,6 @@
 #endif
 #else
 #undef MBEDTLS_SSL_PROTO_TLS1_3
-#endif
-
-#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API) && !defined(MBEDTLS_PSA_CRYPTO_C)
-#define MBEDTLS_PSA_CRYPTO_C
 #endif
 
 #if defined(CONFIG_WPAN_THREAD_EN) && CONFIG_WPAN_THREAD_EN

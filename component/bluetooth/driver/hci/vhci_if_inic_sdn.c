@@ -18,11 +18,11 @@ static bool is_inic_vendor_cmd(uint16_t opcode)
 
 	switch (opcode) {
 	case BT_HCI_CMD_VS_BT_ON:
-		status = sdn_host_enable(SDN_INTF_BT) ? 0 : 1;
+		status = sdn_host_enable(SDN_INTF_BT, 0) ? 0 : 1;
 		BT_LOGA("BT INIC Open\r\n");
 		break;
 	case BT_HCI_CMD_VS_BT_OFF:
-		sdn_host_disable(SDN_INTF_BT);
+		sdn_host_disable(SDN_INTF_BT, 0);
 		BT_LOGA("BT INIC Close\r\n");
 		break;
 	default:
@@ -49,7 +49,7 @@ void bt_inic_recv_from_host(uint8_t type, uint8_t *pdata, uint32_t len)
 
 	if (!sdn_host_is_enabled()) {
 		BT_LOGA("Controller is off now, Power on.\r\n", type);
-		sdn_host_enable(SDN_INTF_BT); // auto power on
+		sdn_host_enable(SDN_INTF_BT, 0); // auto power on
 	}
 	sdn_host_send(SDN_MSG_PROTOCOL(type), SDN_MSG_TYPE(type), pdata, len);
 }

@@ -1346,6 +1346,9 @@ static struct chplan_regd chplan_regd_map[] = {
 	CHPLAN_REGD_ENT(0x7F, &rtl_regd_7F)     /* Word wide */
 };
 
+
+static struct rtw_country_code_table regd_table;
+
 static struct ieee80211_regdomain *_whc_host_regd_get(u8 chplan)
 {
 	struct chplan_regd *map = NULL;
@@ -1381,7 +1384,74 @@ static void _whc_host_regd_set_dfs_offload(struct wiphy *wiphy)
 	}
 }
 
-static void _whc_host_regd_set_country_code(struct wiphy *wiphy, u8 *country)
+void whc_host_save_regd_info(u8 *cc, u8 chplan, u8 pwr_lmt)
+{
+	memcpy(regd_table.char2, cc, sizeof(regd_table.char2));
+	regd_table.channel_plan = chplan;
+	regd_table.pwr_lmt = pwr_lmt;
+}
+
+int whc_host_get_regd_info(struct rtw_country_code_table *table)
+{
+	if (table == NULL) {
+		dev_err(global_idev.pwhc_dev, "%s: input is NULL.\n", __func__);
+		return -EINVAL;
+	}
+
+	memcpy(table, &regd_table, sizeof(regd_table));
+	if ((table->char2[0] == 0xff) && (table->char2[1] == 0xff)) {
+		table->char2[0] = '0';
+		table->char2[1] = '0';
+	}
+
+	return 0;
+}
+
+/* country table is on host: look up and send the result to device */
+int whc_host_set_regd_info_from_country_code(char *cc)
+{
+	struct rtw_regd_info info = {0};
+
+	info.country_code[0] = toupper(cc[0]);
+	info.country_code[1] = toupper(cc[1]);
+	if (!wifi_get_regd_info_from_cc_table(info.country_code, &info.channel_plan, &info.pwr_lmt)) {
+		dev_err(global_idev.pwhc_dev, "%s: country %c%c invalid\n", __func__, cc[0], cc[1]);
+		return -EINVAL;
+	}
+
+	return whc_host_set_regd(&info);
+}
+
+/* call before every wifi on, device applies it in wifi_on. Priority: user country > efuse country > efuse chplan */
+void whc_host_set_regd_info_from_config(void)
+{
+	struct rtw_efuse_regd efuse;
+	struct rtw_regd_info info = {0};
+	u8 *cc = global_idev.wifi_user_config.country_code;
+
+	if (!cc[0] || !cc[1]) {
+		memset(&efuse, 0xff, sizeof(efuse));
+		whc_host_get_efuse_regd(&efuse);
+		if ((efuse.country_code[0] == 0xff) || (efuse.country_code[1] == 0xff)) {
+			/* device checks the chplan, WW if invalid */
+			memset(info.country_code, 0xff, sizeof(info.country_code));
+			info.channel_plan = efuse.channel_plan;
+			info.by_chplan = 1;
+			whc_host_set_regd(&info);
+			return;
+		}
+		cc = efuse.country_code;
+	}
+
+	if (whc_host_set_country_code((char *)cc) == -EINVAL) {
+		memcpy(info.country_code, "00", sizeof(info.country_code));
+		info.channel_plan = 0x17;
+		info.pwr_lmt = TXPWR_LMT_WW;
+		whc_host_set_regd(&info);
+	}
+}
+
+static void whc_host_set_regd_info_and_sync_wiphy(struct wiphy *wiphy, u8 *country)
 {
 	int ret = 0;
 	struct rtw_country_code_table table;
@@ -1413,6 +1483,7 @@ int whc_host_regd_update(struct rtw_country_code_table *ptab)
 	struct ieee80211_regdomain *regd = NULL;
 	struct wiphy *wiphy = global_idev.pwiphy_global;
 
+	whc_host_save_regd_info(ptab->char2, ptab->channel_plan, ptab->pwr_lmt);
 	regd = _whc_host_regd_get(ptab->channel_plan);
 	memcpy((void *)&regd->alpha2[0], &ptab->char2[0], 2);
 	/* no DFS_OFFLOAD refresh here: this runs in the event work, and the device 802.11d country
@@ -1439,7 +1510,7 @@ void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *requ
 	case NL80211_REGDOM_SET_BY_DRIVER:
 	case NL80211_REGDOM_SET_BY_CORE:
 	case NL80211_REGDOM_SET_BY_COUNTRY_IE:
-		_whc_host_regd_set_country_code(wiphy, request->alpha2);
+		whc_host_set_regd_info_and_sync_wiphy(wiphy, request->alpha2);
 		break;
 	default:
 		/* do nothing */
@@ -1449,7 +1520,7 @@ void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *requ
 	return;
 }
 
-int whc_host_regd_init(void)
+int whc_host_regd_register(void)
 {
 	struct wiphy *wiphy = global_idev.pwiphy_global;
 	struct rtw_country_code_table table;
@@ -1498,8 +1569,7 @@ int whc_host_regd_init(void)
 		dev_err(global_idev.pwhc_dev, "%s regulatory_set_wiphy_regd_sync_rtnl return %d\n", __func__, ret);
 	}
 
-	/* add reg_notifier to set channel plan by user.
-	because _whc_host_regd_set_country_code must be called after wifi on, whc_host_regd_init assignement should be moved to whc_host_regd_init */
+	/* reg_notifier calls whc_host_set_regd_info_and_sync_wiphy, which needs wifi on, so it is set here */
 	wiphy->reg_notifier = whc_host_regd_notifier;
 
 	return 0;
