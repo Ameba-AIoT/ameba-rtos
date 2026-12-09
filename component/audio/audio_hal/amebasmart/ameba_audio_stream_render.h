@@ -41,6 +41,7 @@ int32_t  ameba_audio_stream_tx_get_htimestamp(Stream *stream, uint32_t *avail, s
 int32_t  ameba_audio_stream_tx_get_position(Stream *stream, uint64_t *rendered_frames, struct timespec *tstamp);
 int32_t  ameba_audio_stream_tx_get_time(Stream *stream, int64_t *now_ns, int64_t *audio_ns);
 int64_t ameba_audio_stream_tx_sport_rendered_frames(Stream *stream);
+uint32_t ameba_audio_stream_tx_sport_interrupt(void *data);
 int64_t ameba_audio_stream_tx_get_frames_written(Stream *stream);
 int64_t ameba_audio_stream_tx_get_trigger_time(Stream *stream);
 void ameba_audio_stream_tx_set_delay_start(Stream *stream, bool should_delay);
