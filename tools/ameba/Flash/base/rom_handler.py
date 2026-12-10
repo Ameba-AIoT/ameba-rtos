@@ -8,6 +8,7 @@ import io
 import os
 import sys
 import time
+from collections import deque
 
 from .errno import *
 from .rtk_utils import *
@@ -33,6 +34,9 @@ StxUsbDataLen = 2048
 StxMaxDataLen = StxBaseLen + StxUsbDataLen
 DEFAULT_TIMEOUT = 0.5
 STX_TIMEOUT = 1
+BAUDCHK_POLL_TIMEOUT = 0.05
+# STX frames queued on AmebaRemoteService ahead of the ROM ACK, see RomHandler._queue_stx()
+REMOTE_STX_QUEUE_DEPTH = 4
 
 FloaderDictionary = "Devices/Floaders"
 
@@ -48,6 +52,8 @@ class RomHandler(object):
         self.stx_packet_no = 1
         self.padding = padding
         self.setting = ameba_obj.setting
+        # STX frames queued on AmebaRemoteService, not yet ACKed by the ROM, see _queue_stx()
+        self._stx_queued = deque()
 
     def get_baudrate_idx(self, rate):
         ''' rom built-in rate table '''
@@ -145,20 +151,25 @@ class RomHandler(object):
 
     def reset(self):
         self.stx_packet_no = 1
+        self.baudset_acked = False
+        self._stx_queued.clear()
 
-    def handshake(self):
+    def handshake(self, check_alive=True, baudset_timeout=DEFAULT_TIMEOUT, retry_count=2):
+        """check_alive=False: the caller already got the ROM NAK, see Ameba.handshake_on_rom_nak().
+        self.baudset_acked tells whether the ROM ACKed BAUDSET, i.e. is in download mode."""
         ret = ErrType.OK
-        self.logger.debug(f"Handshake:{'USB' if self.is_usb else 'UART'}")
+        self.baudset_acked = False
+        self.logger.debug(f"Handshake via {'USB' if self.is_usb else 'UART'}")
         index = self.get_baudrate_idx(self.baudrate)
 
-        if not self.is_usb:
+        if (not self.is_usb) and check_alive:
             ret = self.check_alive()
             if ret != ErrType.OK:
                 self.logger.debug(f"Handshake fail: device not alive")
                 return ret
 
         retry = 0
-        while retry < 2:
+        while retry < retry_count:
             if retry > 0:
                 self.logger.debug(f"Handshake retry {retry}#")
 
@@ -170,8 +181,9 @@ class RomHandler(object):
                 _bytes.append(index)
                 cmd = bytearray(_bytes)
 
-                ret = self.send_request(cmd, 2, DEFAULT_TIMEOUT)
+                ret = self.send_request(cmd, 2, baudset_timeout)
                 if ret == ErrType.OK:
+                    self.baudset_acked = True
                     self.logger.debug(f"BAUDSET ok")
                 elif ret == ErrType.DEV_LENGTH:
                     self.logger.debug(f"Device not in rom download mode")
@@ -183,12 +195,14 @@ class RomHandler(object):
                 if self.is_usb:
                     break
 
-                ret = self.ameba.switch_baudrate(self.baudrate, self.setting.baudrate_switch_delay_in_second)
+                # The ROM switches right after the ACK is sent (xmodem_handshake()), BAUDCHK is
+                # polled with a short timeout instead of a fixed baudrate switch delay
+                ret = self.ameba.switch_baudrate(self.baudrate, 0)
                 if ret != ErrType.OK:
                     continue
 
                 self.logger.debug(f"BAUDCHK")
-                ret = self.send_request(BAUDCHK.to_bytes(1, byteorder="little"), 1, DEFAULT_TIMEOUT)
+                ret = self.poll_baudchk()
                 if ret == ErrType.OK:
                     self.logger.debug("BAUDCHK ok")
                     break
@@ -223,6 +237,23 @@ class RomHandler(object):
         else:
             self.logger.debug(f"Handshake fail: {ret}")
 
+        return ret
+
+    def poll_baudchk(self):
+        """Send BAUDCHK until ACK, within the former baudrate switch delay plus DEFAULT_TIMEOUT.
+        An early BAUDCHK lost during the switch is ignored by the ROM (bytes received while
+        switching are dropped as garbage, the ROM goes back to sending NAK and the handshake)."""
+        deadline = time.monotonic() + self.setting.baudrate_switch_delay_in_second + DEFAULT_TIMEOUT
+        ret = ErrType.SYS_UNKNOWN
+        while time.monotonic() < deadline:
+            self.serial_port.flushInput()
+            self.ameba.write_bytes(BAUDCHK.to_bytes(1, byteorder="little"))
+            ret, ch = self.ameba.read_bytes(BAUDCHK_POLL_TIMEOUT)
+            if ret == ErrType.OK:
+                if ch[0] == ACK:
+                    return ErrType.OK
+                ret = ErrType.SYS_PROTO
+                self.logger.debug(f"BAUDCHK: unexpected response 0x{ch.hex()}")
         return ret
 
     def normalize_log_bytes(self, data: bytes) -> str:
@@ -314,8 +345,7 @@ class RomHandler(object):
 
         return ret
 
-    def transfer(self, address, data_bytes):
-        self.logger.debug(f"STX {self.stx_packet_no}#: addr={hex(address)}")
+    def _build_stx(self, address, data_bytes):
         stx_data = [STX]
         stx_data.append(self.stx_packet_no & 0xFF)
         stx_data.append((~self.stx_packet_no) & 0xFF)
@@ -327,6 +357,19 @@ class RomHandler(object):
 
         checksum = sum(stx_bytes[3:]) % 256
         stx_bytes += checksum.to_bytes(1, byteorder="little")
+        return stx_bytes
+
+    def _use_stx_queue(self):
+        # AmebaRemoteService write queue with a per frame ACK byte: the server writes the next STX frame as
+        # soon as it reads the ROM ACK of the one before, without the client round trip
+        return (not self.is_usb) and getattr(self.serial_port, "supports_write_queue_ack", False)
+
+    def transfer(self, address, data_bytes):
+        self.logger.debug(f"STX {self.stx_packet_no}#: addr={hex(address)}")
+        stx_bytes = self._build_stx(address, data_bytes)
+
+        if self._use_stx_queue():
+            return self._queue_stx(stx_bytes)
 
         ret = self.send_request(stx_bytes, len(stx_bytes), STX_TIMEOUT)
         if ret == ErrType.OK:
@@ -337,11 +380,88 @@ class RomHandler(object):
 
         return ret
 
+    def _queue_stx(self, stx_bytes):
+        """Queue an STX frame on AmebaRemoteService, keeping at most REMOTE_STX_QUEUE_DEPTH of them not ACKed.
+        The server still writes one frame at a time, right after the ROM ACK of the one before, as the ROM
+        xmodem receives one frame at a time."""
+        if self.ameba.is_cancelled():
+            return ErrType.SYS_CANCEL
+        try:
+            if not self._stx_queued:
+                self.serial_port.flushInput()
+            self.serial_port.queue_write(bytes(stx_bytes), ack=ACK)
+        except Exception as err:
+            self.logger.debug(f"Queue STX exception: {err}")
+            return ErrType.SYS_CANCEL if self.ameba.is_cancelled() else ErrType.SYS_IO
+        self._stx_queued.append(stx_bytes)
+        self.stx_packet_no += 1
+        if len(self._stx_queued) >= REMOTE_STX_QUEUE_DEPTH:
+            return self._wait_stx_queued(len(self._stx_queued) - REMOTE_STX_QUEUE_DEPTH + 1)
+        return ErrType.OK
+
+    def _wait_stx_queued(self, count=None):
+        """Wait the ROM ACK of the oldest count queued STX frames (all by default). On any other response (NAK,
+        boot log, ...) or none, the server dropped the frames queued after: reset its queue and resend them from
+        the first one without ACK with send_request(), stop and wait as before. A frame the ROM already took is
+        ACKed and dropped again by the ROM (frame number below the expected one), so resending it is safe."""
+        port = self.serial_port
+        count = len(self._stx_queued) if count is None else count
+        while count > 0 and self._stx_queued:
+            deadline = time.monotonic() + STX_TIMEOUT
+            byte = None
+            try:
+                while not self.ameba.is_cancelled():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    byte, stopped = port.queue_read_response(min(remaining, 0.1))
+                    if (byte is not None) or stopped:
+                        break
+            except Exception as err:
+                self.logger.debug(f"Queued STX response exception: {err}")
+                self._stx_queued.clear()
+                return ErrType.SYS_CANCEL if self.ameba.is_cancelled() else ErrType.SYS_IO
+            if self.ameba.is_cancelled():
+                self._stx_queued.clear()
+                return ErrType.SYS_CANCEL
+            if byte == ACK:
+                self._stx_queued.popleft()
+                count -= 1
+                continue
+
+            resend = list(self._stx_queued)
+            self._stx_queued.clear()
+            try:
+                port.queue_reset()
+            except Exception as err:
+                self.logger.debug(f"Queue reset exception: {err}")
+                return ErrType.SYS_IO
+            self.logger.debug(f"Queued STX response {'timeout' if byte is None else hex(byte)}, resend {len(resend)} frames")
+            for stx_bytes in resend:
+                ret = self.send_request(stx_bytes, len(stx_bytes), STX_TIMEOUT)
+                if ret != ErrType.OK:
+                    self.logger.debug(f"STX {stx_bytes[1]}# resend fail: {ret}")
+                    return ret
+            return ErrType.OK
+        return ErrType.OK
+
     def end_transfer(self):
+        # All STX frames must be ACKed before EOT: the ROM boots the floader on it
+        if self._stx_queued:
+            ret = self._wait_stx_queued()
+            if ret != ErrType.OK:
+                return ret
         self.logger.debug(f"EOT")
         return self.send_request(EOT.to_bytes(1, byteorder="little"), 1, DEFAULT_TIMEOUT)
 
     def abort(self):
+        # Drop the STX frames still queued on the server, so that ESC is the next byte on the wire
+        if self._stx_queued:
+            self._stx_queued.clear()
+            try:
+                self.serial_port.queue_reset()
+            except Exception as err:
+                self.logger.debug(f"Queue reset exception: {err}")
         self.logger.debug(f"ESC")
         self.send_request(ESC.to_bytes(1, byteorder="little"), 1, DEFAULT_TIMEOUT)
 

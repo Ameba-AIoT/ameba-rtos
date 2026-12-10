@@ -74,6 +74,9 @@ if(CONFIG_USBH_MSC)
     ameba_list_append(private_sources
         ${USBH_CLASS_DIR}/msc/usbh_msc.c
         ${USBH_CLASS_DIR}/msc/usbh_msc_scsi.c
+    )
+    # FatFs disk I/O glue of the SDK VFS; a platform without it binds usbh_msc_read/write to its own disk layer
+    ameba_list_append_if(CONFIG_VFS_USB_HOST private_sources
         ${USBH_CLASS_DIR}/msc/usbh_msc_disk.c
     )
 endif()

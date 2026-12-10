@@ -75,8 +75,11 @@
  *   YUY2  @ 1080p 30 fps : not listed — exceeds USB 2.0 HS bandwidth (~480 Mbps theoretical);
  *                            1080p YUY2 @ 30 fps requires ~950 Mbps; use MJPEG or H264 instead.
  * Note: Increase this value if an oversize error occurs; Ensure the target hardware has
- *       sufficient heap memory for this buffer. */
+ *       sufficient heap memory for this buffer. A build may override it, e.g. for a board
+ *       without PSRAM. */
+#ifndef USBH_UVC_FRAME_BUF_SIZE
 #define USBH_UVC_FRAME_BUF_SIZE                    (170 * 1024)
+#endif
 
 /* Most cameras have a single video stream interface, so use default 0.
  * If the camera supports dual streams, set this to 0 or 1.
@@ -362,11 +365,6 @@ static const usbh_config_t usbh_cfg = {
 #elif defined(CONFIG_RLE1509)
 	/*FIFO total 1024 DWORD, resv 48 DWORD */
 	.rx_fifo_depth = 464U,
-	.nptx_fifo_depth = 256U,
-	.ptx_fifo_depth = 256U,
-#elif defined (CONFIG_AMEBAL2)
-	/*FIFO total depth is 1024 DWORD, reserve 11 DWORD for DMA addr*/
-	.rx_fifo_depth = 501U,
 	.nptx_fifo_depth = 256U,
 	.ptx_fifo_depth = 256U,
 #elif defined (CONFIG_AMEBAPRO3)
