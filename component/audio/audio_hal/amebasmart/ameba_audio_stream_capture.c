@@ -611,11 +611,7 @@ Stream *ameba_audio_stream_rx_init(uint32_t device, StreamConfig config)
 		cstream->stream.sport_compare_val *= 2;
 	}
 
-	uint32_t irq = ameba_audio_get_sport_irq(cstream->stream.sport_dev_num);
-	InterruptDis(irq);
-	InterruptUnRegister(irq);
-	InterruptRegister((IRQ_FUN)ameba_audio_stream_rx_sport_interrupt, irq, (uint32_t)cstream, 4);
-	InterruptEn(irq, 4);
+	ameba_audio_sport_irq_attach(&cstream->stream);
 
 	return &cstream->stream;
 }
@@ -1059,6 +1055,7 @@ void ameba_audio_stream_rx_close(Stream *stream)
 			GDMA_ChnlFree(extra_sp_rxgdma_initstruct.GDMA_Index, extra_sp_rxgdma_initstruct.GDMA_ChNum);
 		}
 
+		ameba_audio_sport_irq_detach(&cstream->stream);
 		AUDIO_SP_Deinit(cstream->stream.sport_dev_num, SP_DIR_RX);
 
 		ameba_audio_reset_audio_ip_status((Stream *)cstream);
