@@ -1,5 +1,4 @@
 import os
-import re
 import sys
 import time
 
@@ -17,9 +16,15 @@ from PySide6.QtWidgets import (
 
 from base.json_utils import JsonUtils
 from base.device_profile import RtkDeviceProfile
+from base.memory_info import MemoryInfo
+from base.version import Version
 from base.rt_settings import RtSettings
 from app.port_progress_widget import PortProgressWidget
 from app.download_worker import DownloadWorker
+from app.detect_layout_worker import DetectLayoutWorker
+
+# Oldest device profile version supported, profiles older than 1.2.0 are converted on load
+MinSupportedDeviceProfileVersion = (1, 1, 0)
 
 
 class MPFlashToolMain(QMainWindow):
@@ -61,16 +66,32 @@ class MPFlashToolMain(QMainWindow):
             self.status_bar.showMessage(image_path)
         else:
             self.status_bar.showMessage("No image selected")
+        self._session_total = 0
+        self._session_success = 0
+        self._session_statistics_label = QLabel()
+        self.status_bar.addPermanentWidget(self._session_statistics_label)
+        self._update_session_statistics_label()
         self.setStatusBar(self.status_bar)
 
         self._saved_ports = None
         self._active_workers = 0
+        self._running_workers = set()
+        self._workers_with_results = set()
+        self._active_batch_log_file = None
+        self._detect_layout_worker = None
+        self._port_slot_map = {}
         self._port_rows = []       # list of (device_str, QCheckBox, QLabel, PortProgressWidget)
+        self.profile_info = None            # currently loaded RtkDeviceProfile
+        self.current_profile_path = ""      # path of the loaded .rdev profile
+        self._profile_json = None           # raw JSON dict of the loaded profile, for write-back
+        self._layout_mandatory_checkboxes = []   # per-row "mandatory" checkboxes of the layout table
+        self._layout_full_erase_checkboxes = []  # per-row "full erase" checkboxes of the layout table
         self._total_timer = None   # QTimer for overall download elapsed time
         self._total_start = 0.0
         self._port_timers = {}     # {row_index: QTimer}
         self._port_starts = {}     # {row_index: start_time}
         self._log_file = None
+        self._version_logged_file = None
         self.setup_connections()
         self.load_settings()
         self.scan_and_populate_devices(filter_ports=self._saved_ports)
@@ -93,7 +114,7 @@ class MPFlashToolMain(QMainWindow):
         self._build_common_tab(common_tab)
         self.main_tab_widget.addTab(common_tab, "Download")
 
-        # ── Configuration Tab (Post Process & FlashProtectionProcess) ─────────
+        # ── Configuration Tab (Post Process) ─────────
         options_tab = QWidget()
         self._build_options_tab(options_tab)
         self.main_tab_widget.addTab(options_tab, "Configuration")
@@ -112,7 +133,7 @@ class MPFlashToolMain(QMainWindow):
         layout.setSpacing(12)
 
         self.profile_line_edit = QLineEdit()
-        self.profile_line_edit.setPlaceholderText("Select a device profile file (.rdev)...")
+        self.profile_line_edit.setPlaceholderText("Select a profile (.rdev)...")
         self.profile_browse_button = QPushButton("Browse")
 
         row_layout = QHBoxLayout()
@@ -130,7 +151,7 @@ class MPFlashToolMain(QMainWindow):
         self.profile_image_table = QTableWidget()
         self.profile_image_table.setColumnCount(6)
         self.profile_image_table.setHorizontalHeaderLabels(
-            ["", "Image Name", "Start Addr (Hex)", "End Addr (Hex)", "Memory Type", "Full Erase"]
+            ["", "Image Name", "Start Addr (Hex)", "End Addr (Hex)", "Partition Type", "Full Erase"]
         )
         self.profile_image_table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.ResizeToContents
@@ -152,7 +173,16 @@ class MPFlashToolMain(QMainWindow):
         )
         self.profile_image_table.verticalHeader().setVisible(False)
         self.profile_image_table.verticalHeader().setDefaultSectionSize(28)
-        self.profile_image_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        # The Layout table is editable: users may tweak Image Name / Address /
+        # Partition Type and toggle the Mandatory / Full Erase checkboxes. The edits
+        # are synced back into self.profile_info before flashing (so the run uses
+        # them) and written back to the profile file on close. Factory Mode locks
+        # editing (see _apply_factory_mode).
+        self.profile_image_table.setEditTriggers(
+            QTableWidget.EditTrigger.DoubleClicked
+            | QTableWidget.EditTrigger.EditKeyPressed
+            | QTableWidget.EditTrigger.AnyKeyPressed
+        )
         self.profile_image_table.horizontalHeader().setStretchLastSection(False)
         layout.addWidget(self.profile_image_table, 1)
 
@@ -176,6 +206,8 @@ class MPFlashToolMain(QMainWindow):
         # Bottom buttons
         bottom_layout = QHBoxLayout()
         self.scan_button = QPushButton("Scan Devices")
+        self.detect_layout_button = QPushButton("Detect Layout")
+        self.detect_layout_button.setVisible(False)
         self.download_button = QPushButton("Download")
 
         left_btn = QHBoxLayout()
@@ -183,12 +215,18 @@ class MPFlashToolMain(QMainWindow):
         left_btn.addWidget(self.scan_button)
         left_btn.addStretch()
 
+        center_btn = QHBoxLayout()
+        center_btn.addStretch()
+        center_btn.addWidget(self.detect_layout_button)
+        center_btn.addStretch()
+
         right_btn = QHBoxLayout()
         right_btn.addStretch()
         right_btn.addWidget(self.download_button)
         right_btn.addStretch()
 
         bottom_layout.addLayout(left_btn)
+        bottom_layout.addLayout(center_btn)
         bottom_layout.addLayout(right_btn)
         main_layout.addLayout(bottom_layout)
 
@@ -278,6 +316,13 @@ class MPFlashToolMain(QMainWindow):
         self.auto_reset_device_with_dtr_rts_checkbox.setChecked(True)
         left_layout.addWidget(self.auto_reset_device_with_dtr_rts_checkbox)
 
+        # Whether a single (merged) image is split by the profile layout so the
+        # all-FF padding between/after partitions is skipped. Persisted in the
+        # Settings General section and shared with the CLI.
+        self.split_single_image_by_layout_checkbox = QCheckBox("Split single image by layout")
+        self.split_single_image_by_layout_checkbox.setChecked(False)
+        left_layout.addWidget(self.split_single_image_by_layout_checkbox)
+
         # left_layout.addSpacing(8)
 
         # ── Save Log + Log Level ───────────────────────────────────────────
@@ -319,22 +364,6 @@ class MPFlashToolMain(QMainWindow):
         )
         self.post_process_combo.setMaximumWidth(280)
         left_layout.addWidget(self.post_process_combo)
-
-        self._lbl_flash_protection = QLabel("Flash Protection Process:")
-        left_layout.addWidget(self._lbl_flash_protection)
-        self.flash_protection_combo = QComboBox()
-        self._flash_protection_items = [
-            ("Try program", RtSettings.FLASH_PROTECTION_PROCESS_TRY),
-            ("Unlock and program", RtSettings.FLASH_PROTECTION_PROCESS_UNLOCK),
-            ("Abort", RtSettings.FLASH_PROTECTION_PROCESS_ABORT),
-        ]
-        for text, data in self._flash_protection_items:
-            self.flash_protection_combo.addItem(text, userData=data)
-        self.flash_protection_combo.setCurrentIndex(
-            self.flash_protection_combo.findData(RtSettings.FLASH_PROTECTION_PROCESS_UNLOCK)
-        )
-        self.flash_protection_combo.setMaximumWidth(280)
-        left_layout.addWidget(self.flash_protection_combo)
 
         top_section.addLayout(left_layout)
         top_section.addStretch()
@@ -388,6 +417,7 @@ class MPFlashToolMain(QMainWindow):
 
     def setup_connections(self):
         self.scan_button.clicked.connect(lambda: self.scan_and_populate_devices())
+        self.detect_layout_button.clicked.connect(self._on_detect_layout_clicked)
         self.download_button.clicked.connect(lambda: self.start_download())
         self.browse_button.clicked.connect(self.browse_image_file)
         self.profile_browse_button.clicked.connect(self.open_profile_file)
@@ -411,26 +441,32 @@ class MPFlashToolMain(QMainWindow):
         filter_ports: 若提供，则只显示其中在当前扫描结果内的端口（用于启动时恢复）。
                       为 None 时不过滤，显示全部扫描结果。
         """
+        checked_ports = {
+            device for device, checkbox, _, _ in self._port_rows
+            if checkbox.isChecked()
+        }
+        had_rows = bool(self._port_rows)
         try:
-            import serial.tools.list_ports
-            all_ports = serial.tools.list_ports.comports()
+            from base import port_scanner
         except ImportError:
             self.status_bar.showMessage("Error: pyserial not installed.")
             return
 
-        RTK_USB_VID = 0x0BDA  # 与 download_handler.py 保持一致
-
         use_usb = self.usb_download_checkbox.isChecked()
-        if use_usb:
-            available_ports = [p for p in all_ports if p.vid == RTK_USB_VID]
-            port_type = "USB"
-        else:
-            available_ports = [p for p in all_ports if p.vid != RTK_USB_VID]
-            port_type = "UART"
+        port_type = port_scanner.PORT_TYPE_USB if use_usb else port_scanner.PORT_TYPE_UART
+        available_ports = port_scanner.scan_serial_ports(port_type)
 
         if filter_ports is not None:
             allowed = set(filter_ports)
             available_ports = [p for p in available_ports if p.device in allowed]
+
+        def port_sort_key(port_info):
+            slot_id = self._port_slot_map.get(port_info.device)
+            if isinstance(slot_id, int) and slot_id > 0:
+                return (0, slot_id, port_scanner.natural_port_key(port_info.device))
+            return (1, 0, port_scanner.natural_port_key(port_info.device))
+
+        available_ports.sort(key=port_sort_key)
 
         # Clear existing rows (preserve the trailing stretch item)
         while self._port_rows_layout.count() > 1:
@@ -440,14 +476,7 @@ class MPFlashToolMain(QMainWindow):
         self._port_rows = []
 
         for port_info in available_ports:
-            desc = port_info.description or ""
-            # Strip trailing " (COMxx)" that duplicates the device name.
-            desc = re.sub(r'\s*\(COM\d+\)\s*$', '', desc, flags=re.IGNORECASE).strip()
-            label = (
-                f"{port_info.device}  ({desc})"
-                if desc and desc.lower() != "n/a"
-                else port_info.device
-            )
+            label = port_scanner.format_port_label(port_info)
 
             row_widget = QWidget()
             # Smaller font so 20 rows fit in the default window height without scrolling.
@@ -458,6 +487,11 @@ class MPFlashToolMain(QMainWindow):
             row_layout.setContentsMargins(4, 0, 4, 0)
 
             checkbox = QCheckBox(label)
+            if had_rows and port_info.device in checked_ports:
+                checkbox.setChecked(True)
+            slot_id = self._port_slot_map.get(port_info.device)
+            if isinstance(slot_id, int) and slot_id > 0:
+                checkbox.setText(f"[{slot_id:02d}]  {label}")
             checkbox.setFont(row_font)
             timer_label = QLabel("--:--")
             timer_label.setFont(row_font)
@@ -480,6 +514,147 @@ class MPFlashToolMain(QMainWindow):
 
         self.status_bar.showMessage(
             self.image_line_edit.text().strip() or "No image selected"
+        )
+
+    def _on_detect_layout_clicked(self):
+        if self._detect_layout_worker is not None and self._detect_layout_worker.isRunning():
+            return
+
+        if self._active_workers:
+            return
+
+        cn_mode = self.lang_checkbox.isChecked()
+        if not getattr(self, "profile_info", None):
+            QMessageBox.warning(
+                self,
+                "缺少 Profile" if cn_mode else "Missing Profile",
+                "请先加载设备 Profile。" if cn_mode else "Please load a device profile first.",
+            )
+            return
+
+        ports = [device for device, _, _, _ in self._port_rows]
+        if not ports:
+            QMessageBox.warning(
+                self,
+                "无设备" if cn_mode else "No Device",
+                "请先扫描串口设备。" if cn_mode else "Please scan serial devices first.",
+            )
+            return
+
+        try:
+            id_address = int(self.addr_hex_edit.text(), 16)
+        except ValueError:
+            QMessageBox.warning(
+                self,
+                "地址错误" if cn_mode else "Invalid Address",
+                "金板 ID 地址不是有效十六进制数。" if cn_mode
+                else "The golden-board ID address is not a valid hex value.",
+            )
+            return
+
+        if id_address < int(self.profile_info.flash_start_address):
+            QMessageBox.warning(
+                self,
+                "地址错误" if cn_mode else "Invalid Address",
+                "金板 ID 必须烧录在 Flash 地址。" if cn_mode
+                else "The golden-board ID must be stored at a flash address.",
+            )
+            return
+
+        self.detect_layout_button.setEnabled(False)
+        self.scan_button.setEnabled(False)
+        self.download_button.setEnabled(False)
+        self.status_bar.showMessage(
+            (f"正在从 {id_address:#010x} 检测金板布局..."
+             if self.lang_checkbox.isChecked() else
+             f"Detecting golden-board layout at {id_address:#010x}...")
+        )
+
+        self._detect_layout_worker = DetectLayoutWorker(
+            ports=ports,
+            profile_info=self.profile_info,
+            settings=self._build_settings(),
+            id_address=id_address,
+            baudrate=int(self.baudrate_combo.currentText()),
+        )
+        self._detect_layout_worker.layout_detected.connect(self._on_detect_layout_finished)
+        self._detect_layout_worker.finished.connect(self._on_detect_layout_worker_finished)
+        self._detect_layout_worker.start()
+
+    def _on_detect_layout_worker_finished(self):
+        worker = self._detect_layout_worker
+        self._detect_layout_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
+    def _on_detect_layout_finished(self, detected, errors):
+        self.scan_button.setEnabled(True)
+        self.download_button.setEnabled(True)
+        self.detect_layout_button.setEnabled(
+            not self.factory_mode_checkbox.isChecked()
+        )
+
+        slot_counts = {}
+        for slot_id in detected.values():
+            slot_counts[slot_id] = slot_counts.get(slot_id, 0) + 1
+        duplicate_slots = sorted(
+            slot_id for slot_id, count in slot_counts.items() if count > 1
+        )
+        if duplicate_slots:
+            cn_mode = self.lang_checkbox.isChecked()
+            slots = ", ".join(str(slot_id) for slot_id in duplicate_slots)
+            QMessageBox.warning(
+                self,
+                "布局检测失败" if cn_mode else "Layout Detection Failed",
+                (f"检测到重复金板编号：{slots}。映射未保存。"
+                 if cn_mode else
+                 f"Duplicate golden-board IDs detected: {slots}. The mapping was not saved."),
+            )
+            self.status_bar.showMessage(
+                "检测布局失败：金板编号重复。" if cn_mode
+                else "Layout detection failed: duplicate golden-board IDs."
+            )
+            return
+
+        if errors:
+            cn_mode = self.lang_checkbox.isChecked()
+            details = "\n".join(f"{port}: {error}" for port, error in sorted(errors.items()))
+            QMessageBox.warning(
+                self,
+                "布局检测失败" if cn_mode else "Layout Detection Failed",
+                (("以下端口未能识别金板，映射未保存：\n\n" if cn_mode else
+                  "The following ports could not identify a golden board; the mapping was not saved:\n\n")
+                 + details),
+            )
+            self.status_bar.showMessage(
+                "检测布局失败：存在未识别端口。" if cn_mode
+                else "Layout detection failed: one or more ports were not identified."
+            )
+            return
+
+        self._port_slot_map = dict(detected)
+        detected_ports = set(detected)
+        self._saved_ports = [
+            port for port in (self._saved_ports or []) if port not in detected_ports
+        ] + [
+            port for port, _ in sorted(detected.items(), key=lambda item: item[1])
+        ]
+        self.scan_and_populate_devices()
+        self.save_settings()
+
+        cn_mode = self.lang_checkbox.isChecked()
+        mapping = "\n".join(
+            f"DEV{slot_id} = {port}"
+            for port, slot_id in sorted(detected.items(), key=lambda item: item[1])
+        )
+        QMessageBox.information(
+            self,
+            "布局检测完成" if cn_mode else "Layout Detected",
+            (("已保存工位与串口映射：\n\n" if cn_mode else
+              "The slot-to-port mapping was saved:\n\n") + mapping),
+        )
+        self.status_bar.showMessage(
+            "检测布局完成。" if cn_mode else "Layout detection completed."
         )
 
     def check_all_devices(self, _=None):
@@ -524,9 +699,29 @@ class MPFlashToolMain(QMainWindow):
         baudrate = int(self.baudrate_combo.currentText())
         chip_erase = self.chip_erase_checkbox.isChecked()
 
+        # Sync the (editable) Layout table back into self.profile_info so the
+        # run uses the user's edits — including Image Name / Address / Memory
+        # Type and the Mandatory / Full Erase selection.
+        sync_errors = self._sync_table_to_profile()
+        if sync_errors:
+            QMessageBox.warning(
+                self, "Invalid Layout",
+                "Please fix the following before downloading:\n\n"
+                + "\n".join(sync_errors),
+            )
+            return
+
+        # Whether to split a single (merged) image by the profile layout is
+        # controlled by the config checkbox. When on, expand_merged_image emits
+        # only the partitions marked mandatory in the Layout table; when off, the
+        # whole image is programmed into flash as-is.
+        split_by_layout = self.split_single_image_by_layout_checkbox.isChecked()
+
         self.download_button.setEnabled(False)
         self.scan_button.setEnabled(False)
+        self.detect_layout_button.setEnabled(False)
         self._active_workers = len(checked_rows)
+        self._active_batch_log_file = self._log_file
 
         # Start total elapsed timer
         self._total_start = time.monotonic()
@@ -542,6 +737,7 @@ class MPFlashToolMain(QMainWindow):
         self._port_timers.clear()
         self._port_starts.clear()
 
+        pending_workers = []
         for row, port in checked_rows:
             _, _, timer_lbl, prog = self._port_rows[row]
             timer_lbl.setText("00:00")
@@ -562,27 +758,39 @@ class MPFlashToolMain(QMainWindow):
                 image_path=image_path,
                 start_address=start_address,
                 chip_erase=chip_erase,
+                split_by_layout=split_by_layout,
                 log_file=self._log_file,
                 log_level=settings.log_level,
                 parent=self,
             )
+            pending_workers.append((row, worker))
+            self._running_workers.add(worker)
             worker.progress_updated.connect(
                 lambda pct, r=row: self._on_download_progress(r, pct)
             )
-            worker.finished.connect(
-                lambda ok, msg, r=row: self._on_download_finished(r, ok, msg)
+            worker.result_ready.connect(
+                lambda ok, msg, r=row, w=worker: self._on_download_finished(
+                    r, w, ok, msg
+                )
             )
+            worker.finished.connect(
+                lambda r=row, w=worker: self._on_worker_thread_finished(r, w)
+            )
+
+        for _, worker in pending_workers:
             worker.start()
 
     def _load_rt_settings(self) -> RtSettings:
-        """Load Settings.json into an RtSettings object (empty defaults if file absent)."""
+        """Load Settings.json into an RtSettings object (empty defaults if file absent).
+        Defaults too if the file cannot be loaded, then _settings_load_failed is set."""
         path = self._settings_path()
+        self._settings_load_failed = False
         try:
             if os.path.exists(path):
                 dt = JsonUtils.load_from_file(path, need_decrypt=False)
                 return RtSettings(**(dt or {}))
         except Exception:
-            pass
+            self._settings_load_failed = True
         return RtSettings(**{})
 
     def _build_settings(self) -> RtSettings:
@@ -590,8 +798,6 @@ class MPFlashToolMain(QMainWindow):
         settings = self._load_rt_settings()
 
         settings.post_process = self.post_process_combo.currentData() or "NONE"
-
-        settings.flash_protection_process = self.flash_protection_combo.currentData() or RtSettings.FLASH_PROTECTION_PROCESS_UNLOCK
 
         settings.log_level = self.log_level_combo.currentData() or "info"
         settings.save_log = self.save_log_checkbox.isChecked()
@@ -605,7 +811,13 @@ class MPFlashToolMain(QMainWindow):
         if 0 <= row < len(self._port_rows):
             self._port_rows[row][3].set_progress(pct)
 
-    def _on_download_finished(self, row: int, success: bool, msg: str):
+    def _on_download_finished(self, row: int, worker, success: bool, msg: str):
+        if worker in self._workers_with_results:
+            return
+
+        self._workers_with_results.add(worker)
+        self._record_download_result(success)
+
         if 0 <= row < len(self._port_rows):
             self._port_rows[row][3].set_done(success, msg)
             # Stop per-port timer; freeze label at final elapsed time
@@ -614,16 +826,88 @@ class MPFlashToolMain(QMainWindow):
                 del self._port_timers[row]
             self._update_port_timer(row)  # one last tick to show final value
 
-        self._active_workers -= 1
-        if self._active_workers <= 0:
-            self._active_workers = 0
+    def _on_worker_thread_finished(self, row: int, worker):
+        if worker not in self._running_workers:
+            return
+
+        if worker not in self._workers_with_results:
+            message = "Worker exited without a download result"
+            self._workers_with_results.add(worker)
+            self._record_download_result(False)
+            if 0 <= row < len(self._port_rows):
+                self._port_rows[row][3].set_done(False, message)
+                if row in self._port_timers:
+                    self._port_timers[row].stop()
+                    del self._port_timers[row]
+                self._update_port_timer(row)
+
+        self._workers_with_results.discard(worker)
+        self._running_workers.remove(worker)
+        self._active_workers = len(self._running_workers)
+        worker.deleteLater()
+        if self._active_workers == 0:
             if self._total_timer:
                 self._total_timer.stop()
                 self._total_timer = None
             self._update_total_timer()  # one last tick
             self.download_button.setEnabled(True)
             self.scan_button.setEnabled(True)
-            self.status_bar.showMessage("Download finished.")
+            self.detect_layout_button.setEnabled(
+                not self.factory_mode_checkbox.isChecked()
+            )
+            self._append_statistics_to_download_log(
+                self._active_batch_log_file
+            )
+            self._active_batch_log_file = None
+            self.status_bar.showMessage(
+                "下载完成。" if self.lang_checkbox.isChecked()
+                else "Download finished."
+            )
+
+    def _record_download_result(self, success: bool):
+        self._session_total += 1
+        if success:
+            self._session_success += 1
+        self._update_session_statistics_label()
+
+    def _append_statistics_to_download_log(self, log_file):
+        if not log_file:
+            return
+
+        pass_rate = self._session_success * 100.0 / self._session_total
+        line = (
+            f"[{time.strftime('%Y-%m-%d %H:%M:%S')}][I] [Statistics]"
+            f"Flash Statistics: Total={self._session_total}, "
+            f"Success={self._session_success}, Pass Rate={pass_rate:.2f}%\n"
+        )
+        try:
+            with open(log_file, "a", encoding="utf-8") as stream:
+                stream.write(line)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except (OSError, ValueError) as error:
+            self.status_bar.showMessage(
+                ("警告：无法写入烧录统计：" if self.lang_checkbox.isChecked()
+                 else "Warning: failed to write flash statistics: ")
+                + str(error)
+            )
+
+    def _update_session_statistics_label(self):
+        pass_rate = (
+            f"{self._session_success * 100.0 / self._session_total:.2f}%"
+            if self._session_total else "--"
+        )
+        if self.lang_checkbox.isChecked():
+            text = (
+                f"本次烧录：{self._session_total}  |  成功：{self._session_success}"
+                f"  |  直通率：{pass_rate}"
+            )
+        else:
+            text = (
+                f"Session Total: {self._session_total}  |  Passed: {self._session_success}"
+                f"  |  Pass Rate: {pass_rate}"
+            )
+        self._session_statistics_label.setText(text)
 
     def _update_total_timer(self):
         elapsed = int(time.monotonic() - self._total_start)
@@ -641,6 +925,40 @@ class MPFlashToolMain(QMainWindow):
 
     # ── File / profile helpers ─────────────────────────────────────────────
 
+    def _app_root_dir(self):
+        """Tool's root directory: the executable folder when frozen, else the
+        project root (the parent of this ``app`` package)."""
+        if getattr(sys, 'frozen', False):
+            return os.path.dirname(sys.executable)
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def _start_dir(self, current):
+        """Directory a file dialog should open in, based on an existing path.
+
+        Returns the path itself if it is a directory, its parent directory if
+        it points at a file (or a not-yet-existing path under a real folder),
+        or the tool's root directory when the input is empty/invalid.
+        """
+        current = (current or "").strip()
+        if os.path.isdir(current):
+            return current
+        if current:
+            parent = os.path.dirname(current)
+            if os.path.isdir(parent):
+                return parent
+        return self._app_root_dir()
+
+    def _start_location(self, current):
+        """Start location for an open-file dialog.
+
+        Returns the file path itself when it exists so the dialog preselects
+        it; otherwise falls back to :meth:`_start_dir`.
+        """
+        current = (current or "").strip()
+        if os.path.isfile(current):
+            return current
+        return self._start_dir(current)
+
     def browse_image_file(self):
         menu = QMenu(self)
         file_action = menu.addAction("Select Image File (.bin)...")
@@ -651,7 +969,9 @@ class MPFlashToolMain(QMainWindow):
 
         if action == file_action:
             file_path, _ = QFileDialog.getOpenFileName(
-                self, "Select Image File", "", "Binary Files (*.bin);;All Files (*)"
+                self, "Select Image File",
+                self._start_location(self.image_line_edit.text()),
+                "Binary Files (*.bin);;All Files (*)"
             )
             if file_path:
                 self.image_line_edit.setText(file_path)
@@ -659,7 +979,8 @@ class MPFlashToolMain(QMainWindow):
 
         elif action == dir_action:
             dir_path = QFileDialog.getExistingDirectory(
-                self, "Select Image Directory", ""
+                self, "Select Image Directory",
+                self._start_dir(self.image_line_edit.text())
             )
             if dir_path:
                 self.image_line_edit.setText(dir_path)
@@ -667,7 +988,9 @@ class MPFlashToolMain(QMainWindow):
 
     def open_profile_file(self):
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Select Device Profile", "", "Device Profile (*.rdev);;All Files (*)"
+            self, "Select Device Profile",
+            self._start_location(self.profile_line_edit.text()),
+            "Device Profile (*.rdev);;All Files (*)"
         )
         if not file_path:
             return
@@ -679,16 +1002,125 @@ class MPFlashToolMain(QMainWindow):
         self.image_line_edit.clear()
         self.len_hex_edit.setText("0x0")
 
+    # Device profile partition types (MemoryInfo.PARTITION_TYPE_*): the profile does not
+    # tell NOR from NAND, a FLASH partition is downloaded to the flash type of the device
+    _PARTITION_TYPE_NAMES = {
+        MemoryInfo.PARTITION_TYPE_RAM: "RAM",
+        MemoryInfo.PARTITION_TYPE_FLASH: "FLASH",
+        MemoryInfo.PARTITION_TYPE_SECOND_FLASH: "SECOND FLASH",
+    }
+
     @staticmethod
     def _memory_type_str(memory_type):
-        mapping = {
-            0: "RAM",
-            1: "NOR",
-            2: "NAND",
-            3: "VENDOR",
-            4: "HYBRID",
-        }
-        return mapping.get(memory_type, str(memory_type))
+        return MPFlashToolMain._PARTITION_TYPE_NAMES.get(memory_type, str(memory_type))
+
+    @staticmethod
+    def _memory_type_from_str(text):
+        """Parse a Partition Type cell back to its int code.
+
+        Accepts a name ("FLASH", case-insensitive, also "SECOND_FLASH") or a
+        numeric string; returns None when the value cannot be understood.
+        """
+        names = {name: code for code, name in MPFlashToolMain._PARTITION_TYPE_NAMES.items()}
+        t = " ".join((text or "").strip().upper().replace("_", " ").split())
+        if t in names:
+            return names[t]
+        try:
+            value = int(t, 0)
+        except (TypeError, ValueError):
+            return None
+        return value if value in MPFlashToolMain._PARTITION_TYPE_NAMES else None
+
+    @staticmethod
+    def _parse_address(text):
+        """Parse a hex/decimal address cell; returns None when invalid."""
+        try:
+            return int(str(text).strip(), 0)
+        except (TypeError, ValueError):
+            return None
+
+    def _sync_table_to_profile(self):
+        """Copy the Layout table edits back into self.profile_info.images.
+
+        Returns a list of human-readable error strings for any cell whose value
+        could not be parsed; those cells keep the profile's previous value.
+        """
+        errors = []
+        if self.profile_info is None:
+            return errors
+        for i, image in enumerate(self.profile_info.images):
+            name_item = self.profile_image_table.item(i, 1)
+            start_item = self.profile_image_table.item(i, 2)
+            end_item = self.profile_image_table.item(i, 3)
+            mtype_item = self.profile_image_table.item(i, 4)
+
+            if name_item is not None:
+                image.image_name = name_item.text().strip()
+
+            if start_item is not None:
+                start = self._parse_address(start_item.text())
+                if start is None:
+                    errors.append(f"Row {i + 1}: invalid Start Address '{start_item.text()}'")
+                else:
+                    image.start_address = start
+
+            if end_item is not None:
+                end = self._parse_address(end_item.text())
+                if end is None:
+                    errors.append(f"Row {i + 1}: invalid End Address '{end_item.text()}'")
+                else:
+                    image.end_address = end
+
+            if mtype_item is not None:
+                mtype = self._memory_type_from_str(mtype_item.text())
+                if mtype is None:
+                    errors.append(f"Row {i + 1}: invalid Partition Type '{mtype_item.text()}'")
+                else:
+                    image.memory_type = mtype
+
+            if i < len(self._layout_mandatory_checkboxes):
+                image.mandatory = self._layout_mandatory_checkboxes[i].isChecked()
+            if i < len(self._layout_full_erase_checkboxes):
+                image.full_erase = self._layout_full_erase_checkboxes[i].isChecked()
+        return errors
+
+    def _write_profile_back(self):
+        """Persist the (possibly edited) layout back into the profile file.
+
+        Updates only the per-image fields in the raw JSON so any other keys are
+        preserved, then re-saves with the same encryption used on load. Best
+        effort: failures are swallowed so closing the tool never blocks.
+        """
+        if (self.profile_info is None or not self.current_profile_path
+                or self._profile_json is None):
+            return
+        try:
+            # A profile older than 1.2.0 was converted on load (partition types, NAND
+            # addresses based at 0x08000000): save it as 1.2.0, or it would be converted
+            # again on the next load
+            if self.profile_info.upgraded:
+                self._profile_json["Version"] = self.profile_info.version
+                self._profile_json["FlashStartAddress"] = self.profile_info.flash_start_address
+                self._profile_json.pop("MemoryType", None)
+            images = self._profile_json.get("Images", [])
+            for i, image in enumerate(self.profile_info.images):
+                if i >= len(images):
+                    break
+                entry = images[i]
+                entry["ImageName"] = image.image_name
+                entry["StartAddress"] = image.start_address
+                entry["EndAddress"] = image.end_address
+                entry["MemoryType"] = image.memory_type
+                entry["FullErase"] = image.full_erase
+                # The Layout table now reflects the profile's mandatory flag
+                # as-is (no per-memory-type default), so persisting it round-trips
+                # faithfully: untouched rows keep their value, edited rows are saved.
+                entry["Mandatory"] = image.mandatory
+            JsonUtils.save_to_file(
+                self.current_profile_path, self._profile_json, need_encrypt=True
+            )
+        except Exception:
+            pass
 
     def _update_window_title(self):
         """Set the window title based on current language and device label."""
@@ -714,11 +1146,11 @@ class MPFlashToolMain(QMainWindow):
         self._update_window_title()
 
         # ── Layout tab ────────────────────────────────────────────────────
-        self._lbl_profile.setText("配置文件：" if cn_mode else "Profile:")
+        self._lbl_profile.setText("Profile：" if cn_mode else "Profile:")
         self._lbl_image_layout.setText("布局：" if cn_mode else "Layout:")
         self.profile_browse_button.setText("浏览" if cn_mode else "Browse")
         self.profile_line_edit.setPlaceholderText(
-            "选择设备配置文件 (.rdev)..." if cn_mode else "Select a device profile file (.rdev)..."
+            "选择 profile 文件 (.rdev)..." if cn_mode else "Select a profile (.rdev)..."
         )
 
         table_headers = [
@@ -726,7 +1158,7 @@ class MPFlashToolMain(QMainWindow):
             ("固件名", "Image Name"),
             ("起始地址 (Hex)", "Start Addr (Hex)"),
             ("结束地址 (Hex)", "End Addr (Hex)"),
-            ("存储类型", "Memory Type"),
+            ("分区类型", "Partition Type"),
             ("全片擦除", "Full Erase"),
         ]
         for col, (cn, en) in enumerate(table_headers):
@@ -744,12 +1176,14 @@ class MPFlashToolMain(QMainWindow):
         self.chip_erase_checkbox.setText("全片擦除" if cn_mode else "Chip Erase")
         self.usb_download_checkbox.setText("USB 下载" if cn_mode else "USB Download")
         self.scan_button.setText("扫描设备" if cn_mode else "Scan Devices")
+        self.detect_layout_button.setText("端口映射排序" if cn_mode else "Reorder Port Mapping")
         self.download_button.setText("下载" if cn_mode else "Download")
 
         self._lbl_check.setText("选择：" if cn_mode else "Check :")
         self.all_label.setText("<a href='#'>全选</a>" if cn_mode else "<a href='#'>All</a>")
         self.none_label.setText("<a href='#'>取消</a>" if cn_mode else "<a href='#'>None</a>")
         self.total_time_label.setText("总计：--:--" if cn_mode else "Total: --:--")
+        self._update_session_statistics_label()
 
         # ── Configuration tab ─────────────────────────────────────────────
         self.factory_mode_checkbox.setText("工厂模式" if cn_mode else "Factory Mode")
@@ -762,11 +1196,13 @@ class MPFlashToolMain(QMainWindow):
         self.auto_reset_device_with_dtr_rts_checkbox.setText(
             "使用 DTR/RTS 自动复位设备" if cn_mode else "Auto reset device with DTR/RTS"
         )
+        self.split_single_image_by_layout_checkbox.setText(
+            "按 Profile 布局拆分单固件" if cn_mode else "Split single image by profile layout"
+        )
         self.save_log_checkbox.setText("保存日志" if cn_mode else "Save Log")
 
         self._lbl_log_level.setText("日志级别：" if cn_mode else "Log Level:")
         self._lbl_post_process.setText("后处理：" if cn_mode else "Post Process:")
-        self._lbl_flash_protection.setText("Flash 写保护处理：" if cn_mode else "Flash Protection Process:")
 
         # ── Combo items ───────────────────────────────────────────────────
         self._update_combo_items(self.log_level_combo, cn_mode, [
@@ -781,11 +1217,6 @@ class MPFlashToolMain(QMainWindow):
             ("指示下载结果", "Indicate download result", "INDICATION"),
             ("复位设备", "Reset device", "RESET"),
             ("启动", "Boot", "BOOT"),
-        ])
-        self._update_combo_items(self.flash_protection_combo, cn_mode, [
-            ("尝试烧录", "Try program", RtSettings.FLASH_PROTECTION_PROCESS_TRY),
-            ("解锁并烧录", "Unlock and program", RtSettings.FLASH_PROTECTION_PROCESS_UNLOCK),
-            ("中止", "Abort", RtSettings.FLASH_PROTECTION_PROCESS_ABORT),
         ])
 
     @staticmethod
@@ -811,24 +1242,37 @@ class MPFlashToolMain(QMainWindow):
             profile_json = JsonUtils.load_from_file(file_path)
             if profile_json is None:
                 return "Failed to load profile file"
+            version = Version(profile_json.get("Version") or "1.0.0")
+            if version.to_tuple() < MinSupportedDeviceProfileVersion:
+                return f"Unsupported device profile version {version.__repr__()}"
             self.profile_info = RtkDeviceProfile(**profile_json)
         except Exception as e:
             return str(e)
+        # Keep the raw JSON so edits can be written back on close without
+        # dropping any keys the object model does not track.
+        self._profile_json = profile_json
         self.current_profile_path = file_path
         self.profile_line_edit.setText(file_path)
 
         # ── Populate image layout table ────────────────────────────────
+        # Keep references to the per-row "mandatory" checkboxes so the download
+        # flow can tell which layout regions the user selected.
+        self._layout_mandatory_checkboxes = []
+        self._layout_full_erase_checkboxes = []
         self.profile_image_table.setRowCount(len(self.profile_info.images))
         for i, image in enumerate(self.profile_info.images):
-            # Mandatory checkbox (centered)
+            # Mandatory checkbox (centered) — user-editable. Reflect the
+            # profile's actual mandatory state as-is (no per-memory-type
+            # special casing).
             cb = QCheckBox()
             cb.setChecked(image.mandatory)
-            cb.setEnabled(False)
+            cb.setEnabled(True)
             cb_wrapper = QWidget()
             cb_layout = QHBoxLayout(cb_wrapper)
             cb_layout.addWidget(cb, 0, Qt.AlignmentFlag.AlignCenter)
             cb_layout.setContentsMargins(0, 0, 0, 0)
             self.profile_image_table.setCellWidget(i, 0, cb_wrapper)
+            self._layout_mandatory_checkboxes.append(cb)
 
             self.profile_image_table.setItem(i, 1, QTableWidgetItem(image.image_name))
             self.profile_image_table.setItem(
@@ -840,15 +1284,16 @@ class MPFlashToolMain(QMainWindow):
             self.profile_image_table.setItem(
                 i, 4, QTableWidgetItem(self._memory_type_str(image.memory_type))
             )
-            # Full Erase checkbox (centered)
+            # Full Erase checkbox (centered) — user-editable
             fe_cb = QCheckBox()
             fe_cb.setChecked(image.full_erase)
-            fe_cb.setEnabled(False)
+            fe_cb.setEnabled(True)
             fe_wrapper = QWidget()
             fe_layout = QHBoxLayout(fe_wrapper)
             fe_layout.addWidget(fe_cb, 0, Qt.AlignmentFlag.AlignCenter)
             fe_layout.setContentsMargins(0, 0, 0, 0)
             self.profile_image_table.setCellWidget(i, 5, fe_wrapper)
+            self._layout_full_erase_checkboxes.append(fe_cb)
         support_usb = self.profile_info.support_usb_download
         self.usb_download_checkbox.setEnabled(support_usb)
         if not support_usb:
@@ -856,6 +1301,10 @@ class MPFlashToolMain(QMainWindow):
         filename_stem = os.path.splitext(os.path.basename(file_path))[0]
         self._device_label = filename_stem.split("_")[0]
         self._update_window_title()
+        # The freshly created Layout checkboxes default to enabled; re-apply the
+        # current factory mode state so they stay locked when factory mode is on
+        # (e.g. after switching profiles while factory mode is enabled).
+        self._apply_factory_mode(self.factory_mode_checkbox.isChecked())
         self.status_bar.showMessage(f"Profile: {file_path}")
         self._download_container.setEnabled(True)
         return None
@@ -866,14 +1315,27 @@ class MPFlashToolMain(QMainWindow):
         if not self.save_log_checkbox.isChecked():
             self._log_file = None
             return
-        if getattr(sys, 'frozen', False):
-            base = os.path.dirname(sys.executable)
-        else:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        log_dir = os.path.join(base, "log")
+        log_dir = os.path.join(self._app_root_dir(), "log")
         os.makedirs(log_dir, exist_ok=True)
-        ts = time.strftime("%Y_%m_%d_%H_%M_%S")
+        ts = time.strftime("%Y%m%d_%H%M%S")
         self._log_file = os.path.join(log_dir, f"{ts}.log")
+        if self._version_logged_file == self._log_file:
+            return
+        try:
+            with open(self._log_file, "a", encoding="utf-8") as stream:
+                stream.write(
+                    f"[{time.strftime('%Y-%m-%d %H:%M:%S')}][I] [GUI]"
+                    f"AmebaMPFlashGUI Version: {self.app_version}\n"
+                )
+                stream.flush()
+                os.fsync(stream.fileno())
+            self._version_logged_file = self._log_file
+        except OSError as error:
+            self.status_bar.showMessage(
+                ("警告：无法写入版本信息：" if self.lang_checkbox.isChecked()
+                 else "Warning: failed to write version information: ")
+                + str(error)
+            )
 
     def _on_save_log_changed(self, checked):
         self.log_level_combo.setEnabled(checked)
@@ -905,15 +1367,14 @@ class MPFlashToolMain(QMainWindow):
         return height
 
     def _settings_path(self):
-        if getattr(sys, 'frozen', False):
-            base = os.path.dirname(sys.executable)
-        else:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return os.path.join(base, "Settings.json")
+        return os.path.join(self._app_root_dir(), "Settings.json")
 
     def save_settings(self):
         # Load existing settings so RT fields written by the CLI are preserved.
         settings = self._load_rt_settings()
+        if self._settings_load_failed:
+            # Saving now would reset every setting not shown in the GUI to its default
+            return
 
         # Update GUI fields on the RtSettings object
         settings.profile = getattr(self, "current_profile_path", "")
@@ -940,14 +1401,14 @@ class MPFlashToolMain(QMainWindow):
 
         settings.post_process = self.post_process_combo.currentData() or "NONE"
 
-        settings.flash_protection_process = self.flash_protection_combo.currentData() or RtSettings.FLASH_PROTECTION_PROCESS_UNLOCK
-
         settings.log_level = self.log_level_combo.currentData() or "info"
         settings.save_log = self.save_log_checkbox.isChecked()
         settings.auto_program_spic_addr_mode_4byte = int(self.auto_program_spic_addr_mode_4byte_checkbox.isChecked())
         settings.auto_switch_to_download_mode_with_dtr_rts = int(self.auto_switch_to_download_mode_with_dtr_rts_checkbox.isChecked())
         settings.auto_reset_device_with_dtr_rts = int(self.auto_reset_device_with_dtr_rts_checkbox.isChecked())
+        settings.split_single_image_by_layout = self.split_single_image_by_layout_checkbox.isChecked()
         settings.gui_language_zh = self.lang_checkbox.isChecked()
+        settings.port_slot_map = dict(self._port_slot_map)
 
         try:
             JsonUtils.save_to_file(self._settings_path(), settings.to_dict(), need_encrypt=False)
@@ -971,20 +1432,39 @@ class MPFlashToolMain(QMainWindow):
         except (ValueError, TypeError):
             pass
 
+        def to_int(value, default):
+            # Address/Length are saved as int, but accept a hand edited hex string (e.g. "0x08000000")
+            # and fall back to the default on anything else, the window must still open
+            try:
+                return int(value, 0) if isinstance(value, str) else int(value)
+            except (TypeError, ValueError):
+                return default
+
         if profile_ok:
             if settings.image_dir:
                 self.image_line_edit.setText(settings.image_dir)
                 self.len_hex_edit.setText("0x0")
             else:
                 self.image_line_edit.setText(settings.image)
-                self.len_hex_edit.setText(f"0x{int(settings.length):X}")
-            self.addr_hex_edit.setText(f"0x{int(settings.address):08X}")
+                self.len_hex_edit.setText(f"0x{to_int(settings.length, 0):X}")
+            self.addr_hex_edit.setText(f"0x{to_int(settings.address, 0x08000000):08X}")
         else:
             self.image_line_edit.clear()
             self.addr_hex_edit.setText("0x08000000")
             self.len_hex_edit.setText("0x0")
 
-        self._saved_ports = settings.port if isinstance(settings.port, list) else None
+        # An empty list (the default, or no port found when last closed) means no saved ports:
+        # filtering by it would hide every port at startup
+        self._saved_ports = settings.port if (isinstance(settings.port, list) and settings.port) else None
+        self._port_slot_map = {}
+        for port, slot_id in settings.port_slot_map.items():
+            try:
+                slot_id = int(slot_id)
+            except (TypeError, ValueError):
+                continue
+            if str(port) and slot_id > 0:
+                self._port_slot_map[str(port)] = slot_id
+        self.detect_layout_button.setVisible(bool(settings.reorder_mode))
 
         factory_mode = bool(settings.factory_mode)
         self.factory_mode_checkbox.setChecked(factory_mode)
@@ -995,10 +1475,6 @@ class MPFlashToolMain(QMainWindow):
         idx = self.post_process_combo.findData(settings.post_process)
         if idx >= 0:
             self.post_process_combo.setCurrentIndex(idx)
-
-        idx = self.flash_protection_combo.findData(settings.flash_protection_process)
-        if idx >= 0:
-            self.flash_protection_combo.setCurrentIndex(idx)
 
         idx = self.log_level_combo.findData(settings.log_level)
         if idx >= 0:
@@ -1013,6 +1489,9 @@ class MPFlashToolMain(QMainWindow):
         self.auto_reset_device_with_dtr_rts_checkbox.setChecked(
             bool(settings.auto_reset_device_with_dtr_rts)
         )
+        self.split_single_image_by_layout_checkbox.setChecked(
+            bool(settings.split_single_image_by_layout)
+        )
 
         cn_mode = bool(settings.gui_language_zh)
         self.lang_checkbox.setChecked(cn_mode)
@@ -1023,18 +1502,35 @@ class MPFlashToolMain(QMainWindow):
         self.profile_line_edit.setEnabled(configurable)
         self.profile_browse_button.setEnabled(configurable)
         self.post_process_combo.setEnabled(configurable)
-        self.flash_protection_combo.setEnabled(configurable)
         self.log_level_combo.setEnabled(configurable)
         self.save_log_checkbox.setEnabled(configurable)
         self.auto_program_spic_addr_mode_4byte_checkbox.setEnabled(configurable)
         self.auto_switch_to_download_mode_with_dtr_rts_checkbox.setEnabled(configurable)
         self.auto_reset_device_with_dtr_rts_checkbox.setEnabled(configurable)
+        self.split_single_image_by_layout_checkbox.setEnabled(configurable)
         self.baudrate_combo.setEnabled(configurable)
         self.addr_hex_edit.setEnabled(configurable)
         self.len_hex_edit.setEnabled(configurable)
         self.factory_mode_checkbox.setEnabled(configurable)
         self.chip_erase_checkbox.setEnabled(configurable)
         self.verify_checkbox.setEnabled(configurable)
+        self.detect_layout_button.setEnabled(configurable)
+        # Lock the whole Layout table in factory mode so operators cannot
+        # accidentally change the layout: freeze cell editing and disable the
+        # per-row Mandatory / Full Erase checkboxes.
+        self.profile_image_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+            if enabled
+            else (
+                QTableWidget.EditTrigger.DoubleClicked
+                | QTableWidget.EditTrigger.EditKeyPressed
+                | QTableWidget.EditTrigger.AnyKeyPressed
+            )
+        )
+        for cb in self._layout_mandatory_checkboxes:
+            cb.setEnabled(configurable)
+        for cb in self._layout_full_erase_checkboxes:
+            cb.setEnabled(configurable)
         if enabled:
             self.usb_download_checkbox.setEnabled(False)
         else:
@@ -1044,5 +1540,32 @@ class MPFlashToolMain(QMainWindow):
             self.usb_download_checkbox.setEnabled(support_usb)
 
     def closeEvent(self, event):
+        cn_mode = self.lang_checkbox.isChecked()
+        if (self._detect_layout_worker is not None
+                and self._detect_layout_worker.isRunning()):
+            event.ignore()
+            QMessageBox.information(
+                self,
+                "请稍候" if cn_mode else "Please Wait",
+                ("正在检测布局，请等待操作完成后再关闭工具。"
+                 if cn_mode else
+                 "Layout detection is in progress. Please close the tool after it finishes."),
+            )
+            return
+
+        if self._active_workers or self._running_workers:
+            event.ignore()
+            QMessageBox.information(
+                self,
+                "请稍候" if cn_mode else "Please Wait",
+                ("正在烧录，请等待全部任务完成后再关闭工具。"
+                 if cn_mode else
+                 "Download is in progress. Please close the tool after all tasks finish."),
+            )
+            return
+
+        # Persist Layout edits back into the profile file before exiting.
+        self._sync_table_to_profile()
+        self._write_profile_back()
         self.save_settings()
         event.accept()

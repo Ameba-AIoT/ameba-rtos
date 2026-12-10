@@ -14,6 +14,7 @@ class DeviceInfo(object):
         self.image_type = 0
         self.cmd_set_version = 0
         self.wifi_mac = None
+        self.uuid = 0
         self.memory_type = None
         self.flash_mid = None
         self.flash_did = None
@@ -40,3 +41,12 @@ class DeviceInfo(object):
 
     def is_boot_from_nand(self):
         return self.memory_type == MemoryInfo.MEMORY_TYPE_NAND
+
+    def supports_short_write(self):
+        # Flashloader CmdSetVersion 2.1 accepts WRITE payloads shorter than a page (NOR only)
+        return self.cmd_set_version >= 0x0201
+
+    def supports_auto_flash_type_detect(self):
+        # Flashloader CmdSetVersion 2.2 re-initializes SPIC with the other flash type on
+        # CONFIG request, and answers QUERY even if the flash init failed
+        return self.cmd_set_version >= 0x0202

@@ -48,6 +48,24 @@ static u8 HCI_IsEmptyImgHdr(u32 addr, const IMAGE_HEADER *hdr)
 }
 
 /**
+  * @brief  Check whether a flash range holds the bootloader this boot started from
+  * @param  addr : Start address
+  * @param  size : Size in byte
+  * @retval TRUE if booted from flash and the range contains the start of that bootloader
+  * @note   Only the start is compared, so valid_img1_addr shall be 4KB aligned, otherwise an overlap is missed.
+  */
+static u8 HCI_IsBootedBootloaderInRange(u32 addr, u32 size)
+{
+	u32 boot_src = SYSCFG_OTP_BOOTSEL();
+
+	if ((boot_src != BOOT_FROM_FLASH) && (boot_src != BOOT_FROM_FLASH1)) {
+		return FALSE;
+	}
+
+	return (valid_img1_addr >= (addr & ~0xFFFU)) && ((u64)valid_img1_addr < (u64)addr + size);
+}
+
+/**
   * @brief  Write image frame
   * @param  addr : Destination address
   * @param  src  : Frame buffer
@@ -69,6 +87,11 @@ static int HCI_WriteImage(u32 addr, const u8 *src, u32 size)
 		}
 
 		if ((size % HCI_FLASH_PAGE_SIZE) != 0) {
+			return HAL_ERR_PARA;
+		}
+
+		if (HCI_IsBootedBootloaderInRange(addr, size)) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "WRITE: addr 0x%08x covers the booted bootloader\n", addr);
 			return HAL_ERR_PARA;
 		}
 
@@ -153,6 +176,11 @@ static int HCI_EraseFlash(u32 addr, u32 size)
 		if (!IS_FLASH_ADDR(addr + size - 1)) {
 			return HAL_ERR_PARA;
 		}
+
+		if (HCI_IsBootedBootloaderInRange(addr, size)) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "ERASE: addr 0x%08x covers the booted bootloader\n", addr);
+			return HAL_ERR_PARA;
+		}
 	}
 
 	nor_ftl_erase(addr, size);
@@ -169,15 +197,17 @@ static int HCI_EraseFlash(u32 addr, u32 size)
   */
 static int HCI_CalculateHash(u32 addr, u32 size, u8 *result)
 {
-	UNUSED(result);
+	SHA_context ctx;
 
-	if (IS_FLASH_ADDR(addr)) {
-		if (!IS_FLASH_ADDR(addr + size - 1)) {
-			return HAL_ERR_PARA;
-		}
+	if (!IS_FLASH_ADDR(addr) || (size == 0) || !IS_FLASH_ADDR(addr + size - 1)) {
+		return HAL_ERR_PARA;
 	}
 
-	/* TODO */
+	if ((crypto_sha2_init(&ctx, SHA_256) != RTK_SUCCESS) ||
+		(crypto_sha2_update(&ctx, (const u8 *)addr, NULL, size) != RTK_SUCCESS) ||
+		(crypto_sha2_final(&ctx, result) != RTK_SUCCESS)) {
+		return HAL_ERR_HW;
+	}
 
 	return HAL_OK;
 }
