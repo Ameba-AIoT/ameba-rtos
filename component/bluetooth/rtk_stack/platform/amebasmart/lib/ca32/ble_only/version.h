@@ -1,11 +1,11 @@
 #define VERSION_MAJOR            0
 #define VERSION_MINOR            0
 #define VERSION_REVISION         0
-#define VERSION_BUILDNUM         1002
-#define VERSION_GCID             0xcbd3b4a4
-#define VERSION_GCIDH            0x17b1869c
-#define VERSION_PGCID            0x434cd5ac
-#define VERSION_PGCIDH           0x127114a3
+#define VERSION_BUILDNUM         1014
+#define VERSION_GCID             0xa4fe37db
+#define VERSION_GCIDH            0x89203552
+#define VERSION_PGCID            0xbcc40a04
+#define VERSION_PGCIDH           0x34b157f3
 #define LIB_NAME                 "ambsmart_le"
 #define CUSTOMER_NAME            lib
 #define CN_1                     'l'
@@ -16,14 +16,14 @@
 #define CN_6                     '#'
 #define CN_7                     '#'
 #define CN_8                     '#'
-#define BUILDING_TIME            "Wed Sep  2 12:20:05 2026"
+#define BUILDING_TIME            "Fri Dec  4 17:58:19 2026"
 #define NAME2STR(a)              #a
 #define CUSTOMER_NAME_S          #NAME2STR(CUSTOMER_NAME)
 #define NUM4STR(a,b,c,d)         #a "." #b "." #c "." #d
 #define VERSIONBUILDSTR(a,b,c,d) NUM4STR(a,b,c,d)
 #define VERSION_BUILD_STR        VERSIONBUILDSTR(VERSION_MAJOR,VERSION_MINOR,VERSION_REVISION,VERSION_BUILD)
-#define COMMIT                   cbd3b4a417b1
-#define BUILDING_TIME_STR        Wed_2026_09_02_12_20_05
+#define COMMIT                   a4fe37db8920
+#define BUILDING_TIME_STR        Fri_2026_12_04_17_58_20
 #define BUILDER                  herry_li
 #define BUILDER_STR              herry_li
 #define TO_STR(R) NAME2STR(R)

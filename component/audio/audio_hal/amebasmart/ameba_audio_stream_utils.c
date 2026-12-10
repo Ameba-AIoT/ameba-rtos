@@ -23,6 +23,8 @@
 #include "audio_hw_osal_errnos.h"
 
 #include "ameba_audio_stream_utils.h"
+#include "ameba_audio_stream_render.h"
+#include "ameba_audio_stream_capture.h"
 
 #ifdef CONFIG_ARM_CORE_CA32
 #include "FreeRTOS.h"
@@ -653,6 +655,58 @@ int32_t ameba_audio_get_sport_irq(uint32_t index)
 		break;
 	}
 	return irq;
+}
+
+/*
+ * tx and rx of one sport share the same irq, so register the irq once per sport,
+ * and dispatch to tx/rx handler according to their counter irq status.
+ */
+static Stream *g_sport_irq_stream[4][2];
+
+static uint32_t ameba_audio_sport_interrupt(void *data)
+{
+	uint32_t index = (uint32_t)data;
+	AUDIO_SPORT_TypeDef *SPORTx = ameba_audio_get_sport_addr(index);
+	Stream *tx = g_sport_irq_stream[index][STREAM_OUT];
+	Stream *rx = g_sport_irq_stream[index][STREAM_IN];
+
+	if (tx && (SPORTx->SP_RX_LRCLK & SP_BIT_CLR_TX_SPORT_RDY)) {
+		ameba_audio_stream_tx_sport_interrupt(tx);
+	}
+
+	if (rx && (SPORTx->SP_RX_COUNTER1 & SP_BIT_CLR_RX_SPORT_RDY)) {
+		ameba_audio_stream_rx_sport_interrupt(rx);
+	}
+
+	return 0;
+}
+
+void ameba_audio_sport_irq_attach(Stream *stream)
+{
+	uint32_t index = stream->sport_dev_num;
+	uint32_t irq = ameba_audio_get_sport_irq(index);
+	bool registered = g_sport_irq_stream[index][STREAM_OUT] || g_sport_irq_stream[index][STREAM_IN];
+
+	InterruptDis(irq);
+	g_sport_irq_stream[index][stream->direction] = stream;
+	if (!registered) {
+		InterruptRegister((IRQ_FUN)ameba_audio_sport_interrupt, irq, index, 4);
+	}
+	InterruptEn(irq, 4);
+}
+
+void ameba_audio_sport_irq_detach(Stream *stream)
+{
+	uint32_t index = stream->sport_dev_num;
+	uint32_t irq = ameba_audio_get_sport_irq(index);
+
+	InterruptDis(irq);
+	g_sport_irq_stream[index][stream->direction] = NULL;
+	if (g_sport_irq_stream[index][STREAM_OUT] || g_sport_irq_stream[index][STREAM_IN]) {
+		InterruptEn(irq, 4);
+	} else {
+		InterruptUnRegister(irq);
+	}
 }
 
 int32_t ameba_audio_stream_get_direct_out_channel_idx(uint32_t channel)
