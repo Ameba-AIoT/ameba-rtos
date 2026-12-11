@@ -28,6 +28,9 @@ void Ethernet_EEE_StructInit(ETH_EEE_InitTypeDef *EEE_Config)
 	EEE_Config->EnableRx = ENABLE;
 
 	/* 2. Standard Timings (Units are specific to hardware register definitions) */
+	/* Tick of Tw/Tr/Tp: 1us */
+	EEE_Config->TimerUnit = 0;
+
 	/* Tw (Wake Time): Min 30us for 100Base-TX.
 	   Assuming register unit is 1us -> Set 30 or slightly higher for safety */
 	EEE_Config->Tw_WakeTime = 30;
@@ -78,11 +81,10 @@ void Ethernet_EEE_Init(ETHERNET_TypeDef *ETHx, ETH_EEE_InitTypeDef *EEE_Config)
 	/* 1. Configure Timer Unit - ETH_EEE_CR1. */
 	temp_cr1 &= ~(MASK_EEE_TIMER_UNIT_100_1 | MASK_EEE_TIMER_UNIT_100_2);
 
-	/* Set units as per requirement for 100M:
-	   EEE_TIMER_UNIT_100_1 = 00 (1us) -> Base for Tw, Tr, Tp
+	/* EEE_TIMER_UNIT_100_1 = TimerUnit (0=1us, 1=16us, 2=128us, 3=1024us) -> Base for Tw, Tr, Tp
 	   EEE_TIMER_UNIT_100_2 = 00 (8us) -> Base for Td
 	*/
-	temp_cr1 |= EEE_TIMER_UNIT_100_1(0) | EEE_TIMER_UNIT_100_2(0);
+	temp_cr1 |= EEE_TIMER_UNIT_100_1(EEE_Config->TimerUnit) | EEE_TIMER_UNIT_100_2(0);
 
 	/* 2. Set Protocol Timers - ETH_EEE_CR3.
 	* Configure CR3 for 100M mode operation based on struct params
@@ -296,7 +298,8 @@ void Ethernet_UseExtClk(u32 pin)
   */
 int Ethernet_MacClkConfig(enum eth_mac_clk_src src, u32 ext_pin)
 {
-	const SocClk_Info_TypeDef *pSocClk_Info = &SocClk_Info[Boot_SocClk_Info_Idx];
+	u32 sys_pll_clk = SYS_PLL_ClkGet();
+	u32 usb_pll_clk = USB_PLL_ClkGet();
 	u8 gmac_ckd;
 	u32 gmac_clk;
 
@@ -304,18 +307,21 @@ int Ethernet_MacClkConfig(enum eth_mac_clk_src src, u32 ext_pin)
 		/* The clock has to reach the pin before the mux switches to it, or the MAC loses its clock. */
 		Ethernet_UseExtClk(ext_pin);
 		RCC_PeriphClockSourceSet(GMAC, EXT50M);
+	} else if (SYSCFG_CHIPType_Get() == CHIP_TYPE_FPGA) {
+		/* There is no PLL on FPGA: the bootloader skips the clock setup, so the PLL frequencies stay 0 and
+		 * the board feeds the MAC a fixed clock. Only the clock gate is left to open. */
 	} else {
 		/* Select a clock source that can be divided up to 50MHz */
-		gmac_ckd = PLL_ClkSrcGet(pSocClk_Info->SYSPLL_CLK, pSocClk_Info->USBPLL_CLK, CLK_LIMIT_GMAC);
+		gmac_ckd = PLL_ClkSrcGet(sys_pll_clk, usb_pll_clk, CLK_LIMIT_GMAC);
 		/* The divider is 0 when the chosen PLL runs at 0Hz, and dividing by it below would fault */
 		if (GET_CLK_DIV(gmac_ckd) == 0) {
 			RTK_LOGE(TAG, "No PLL to derive the GMAC clock from\n");
 			return RTK_FAIL;
 		}
 		if (gmac_ckd & IS_SYS_PLL) {
-			gmac_clk = pSocClk_Info->SYSPLL_CLK / GET_CLK_DIV(gmac_ckd);
+			gmac_clk = sys_pll_clk / GET_CLK_DIV(gmac_ckd);
 		} else {
-			gmac_clk = pSocClk_Info->USBPLL_CLK / GET_CLK_DIV(gmac_ckd);
+			gmac_clk = usb_pll_clk / GET_CLK_DIV(gmac_ckd);
 		}
 
 		if (gmac_clk != CLK_LIMIT_GMAC) {
@@ -601,6 +607,9 @@ u8 *Ethernet_GetRXPktInfo(ETH_InitTypeDef *ETH_InitStruct, ETH_PktMetaDef *meta)
 				u16 raw_tci = (u16)(dw2_status & FEMAC_RX_W2_MASK_CVLAN_TAG);
 				meta->vlan_valid = 1;
 				meta->vlan_tci = ((raw_tci & 0x00FF) << 8) | ((raw_tci & 0xFF00) >> 8);
+			}
+			if (dw2_status & FEMAC_RX_W2_BIT_SVLAN) {
+				meta->rx_svlan = 1;
 			}
 
 			/* Extract Errors (Future extensions can be added here) */

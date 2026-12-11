@@ -435,7 +435,7 @@ void whc_ipc_host_trx_event_hdl(u8 event_num, u32 msg_addr, u8 wlan_idx)
 		break;
 	/* other contrl operations */
 	default:
-		RTK_LOGS(TAG_WLAN_INIC, RTK_LOG_ERROR, "Host Unknown event(%lx)!\n\r", event_num);
+		RTK_LOGS(TAG_WLAN_INIC, RTK_LOG_ERROR, "Host Unknown event(%x)!\n\r", event_num);
 		break;
 	}
 }

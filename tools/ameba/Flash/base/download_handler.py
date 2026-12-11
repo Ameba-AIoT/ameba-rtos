@@ -61,6 +61,22 @@ _RTK_USB_VID = "0BDA"
 CmdEsc = b'\x1b\r\n'
 CmdSetBackupRegister = bytes("EW 0x480003C0 0x200\r\n", encoding="utf-8")
 CmdResetIntoDownloadMode = bytes("reboot uartburn\r\n", encoding="utf-8")
+CmdEnter = b'\r\n'
+
+# APP mode probe: the APP shell answers Enter with the '#' prompt within a few ms, the ROM
+# download mode sends NAK every 50ms
+APP_PROBE_TIMEOUT_IN_SECONDS = 0.1
+APP_SHELL_PROMPT = ord('#')
+# BAUDSET response timeout right after a ROM NAK: the ROM waits 50ms for input after each NAK
+# and answers at once, see Ameba.handshake_on_rom_nak()
+ROM_NAK_BAUDSET_TIMEOUT_IN_SECONDS = 0.05
+
+# USB port reopen after the floader boot: poll interval, and the time allowed on top of
+# the boot delay (the former fixed delay was followed by 10 open retries 100ms apart)
+USB_REOPEN_INTERVAL_IN_SECONDS = 0.02
+USB_REOPEN_EXTRA_TIMEOUT_IN_SECONDS = 1.0
+# RemoteSerial.read_wait() slice, so that a cancel is still seen while waiting a long response
+REMOTE_READ_WAIT_SLICE_IN_SECONDS = 0.1
 
 # Boot guard burn: bytes at the NOR flash start address kept 0xFF until all other
 # data is written (the 8B FlashCalibPattern the ROM checks)
@@ -119,6 +135,9 @@ class Ameba(object):
         self.close_tcp_on_cleanup = close_tcp_on_cleanup
         self.cancel_event = cancel_event
         self.is_usb = self.is_realtek_usb() if not remote_server else False
+        # Remote port: USB or UART is only known from the VID the server reports on open
+        self.port_type_known = not remote_server
+        self.probe_got_rom_nak = False
         self.usb_port_info = self.libusb_port_info() if self.is_usb else None
         self.initial_serial_port()
         self.baudrate = baudrate
@@ -146,6 +165,8 @@ class Ameba(object):
         self.spic_addr_mode_otp_cfg = None
         # All-FF partitions of a split merged image, erased but not programmed
         self._empty_partitions = []
+        # build_rsip_meta() results of one download_images() run, see _rsip_meta()
+        self._rsip_meta_cache = {}
 
         self.rom_handler = RomHandler(self)
         self.floader_handler = FloaderHandler(self)
@@ -243,6 +264,15 @@ class Ameba(object):
                     self.serial_port.validate(self.remote_password)
                 self.serial_port.query_version()
                 self.serial_port.open()
+                self.logger.info(f"Remote write queue: {'on' if self.serial_port.supports_write_queue else 'off (server without write_queue)'}")
+                # The port is on the server: tell USB from UART by the VID the server reports
+                if self.serial_port.vid_known:
+                    self.port_type_known = True
+                    self.is_usb = (self.serial_port.vid == int(_RTK_USB_VID, 16))
+                    self.logger.debug(f"Remote port VID: {self.serial_port.vid}, {'USB' if self.is_usb else 'UART'}")
+                else:
+                    # Old server: keep the former UART flow with the profile based boot delays
+                    self.logger.debug("Remote serial server does not report the port VID")
             else:
                 # initialize local serial port
                 if self.is_usb and self.usb_port_info is not None:
@@ -267,8 +297,12 @@ class Ameba(object):
                     self.serial_port.stopbits = serial.STOPBITS_ONE
                     self.serial_port.bytesize = serial.EIGHTBITS
                     self.serial_port.timeout = self.setting.serial_initial_read_timeout_in_second
-                    self.serial_port.dtr = False
-                    self.serial_port.rts = False
+                    # Linux asserts DTR and RTS on tty open; lowering them one by one after the open goes
+                    # through DTR=0/RTS=1, the reset state of the DTR/RTS auto reset circuit (Reburn.cfg), which
+                    # resets the chip out of download mode. Keep the kernel levels on POSIX, Windows unchanged.
+                    on_posix = os.name == "posix"
+                    self.serial_port.dtr = on_posix
+                    self.serial_port.rts = on_posix
                     self.serial_port.open()
         except Exception as err:
             # pyserial may have opened the OS handle before a later property/open
@@ -308,8 +342,13 @@ class Ameba(object):
         try:
             # remote serial port: use set_baudrate to preserve DTR/RTS states
             if RemoteSerial and isinstance(self.serial_port, RemoteSerial):
-                self.serial_port.set_baudrate(baud)
-                time.sleep(delay_s)
+                if self.is_usb:
+                    # The USB device re-enumerates once the ROM boots the floader, which kills the
+                    # port on the server: reopen it there, as done for a local USB port below
+                    ret = self.reopen_remote_port(baud, delay_s)
+                else:
+                    self.serial_port.set_baudrate(baud)
+                    time.sleep(delay_s)
             else:
                 # local serial port
                 if self.is_usb:
@@ -334,18 +373,12 @@ class Ameba(object):
 
                 if self.serial_port.baudrate != baud:
                     self.serial_port.baudrate = baud
-                time.sleep(delay_s)
 
                 if self.is_usb:
-                    for rty in range(10):
-                        try:
-                            self.serial_port.open()
-                            ret = ErrType.OK
-                            break
-                        except Exception as err:
-                            ret = ErrType.SYS_IO
-                            self.logger.error(f"Exception occurs when try to reopen port: {str(err)}")
-                        time.sleep(0.1)
+                    # Reopen as soon as the device re-enumerates instead of the fixed delay_s
+                    ret = self.poll_reopen_usb_port(delay_s)
+                else:
+                    time.sleep(delay_s)
         except Exception as err:
             self.logger.error(f"An exception occurs when switching baudrate: {str(err)}")
             ret = ErrType.SYS_IO
@@ -356,6 +389,38 @@ class Ameba(object):
             self.logger.debug(f"Switch baudrate failed")
 
         return ret
+
+    def reopen_remote_port(self, baud, delay_s):
+        try:
+            self.serial_port.close()
+        except Exception as err:
+            self.logger.debug(f"Close remote port fail: {err}")
+        self.serial_port.baudrate = baud
+        return self.poll_reopen_usb_port(delay_s)
+
+    def poll_reopen_usb_port(self, delay_s):
+        """Reopen the closed USB port as soon as the device re-enumerates, instead of a fixed
+        delay_s: first wait the minimum delay, so that the old port is gone (the ROM drops USB
+        10ms after EOT), then poll the open until delay_s plus the former retry time is over."""
+        start = time.monotonic()
+        time.sleep(min(delay_s, RtSettings.MIN_USB_FLOADER_BOOT_DELAY_IN_MILLISECOND / 1000))
+        deadline = start + delay_s + USB_REOPEN_EXTRA_TIMEOUT_IN_SECONDS
+
+        retry = 0
+        while True:
+            try:
+                self.serial_port.open()
+                self.logger.debug(f"USB port reopened after {int((time.monotonic() - start) * 1000)}ms")
+                return ErrType.OK
+            except Exception as err:
+                self.logger.debug(f"Reopen USB port retry {retry}#: {err}")
+            retry += 1
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(USB_REOPEN_INTERVAL_IN_SECONDS)
+
+        self.logger.error(f"Fail to reopen USB port {self.serial_port_name}")
+        return ErrType.SYS_IO
 
     def read_bytes(self, timeout_seconds, size=1):
         ret = ErrType.OK
@@ -372,13 +437,19 @@ class Ameba(object):
                     return ErrType.DEV_TIMEOUT, bytes(data_buffer) if data_buffer else None
 
                 needed = size - len(data_buffer)
-                chunk = self.serial_port.read(needed)
+                if self.remote_server and hasattr(self.serial_port, "read_wait"):
+                    # Woken as soon as the response comes, a sleep polling costs ~1.6ms per frame on Windows
+                    remaining = max(0.0, timeout_seconds - (time.monotonic() - start_time))
+                    chunk = self.serial_port.read_wait(needed, min(remaining, REMOTE_READ_WAIT_SLICE_IN_SECONDS))
+                else:
+                    chunk = self.serial_port.read(needed)
 
                 if chunk:
                     data_buffer.extend(chunk)
-
-                if self.remote_server:
-                    time.sleep(0.001)  # avoid waiting idly and improve efficiency.
+                elif self.remote_server and not hasattr(self.serial_port, "read_wait"):
+                    # RemoteSerial.read() does not block: avoid busy waiting, but only on an
+                    # empty buffer, so bytes already received are not delayed by 1ms each
+                    time.sleep(0.001)
 
             ret, read_ch = ErrType.OK, bytes(data_buffer)
         except Exception as err:
@@ -429,79 +500,224 @@ class Ameba(object):
                 return info
         return None
 
-    def check_download_mode(self):
-        ret = ErrType.SYS_IO
-        is_floader = False
-        boot_delay = self.setting.usb_rom_boot_delay_in_second if self.profile_info.support_usb_download else self.setting.rom_boot_delay_in_second
+    def reset_into_rom_download_mode(self, send_esc, boot_delay=None):
+        """ESC (gets the ROM out of its boot wait, e.g. empty flash) and reboot uartburn at the log
+        baudrate, then handshake on the first ROM NAK at the handshake baudrate. UART only."""
+        if boot_delay is None:
+            boot_delay = self.setting.rom_boot_delay_in_second
+        self.switch_baudrate(self.profile_info.log_baudrate, self.setting.baudrate_switch_delay_in_second)
+        self.logger.debug("Try to reset device...")
+        self.serial_port.flushOutput()
+        if send_esc:
+            self.write_bytes(CmdEsc)
+            # Kept: an APP shell that gets the reboot command right after ESC takes both as one
+            # escape sequence and does not reboot
+            time.sleep(0.02)
+        if self.profile_info.is_amebad():
+            self.serial_port.flushOutput()
+            self.write_bytes(CmdSetBackupRegister)
+            time.sleep(0.02)
+        self.serial_port.flushOutput()
+        self.write_bytes(CmdResetIntoDownloadMode)
+        # Wait only until the command is sent, instead of a fixed 20ms: the ROM sends its first NAK
+        # ~8ms after the reboot command, before the 20ms were over. A remote write returns once the
+        # server wrote it to the port.
+        self.wait_tx_done()
 
-        if not self.is_usb:
-            # ROM sends NAK at handshake baudrate, but a previous check may leave the port at
-            # the floader baudrate (e.g. retry after entering download mode with DTR/RTS)
-            self.switch_baudrate(self.profile_info.handshake_baudrate, self.setting.baudrate_switch_delay_in_second)
+        # Poll for the ROM NAK instead of a fixed boot delay, within the former worst case
+        # (boot delay, 50ms and the check alive timeout), and BAUDSET on the first one.
+        timeout_s = boot_delay + 0.05 + self.setting.rom_check_alive_timeout_in_second
+        if self.profile_info.log_baudrate == self.profile_info.handshake_baudrate:
+            # Same baudrate: no switch, look for the NAK in the reboot echo and boot log as they come.
+            # They are ASCII text, without the NAK byte 0x15
+            self.logger.debug(
+                f'Check whether reset in ROM download mode with baudrate {self.profile_info.handshake_baudrate}')
+            return self.handshake_on_rom_nak(timeout_s)
 
-        self.logger.debug(f"Check download mode with baudrate {self.serial_port.baudrate}")
+        # The boot log comes at the log baudrate, the NAK at the handshake baudrate: switch at once
+        # and drop what was read before, mostly garbage at the handshake baudrate. The first NAK may
+        # already be its last byte (the ROM boots while the baudrate is switched): BAUDSET on it at
+        # once, a garbage byte that only looks like a NAK just costs the short BAUDSET timeout.
+        self.switch_baudrate(self.profile_info.handshake_baudrate, 0)
+        dropped = self.drain_input()
+        self.logger.debug(
+            f'Check whether reset in ROM download mode with baudrate {self.profile_info.handshake_baudrate}')
+        return self.handshake_on_rom_nak(timeout_s, nak_pending=dropped.endswith(bytes([NAK])))
+
+    def wait_tx_done(self):
+        """Block until the bytes written are sent out of the local port. Remote ports have nothing
+        to wait for: RemoteSerial.write() returns after the server wrote them."""
+        if RemoteSerial and isinstance(self.serial_port, RemoteSerial):
+            return
         try:
-            self.logger.debug(f"Check whether in rom download mode")
-            ret = self.rom_handler.handshake()
-            if ret == ErrType.OK:
-                self.logger.debug(f"Handshake ok, device in rom download mode")
-            elif not self.is_usb:
-                self.logger.debug(
-                    f'Assume in application or ROM normal mode with baudrate {self.profile_info.log_baudrate}')
-                self.switch_baudrate(self.profile_info.log_baudrate, self.setting.baudrate_switch_delay_in_second)
-
-                self.logger.debug("Try to reset device...")
-
-                self.serial_port.flushOutput()
-
-                self.write_bytes(CmdEsc)
-                time.sleep(0.02)
-
-                if self.profile_info.is_amebad():
-                    self.serial_port.flushOutput()
-                    self.write_bytes(CmdSetBackupRegister)
-                    time.sleep(0.02)
-
-                self.serial_port.flushOutput()
-                self.write_bytes(CmdResetIntoDownloadMode)
-                time.sleep(0.02)  # wait for cmd tx to device successfully when in lower baudrate
-
-                self.switch_baudrate(self.profile_info.handshake_baudrate, boot_delay, True)
-                self.serial_port.flushInput()
-                time.sleep(0.05)
-
-                self.logger.debug(
-                    f'Check whether reset in ROM download mode with baudrate {self.profile_info.handshake_baudrate}')
-
-                ret = self.rom_handler.handshake()
-                if ret == ErrType.OK:
-                    self.logger.debug("Handshake ok, device in ROM download mode")
-                else:
-                    self.logger.debug("Handshake fail, cannot enter UART download mode")
-
-                    self.switch_baudrate(self.baudrate, self.setting.baudrate_switch_delay_in_second, True)
-
-                    self.logger.debug(f"Check whether in floader with baudrate {self.baudrate}")
-                    ret, status = self.floader_handler.sense(self.setting.sync_response_timeout_in_second)
-                    if ret == ErrType.OK:
-                        # do not reset floader
-                        is_floader = True
-                        self.logger.debug("Floader handshake ok")
-                    else:
-                        self.logger.debug(f"Floader handshake fail: {ret}")
-            else:
-                # USB: check floader directly
-                self.logger.debug(f"Check whether in floader with baudrate {self.baudrate}")
-                ret, status = self.floader_handler.sense(self.setting.sync_response_timeout_in_second)
-                if ret == ErrType.OK:
-                    is_floader = True
-                    self.logger.debug("Floader handshake ok")
-                else:
-                    self.logger.debug(f"Floader handshake fail: {ret}")
+            self.serial_port.flush()
         except Exception as err:
-            self.logger.error(f"Check download mode exception: {err}")
+            # e.g. a port without flush(): fall back to the former wait
+            self.logger.debug(f"Wait tx done fail: {err}")
+            time.sleep(0.02)
 
+    def sense_floader(self):
+        """SENSE at the download baudrate: OK if the device is already in the floader"""
+        if not self.is_usb:
+            self.switch_baudrate(self.baudrate, self.setting.baudrate_switch_delay_in_second, True)
+        self.logger.debug(f"Check whether in floader with baudrate {self.baudrate}")
+        ret, _ = self.floader_handler.sense(self.setting.sync_response_timeout_in_second)
+        if ret == ErrType.OK:
+            self.logger.debug("Floader handshake ok")
+        else:
+            self.logger.debug(f"Floader handshake fail: {ret}")
+        return ret
+
+    # Default probing order of the device states when the Handshake one fails: a ROM already in
+    # download mode only needs its NAK, an empty flash ESC + reboot uartburn, an APP the '#' probe
+    # and reboot uartburn without ESC, and the floader SENSE comes last
+    HANDSHAKE_PROBE_ORDER = ("download", "rom", "app", "floader")
+
+    def handshake_state(self, state, boot_delay=None):
+        """Handshake with the device in one state only. Returns (ret, is_floader).
+        download: ROM download mode, check alive (NAK) and BAUDSET;
+        rom: empty flash, ESC (the ROM waits in its boot until it) + reboot uartburn;
+        app: '#' of the APP shell, then reboot uartburn without ESC (the shell would take
+             the reboot command right after ESC as part of an escape sequence);
+        floader: SENSE."""
+        ret, is_floader = ErrType.SYS_IO, False
+        try:
+            if state == "floader":
+                ret = self.sense_floader()
+                is_floader = (ret == ErrType.OK)
+            elif state == "download":
+                if not self.is_usb:
+                    self.switch_baudrate(self.profile_info.handshake_baudrate, self.setting.baudrate_switch_delay_in_second)
+                ret = self.rom_handler.handshake()
+            elif state == "app":
+                # Not with an unknown port type (old remote server): it may be USB, without shell
+                if self.port_type_known and self.probe_app_mode():
+                    ret = self.reset_into_rom_download_mode(send_esc=False, boot_delay=boot_delay)
+                elif self.probe_got_rom_nak:
+                    # The Enter got a ROM NAK: in download mode after all (e.g. pressed in between)
+                    ret = self.rom_handler.handshake(check_alive=False)
+            else:
+                ret = self.reset_into_rom_download_mode(send_esc=True, boot_delay=boot_delay)
+        except Exception as err:
+            self.logger.debug(f"Handshake {state} exception: {err}")
+            ret, is_floader = ErrType.SYS_IO, False
         return ret, is_floader
+
+    def probe_states(self):
+        """The states to try in turn: Handshake (--handshake) first, then the others in
+        HANDSHAKE_PROBE_ORDER. USB: only the ROM download mode and the floader enumerate the
+        port, and the port has no APP shell, so app and rom are taken as download. An old remote
+        server without the port VID (USB or UART unknown): the default order only, as before."""
+        if self.is_usb:
+            return ["download", "floader"] if self.setting.handshake != "floader" else ["floader", "download"]
+        if not self.port_type_known:
+            return list(self.HANDSHAKE_PROBE_ORDER)
+        first = self.setting.handshake
+        return [first] + [s for s in self.HANDSHAKE_PROBE_ORDER if s != first]
+
+    def check_download_mode(self):
+        """Handshake with the device in the Handshake (--handshake) state first, without the
+        timeouts of the other states; if it fails, probe the other states in
+        HANDSHAKE_PROBE_ORDER: ROM download mode (NAK), empty flash (ESC + reboot uartburn),
+        APP, floader. Returns (ret, is_floader)."""
+        boot_delay = self.setting.usb_rom_boot_delay_in_second if self.use_usb_boot_delay() else self.setting.rom_boot_delay_in_second
+        states = self.probe_states()
+        self.logger.debug(f"Handshake first: {states[0]}, then {', '.join(states[1:])}")
+        ret, is_floader = ErrType.SYS_IO, False
+        for i, state in enumerate(states):
+            ret, is_floader = self.handshake_state(state, boot_delay)
+            if ret == ErrType.OK:
+                self.logger.debug(f"Handshake {state} ok{', device in floader' if is_floader else ''}")
+                return ret, is_floader
+            self.logger.debug(f"Handshake {state} fail: {ret}"
+                              + (f", try {states[i + 1]}" if i + 1 < len(states) else ""))
+            # Drop the late replies; each state sets its own baudrate
+            self.serial_port.flushInput()
+        return ret, is_floader
+
+    def drain_input(self):
+        """flushInput(), but return the bytes dropped from the receive buffer"""
+        port = self.serial_port
+        data = b""
+        try:
+            n = port.in_waiting if hasattr(port, "in_waiting") else port.inWaiting()
+            if n > 0:
+                data = port.read(n)
+        except Exception as err:
+            self.logger.debug(f"Drain input fail: {err}")
+        port.flushInput()
+        self.logger.debug(f"Drop {len(data)}B received{', last one NAK' if data.endswith(bytes([NAK])) else ''}")
+        return data
+
+    def handshake_on_rom_nak(self, timeout_s, nak_pending=False):
+        """Send BAUDSET at once on each ROM NAK, without waiting for a second one: the ROM ACK
+        tells it is in download mode. nak_pending: the caller already dropped a byte that looks like
+        a NAK. A boot log byte that only looks like a NAK (read at another baudrate) costs a short
+        BAUDSET timeout, then the next NAK is waited for. Falls back to the former handshake (check
+        alive first) when no NAK comes within timeout_s."""
+        start = time.monotonic()
+        got_nak = False
+        ret = ErrType.DEV_TIMEOUT
+        while time.monotonic() - start < timeout_s:
+            if nak_pending:
+                nak_pending = False
+                self.logger.debug("ROM NAK already received before the baudrate switch")
+            else:
+                r, ch = self.read_bytes(0.01, 1)
+                if r == ErrType.DEV_TIMEOUT:
+                    continue
+                if r != ErrType.OK:
+                    return r
+                if ch[0] != NAK:
+                    continue
+                self.logger.debug(f"ROM NAK received after {int((time.monotonic() - start) * 1000)}ms")
+
+            got_nak = True
+            ret = self.rom_handler.handshake(check_alive=False, baudset_timeout=ROM_NAK_BAUDSET_TIMEOUT_IN_SECONDS, retry_count=1)
+            # Only a BAUDSET without ACK is retried on the next NAK: after the ACK the ROM switched
+            # its baudrate, a later failure is handled by the caller as before
+            if (ret == ErrType.OK) or self.rom_handler.baudset_acked:
+                return ret
+            self.serial_port.flushInput()
+
+        if got_nak:
+            self.logger.debug(f"ROM handshake fail on every NAK in {int(timeout_s * 1000)}ms: {ret}")
+            return ret
+
+        self.logger.debug(f"ROM NAK not received in {int(timeout_s * 1000)}ms")
+        return self.rom_handler.handshake()
+
+    def use_usb_boot_delay(self):
+        """USB boot delays for a USB port. A remote port of an old server that does not report
+        the VID may be USB as well: then as before, by the USB download support of the IC."""
+        return self.is_usb if self.port_type_known else self.profile_info.support_usb_download
+
+    def probe_app_mode(self):
+        """Send Enter at the log baudrate: True if the APP shell answers with the '#' prompt.
+        Returns early on a ROM NAK (self.probe_got_rom_nak), and leaves the port at the log baudrate."""
+        self.probe_got_rom_nak = False
+        self.switch_baudrate(self.profile_info.log_baudrate, self.setting.baudrate_switch_delay_in_second)
+        self.serial_port.flushInput()
+        self.write_bytes(CmdEnter)
+
+        deadline = time.monotonic() + APP_PROBE_TIMEOUT_IN_SECONDS
+        while time.monotonic() < deadline:
+            ret, ch = self.read_bytes(0.01, 1)
+            if ret == ErrType.DEV_TIMEOUT:
+                continue
+            if ret != ErrType.OK:
+                break
+            if ch[0] == APP_SHELL_PROMPT:
+                self.logger.debug("APP probe: '#' received, device in application mode")
+                return True
+            if ch[0] == NAK:
+                # The ROM handshake drops the unexpected Enter and sends NAK at once
+                # (xmodem_handshake()): it is alive, no need to wait for the next NAK
+                self.probe_got_rom_nak = True
+                self.logger.debug("APP probe: NAK received, device in ROM download mode")
+                break
+
+        return False
 
     def show_device_info(self):
         ret = ErrType.OK
@@ -570,38 +786,84 @@ class Ameba(object):
 
         return ret
 
+    def _enter_download_mode_once(self):
+        """One round of entering download mode: ROM handshake -> ESC + reboot uartburn ->
+        floader SENSE (check_download_mode()), with the DTR/RTS timing on UART if enabled,
+        either first or after check_download_mode() fails. Returns (ret, is_floader, error)."""
+        is_floader = False
+        dtr_rts = (not self.is_usb) and (self.setting.auto_switch_to_download_mode_with_dtr_rts != 0)
+
+        # default disable auto_switch_to_download_mode_with_dtr_rts_first
+        # if need to enter download mode with dtr/rts first, enable auto_switch_to_download_mode_with_dtr_rts_first
+        if dtr_rts and (self.setting.auto_switch_to_download_mode_with_dtr_rts_first != 0):
+            ret = self.auto_enter_download_mode()
+            if ret != ErrType.OK:
+                return ret, is_floader, f"Enter download mode by DTR/RTS fail: {ret}"
+
+        ret, is_floader = self.check_download_mode()
+        if ret == ErrType.OK:
+            return ret, is_floader, None
+
+        # default enable dtr/rts
+        # if reboot uartburn not work, will try enter download mode with dtr/rts
+        if not dtr_rts:
+            return ret, is_floader, f"Enter download mode fail: {ret}"
+
+        ret = self.auto_enter_download_mode()
+        if ret != ErrType.OK:
+            return ret, is_floader, f"Enter download mode by DTR/RTS fail: {ret}"
+
+        ret, is_floader = self.check_download_mode()
+        if ret != ErrType.OK:
+            return ret, is_floader, f"Enter download mode fail: {ret}"
+        return ret, is_floader, None
+
+    def enter_download_mode(self):
+        """Enter download mode. When the first round fails, rounds are retried for
+        EnterDownloadModeRetryTimeoutInMillisecond, e.g. for a JIG pressed down after the
+        download is started; 0 does not retry. A round started before the timeout is run
+        to its end. Returns (ret, is_floader)."""
+        timeout = self.setting.enter_download_mode_retry_timeout_in_second
+        ret, is_floader, error = self._enter_download_mode_once()
+        if ret == ErrType.OK or timeout <= 0:
+            if ret != ErrType.OK:
+                self.logger.error(error)
+            return ret, is_floader
+
+        self.logger.info(f"Enter download mode fail, retry for {int(timeout * 1000)}ms")
+        self.logger.debug(f"Enter download mode round 1 fail: {error}")
+        deadline = time.monotonic() + timeout
+        retry = 0
+        while True:
+            if self.is_cancelled():
+                return ErrType.SYS_CANCEL, False
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            retry += 1
+            # The first retry starts right after the timeout is logged, its time left tells nothing
+            if retry == 1:
+                self.logger.info(f"Enter download mode retry {retry}")
+            else:
+                self.logger.info(f"Enter download mode retry {retry}, {int(left * 1000)}ms left")
+            ret, is_floader, error = self._enter_download_mode_once()
+            if ret == ErrType.OK:
+                return ret, is_floader
+            self.logger.debug(f"Enter download mode retry {retry} fail: {error}")
+            # A round may fail at once, e.g. on a port that is not ready: no busy loop
+            time.sleep(0.1)
+        self.logger.error(f"Enter download mode fail after retrying for {int(timeout * 1000)}ms ({retry} retries): {error}")
+        return ret, is_floader
+
     def prepare(self, show_device_info=True):
         ret = ErrType.OK
         floader_init_baud = self.baudrate if self.is_usb else (self.profile_info.handshake_baudrate if
                                                                (self.setting.switch_baudrate_at_floader == 1) else self.baudrate)
-        boot_delay = self.setting.usb_floader_boot_delay_in_second if self.profile_info.support_usb_download else self.setting.floader_boot_delay_in_second
+        boot_delay = self.setting.usb_floader_boot_delay_in_second if self.use_usb_boot_delay() else self.setting.floader_boot_delay_in_second
 
-        # default disable auto_switch_to_download_mode_with_dtr_rts_first
-        # if need to enter download mode with dtr/rts first, enable auto_switch_to_download_mode_with_dtr_rts_first
-        if (not self.is_usb) and (self.setting.auto_switch_to_download_mode_with_dtr_rts != 0) and \
-                (self.setting.auto_switch_to_download_mode_with_dtr_rts_first != 0):
-            ret = self.auto_enter_download_mode()
-            if ret != ErrType.OK:
-                self.logger.error(f"Enter download mode by DTR/RTS fail: {ret}")
-                return ret
-
-        ret, is_floader = self.check_download_mode()
+        ret, is_floader = self.enter_download_mode()
         if ret != ErrType.OK:
-            # default enable dtr/rts
-            # if reboot uartburn not work, will try enter download mode with dtr/rts
-            if (not self.is_usb) and (self.setting.auto_switch_to_download_mode_with_dtr_rts != 0):
-                ret = self.auto_enter_download_mode()
-                if ret != ErrType.OK:
-                    self.logger.error(f"Enter download mode by DTR/RTS fail: {ret}")
-                    return ret
-                else:
-                    ret, is_floader = self.check_download_mode()
-                    if ret != ErrType.OK:
-                        self.logger.error(f"Enter download mode fail: {ret}")
-                        return ret
-            else:
-                self.logger.error(f"Enter download mode fail: {ret}")
-                return ret
+            return ret
 
         if not is_floader:
             # download flashloader to RAM
@@ -611,15 +873,26 @@ class Ameba(object):
                 self.logger.error(f"Flashloader download fail: {ret}")
                 return ret
 
-            ret = self.switch_baudrate(floader_init_baud, boot_delay, True)
+            # UART: poll SENSE until the floader is up instead of the fixed boot delay. Not with
+            # SwitchBaudrateAtFloader (BAUDSET comes first) nor USB (the port re-enumerates).
+            poll_boot = (not self.is_usb) and (self.setting.switch_baudrate_at_floader == 0)
+            ret = self.switch_baudrate(floader_init_baud, 0 if poll_boot else boot_delay, True)
             if ret != ErrType.OK:
                 self.logger.error(f"Flashloader boot fail: {ret}")
                 return ret
 
-            ret = self.floader_handler.handshake(self.baudrate)
-            if ret != ErrType.OK:
-                self.logger.error(f"Flashloader handshake fail: {ret}")
-                return ret
+            # A whole SENSE response OK got by the poll is the floader handshake itself
+            handshaked = False
+            if poll_boot:
+                _, handshaked = self.floader_handler.wait_boot(boot_delay)
+
+            if handshaked:
+                self.logger.debug("Floader handshake done by the boot poll")
+            else:
+                ret = self.floader_handler.handshake(self.baudrate)
+                if ret != ErrType.OK:
+                    self.logger.error(f"Flashloader handshake fail: {ret}")
+                    return ret
 
         ret, self.device_info = self.floader_handler.query()
         if ret != ErrType.OK:
@@ -735,6 +1008,147 @@ class Ameba(object):
 
     def write_flash_status_register(self, cmd, address, status):
         return self.floader_handler.write_status_register(cmd, address, status)
+
+    # Status registers of --read-flash-status / --write-flash-status: name -> (read cmd, write cmd, address)
+    FLASH_SR_REGS_NOR = {
+        "SR1": (FlashUtils.NorCmdReadStatusReg1.value, FlashUtils.NorCmdWriteStatusReg1.value, 0),
+        "SR2": (FlashUtils.NorCmdReadStatusReg2.value, FlashUtils.NorCmdWriteStatusReg2.value, 0),
+        "SR3": (FlashUtils.NorCmdReadStatusReg3.value, FlashUtils.NorCmdWriteStatusReg3.value, 0),
+    }
+    FLASH_SR_REGS_NAND = {
+        "SR1": (FlashUtils.NandCmdGetFeatures.value, FlashUtils.NandCmdSetFeatures.value, FlashUtils.NandRegProtection.value),
+        "SR2": (FlashUtils.NandCmdGetFeatures.value, FlashUtils.NandCmdSetFeatures.value, FlashUtils.NandRegFeature.value),
+    }
+
+    def flash_sr_regs(self):
+        """Status registers by name for the flash type the device reported: NOR SR1~3, NAND protection (SR1)
+        and feature (SR2) register"""
+        return self.FLASH_SR_REGS_NAND if self.device_info.is_boot_from_nand() else self.FLASH_SR_REGS_NOR
+
+    def describe_flash_reg(self, name, value):
+        """Status register value with its protection related bits, for the flash lock logs"""
+        is_nand = self.device_info.is_boot_from_nand()
+        rd_cmd, _, address = self.flash_sr_regs()[name]
+        reg = f"REG 0x{address:02X}" if is_nand else f"0x{rd_cmd:02X}"
+        text = f"{name} ({reg}) = 0x{value:02X}"
+        bp_mask = self.flash_lock_register()[3]
+        if name == "SR1":
+            text += f", BP bits 0x{value & bp_mask:02X}: {'locked' if (value & bp_mask) else 'unlocked'}"
+            if (not is_nand) and (value & NOR_SR1_SRP0):
+                text += ", SRP0=1"
+        elif name == "SR2" and not is_nand:
+            text += (f", SRP1={1 if value & NOR_SR2_SRP1 else 0} QE={1 if value & NOR_SR2_QE else 0} "
+                     f"LB=0x{(value & NOR_SR2_LB_MASK) >> 3:X} CMP={1 if value & NOR_SR2_CMP else 0}")
+        return text
+
+    def read_flash_regs(self, names):
+        """Read the named status registers: (ret, {name: value})"""
+        values = {}
+        regs = self.flash_sr_regs()
+        for name in names:
+            rd_cmd, _, address = regs[name]
+            ret, value = self.read_flash_status_register(rd_cmd, address)
+            if ret != ErrType.OK:
+                self.logger.error(f"Read {name} fail: {ret}")
+                return ret, values
+            values[name] = value
+        return ErrType.OK, values
+
+    def check_flash_reg_write(self, name, old, new):
+        """Reasons the NOR status register write of old -> new is risky (empty if none): it may break the
+        quad read, or lock the flash for good, so it needs --force-flash-status"""
+        if self.device_info.is_boot_from_nand():
+            return []
+        risks = []
+        if name == "SR2":
+            if (old ^ new) & NOR_SR2_QE:
+                risks.append(f"QE {1 if old & NOR_SR2_QE else 0} -> {1 if new & NOR_SR2_QE else 0} (quad read may fail)")
+            if (new & ~old) & NOR_SR2_LB_MASK:
+                risks.append(f"sets LB bits 0x{(new & ~old) & NOR_SR2_LB_MASK:02X} (one time program, "
+                             f"locks the security registers for good)")
+        return risks
+
+    def write_flash_regs(self, writes, force=False):
+        """Write status registers in order, writes: list of (name, value, mask), mask None for the whole byte.
+        Only the mask bits change: new = (old & ~mask) | (value & mask). Each write is read back and checked."""
+        regs = self.flash_sr_regs()
+        is_nand = self.device_info.is_boot_from_nand()
+        names = list(dict.fromkeys(name for name, _, _ in writes))
+        for name in names:
+            if name not in regs:
+                self.logger.error(f"{name} is not supported on {'NAND' if is_nand else 'NOR'} flash")
+                return ErrType.SYS_PARAMETER
+        # NOR: SR1 and SR2 are also read when not written, for the SRP0 + SRP1 check below
+        read_names = names if is_nand else list(dict.fromkeys(names + ["SR1", "SR2"]))
+        ret, values = self.read_flash_regs(read_names)
+        if ret != ErrType.OK:
+            return ret
+        for name in names:
+            self.logger.info(f"Before: {self.describe_flash_reg(name, values[name])}")
+
+        # Plan all writes first, so that a risky one is refused before anything is written
+        plan = []
+        expect = dict(values)
+        for name, value, mask in writes:
+            old = expect[name]
+            new = value if mask is None else ((old & ~mask) | (value & mask)) & 0xFF
+            plan.append((name, old, new))
+            expect[name] = new
+        risks = []
+        for name, old, new in plan:
+            risks += [f"{name}: {r}" for r in self.check_flash_reg_write(name, old, new)]
+        if not is_nand:
+            # Checked after every step, not only on the final values: once a step makes SRP0 and SRP1
+            # both 1, the status registers are locked and the later writes are ignored. Only a step that
+            # newly makes them both 1 is refused, so that an already locked flash can still be read back
+            def srp_locked(sr):
+                return bool(sr["SR1"] & NOR_SR1_SRP0) and bool(sr["SR2"] & NOR_SR2_SRP1)
+            state = {"SR1": values["SR1"], "SR2": values["SR2"]}
+            for step, (name, old, new) in enumerate(plan, 1):
+                locked = srp_locked(state)
+                if name in state:
+                    state[name] = new
+                if (not locked) and srp_locked(state):
+                    risks.append(f"step {step} {name} 0x{old:02X} -> 0x{new:02X}: SRP0=1 and SRP1=1 "
+                                 f"(status registers locked for good or until power down)")
+                    break
+        if risks:
+            for r in risks:
+                self.logger.error(f"Risky status register write: {r}")
+            if not force:
+                self.logger.error("Refused, add --force-flash-status to write anyway")
+                return ErrType.SYS_PARAMETER
+            self.logger.warning("Written anyway: --force-flash-status")
+        if not is_nand:
+            # A write after SRP0 is set is ignored by the flash while WP# is low
+            srp0_at = next((i for i, (name, old, new) in enumerate(plan)
+                            if name == "SR1" and (new & NOR_SR1_SRP0) and not (old & NOR_SR1_SRP0)), None)
+            if srp0_at is not None and srp0_at < len(plan) - 1:
+                self.logger.warning("SR1 SRP0 is set before other writes: they are ignored while WP# is low, "
+                                    "write SR1 last")
+
+        for name, old, new in plan:
+            rd_cmd, wr_cmd, address = regs[name]
+            self.logger.info(f"Write {name}: 0x{old:02X} -> 0x{new:02X}")
+            ret = self.write_flash_status_register(wr_cmd, address, new)
+            if ret != ErrType.OK:
+                self.logger.error(f"Write {name} fail: {ret}")
+                return ret
+            # The flash ignores the write silently, e.g. SRP with WP# low, a one time bit, or no such
+            # register, while the flashloader reports success: read back
+            ret, status = self.read_flash_status_register(rd_cmd, address)
+            if ret != ErrType.OK:
+                self.logger.error(f"Read back {name} fail: {ret}")
+                return ret
+            if status != new:
+                self.logger.error(f"{name} verify fail: write 0x{new:02X}, read back 0x{status:02X}")
+                return ErrType.SYS_CHECKSUM
+
+        ret, values = self.read_flash_regs(names)
+        if ret == ErrType.OK:
+            for name in names:
+                self.logger.info(f"After: {self.describe_flash_reg(name, values[name])}")
+        return ret
 
     def dtr_rts_timing_mapping(self, timing_list):
         ret = ErrType.OK
@@ -1309,6 +1723,15 @@ class Ameba(object):
             # Deferred header state only lives for one download run
             self._hdr_commit = None
             self._pending_checksums = []
+            self._rsip_meta_cache = {}
+
+    def _rsip_meta(self, img_path, enc_mode_hint=RSIP_ENC_MODE_NONE, rsip_iv_hint=None):
+        """build_rsip_meta() once per image and hint in a download run: it is needed by the header
+        commit check, the download and the image1 hint cache. Reset with each run, as the images may change."""
+        key = (img_path, enc_mode_hint, rsip_iv_hint)
+        if key not in self._rsip_meta_cache:
+            self._rsip_meta_cache[key] = build_rsip_meta(img_path, enc_mode_hint=enc_mode_hint, rsip_iv_hint=rsip_iv_hint)
+        return self._rsip_meta_cache[key]
 
     def _download_images(self):
         ret = ErrType.OK
@@ -1396,7 +1819,7 @@ class Ameba(object):
                 # After processing image1 (boot.bin), save its enc_mode and rsip_iv.
                 # Peek at the manifest to populate the cache without duplicating download logic.
                 if _image1_enc_mode == RSIP_ENC_MODE_NONE:
-                    _enc, _iv, _meta, _regions = build_rsip_meta(img_path)
+                    _enc, _iv, _meta, _regions = self._rsip_meta(img_path)
                     if _enc != RSIP_ENC_MODE_NONE and _iv is not None:
                         _image1_enc_mode = _enc
                         _image1_rsip_iv  = _iv
@@ -1442,7 +1865,7 @@ class Ameba(object):
             length = HEADER_DEFER_LEN_NOR
 
             # The deferred NOR header is committed as plaintext, so it must not be in an RSIP region
-            enc_mode, _, rsip_meta, rsip_regions = build_rsip_meta(img_path)
+            enc_mode, _, rsip_meta, rsip_regions = self._rsip_meta(img_path)
             if (enc_mode != RSIP_ENC_MODE_NONE and rsip_meta is not None and
                     any(self._addr_in_rsip_region(off, rsip_regions) for off in range(0, length, 4))):
                 self.logger.error(f"Boot guard burn: first {length}B of {os.path.basename(img_path)} "
@@ -1589,7 +2012,7 @@ class Ameba(object):
             # RAM partitions are never RSIP-encrypted
             return self._download_image(img_path, image_info, write_enc=False)
 
-        enc_mode, rsip_iv, rsip_meta, rsip_regions = build_rsip_meta(
+        enc_mode, rsip_iv, rsip_meta, rsip_regions = self._rsip_meta(
             img_path, enc_mode_hint=enc_mode_hint, rsip_iv_hint=rsip_iv_hint)
 
         if enc_mode == RSIP_ENC_MODE_NONE or rsip_meta is None:
@@ -1622,9 +2045,9 @@ class Ameba(object):
         everything from the beginning up to (and including) that byte."""
         padding = FlashUtils.FlashWritePaddingData.value
 
-        end = len(data)
-        while end > 0 and data[end - 1] == padding:
-            end -= 1
+        # rstrip() runs in C: a byte by byte Python loop took ~90ms for the 1.2MB 0xFF tail of a
+        # 2MB app partition, between the floader query and the first erase
+        end = len(bytes(data).rstrip(bytes([padding])))
 
         if end == 0:
             return 0
@@ -1875,8 +2298,10 @@ class Ameba(object):
                                 # The next block's FS_ERASE moves the WRITE cursor past this block
                                 hdr_commit["pages"].append((addr, chunk_data))
                             else:
+                                # May be queued on a remote server: the server writes a queued frame only after the
+                                # ACK of the one before, so a frame is resent only if not accepted, as by send_request()
                                 ret = self.floader_handler.write(write_mem_type, chunk_data,
-                                                                 page_size, addr, write_timeout, need_sense=need_sense)
+                                                                 page_size, addr, write_timeout, need_sense=need_sense, queued=True)
                             if ret == ErrType.OK:
                                 # 新的极速计算方式 (利用 C 语言层加速)
                                 # '<' 代表小端模式，'I' 代表 unsigned int (4字节)
@@ -2038,8 +2463,9 @@ class Ameba(object):
                     write_data = chunk_data
                     if defer_header and tx_sum == 0 and not is_ram:
                         write_data = padding_char * HEADER_DEFER_LEN_NOR + chunk_data[HEADER_DEFER_LEN_NOR:]
+                    # NOR/RAM page: may be queued on a remote server, as written twice it gives the same data
                     ret = self.floader_handler.write(page_write_mem_type, write_data,
-                                                     page_size, addr, write_timeout, need_sense=need_sense)
+                                                     page_size, addr, write_timeout, need_sense=need_sense, queued=True)
                     if ret != ErrType.OK:
                         self.logger.info(f"Write to addr={hex(addr)} size={page_size} fail: {ret}")
                         break
@@ -2642,7 +3068,7 @@ class Ameba(object):
                 reset_system = True
 
             if reset_system:
-                boot_delay = self.setting.usb_rom_boot_delay_in_second if self.profile_info.support_usb_download else self.setting.rom_boot_delay_in_second
+                boot_delay = self.setting.usb_rom_boot_delay_in_second if self.use_usb_boot_delay() else self.setting.rom_boot_delay_in_second
                 # reset floader with next option
                 self.floader_handler.next_operation(NextOpType.REBURN, 0)
                 self.logger.info(f"Reburn delay {boot_delay}s")

@@ -455,7 +455,7 @@ static int usbh_uvc_set_alt(usbh_uvc_host_t *uvc, usbh_uvc_stream_t *stream, u8 
 			return usbh_uvc_set_alt_done(uvc, stream, restart);
 		}
 		/* A device that left fails every request at once: no retry */
-		if ((retry >= USBH_UVC_SET_ALT_RETRY_MAX) || !usbh_dev_is_ready(uvc->host)) {
+		if ((retry >= USBH_UVC_SET_ALT_RETRY_MAX) || !usbh_uvc_class_dev_is_configured(uvc)) {
 			break;
 		}
 		retry++;
@@ -463,7 +463,7 @@ static int usbh_uvc_set_alt(usbh_uvc_host_t *uvc, usbh_uvc_stream_t *stream, u8 
 
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "Set %d/%d err %d\n", cur_set->bInterfaceNumber, cur_set->bAlternateSetting, ret);
 	stream->alt_active = 0U;
-	if (usbh_dev_is_ready(uvc->host)) {
+	if (usbh_uvc_class_dev_is_configured(uvc)) {
 		ret = usbh_ctrl_set_itf_alt(uvc->host, cur_set->bInterfaceNumber, 0U);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "Set %d/0 err %d\n", cur_set->bInterfaceNumber, ret);
@@ -625,6 +625,19 @@ void usbh_uvc_class_reset_alt(usbh_uvc_stream_t *stream)
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set %d/0 err %d\n", stream->cur_setting.bInterfaceNumber, ret);
 	}
+}
+
+/**
+  * @brief  Tell whether the device of the class is configured, see the header
+  * @param  uvc: UVC host handle
+  * @retval true if the device is configured, being set up or set up
+  */
+bool usbh_uvc_class_dev_is_configured(const usbh_uvc_host_t *uvc)
+{
+	/* Read once: a detach in the host task on another core may clear it */
+	const usb_host_t *host = uvc->host;
+
+	return (host != NULL) && (usbh_dev_is_ready(host) || (usbh_dev_get_state(host) == USBH_STATE_ATTACH));
 }
 
 /**

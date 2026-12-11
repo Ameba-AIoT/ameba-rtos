@@ -9,11 +9,7 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 #----------------------------------------#
 # Component public part, user config begin
 
-if(CONFIG_AMEBASMART OR CONFIG_AMEBALITE)
-	ameba_list_append(public_libraries ${CMAKE_CURRENT_SOURCE_DIR}/lib/${c_SOC_TYPE}/${c_MCU_TYPE}/btmesh.a)
-elseif(CONFIG_AMEBADPLUS OR CONFIG_AMEBAGREEN2)
-	ameba_list_append(public_libraries ${CMAKE_CURRENT_SOURCE_DIR}/lib/${c_SOC_TYPE}/btmesh.a)
-endif()
+ameba_list_append(public_libraries ${bt_mesh_lib_path}/btmesh.a)
 
 # Component public part, user config end
 #----------------------------------------#
@@ -42,20 +38,20 @@ set(private_compile_options)         #private compile_options
 # Component private part, user config begin
 
 ameba_list_append(private_sources
-	cmd/mesh_cmd.c
-	common/blob_client_app.c
-	common/dfu_distributor_app.c
-	common/dfu_initiator_app.c
-	model/blob_transfer_client.c
-	model/delay_msg_rsp.c
-	model/firmware_distribution_client.c
-	model/firmware_update_client.c
-	model/realtek/datatrans_model.c
-	utility/mesh_data_dump.c
+    cmd/mesh_cmd.c
+    common/blob_client_app.c
+    common/dfu_distributor_app.c
+    common/dfu_initiator_app.c
+    model/blob_transfer_client.c
+    model/delay_msg_rsp.c
+    model/firmware_distribution_client.c
+    model/firmware_update_client.c
+    model/realtek/datatrans_model.c
+    utility/mesh_data_dump.c
 )
 
 if(CONFIG_BT_MESH_PROVISIONER_SUPPORT)
-	ameba_list_append(private_sources
+    ameba_list_append(private_sources
         model/configuration_client.c
         model/generic_battery_client.c
         model/generic_default_transition_time_client.c
@@ -78,11 +74,11 @@ if(CONFIG_BT_MESH_PROVISIONER_SUPPORT)
         model/directed_forwarding_client.c
         model/private_beacon_client.c
         model/subnet_bridge_client.c
-	)
+    )
 endif()
 
 if(CONFIG_BT_MESH_DEVICE_SUPPORT)
-	ameba_list_append(private_sources
+    ameba_list_append(private_sources
         model/delay_execution.c
         model/generic_battery_server.c
         model/generic_default_transition_time_server.c
@@ -122,7 +118,7 @@ if(CONFIG_BT_MESH_DEVICE_SUPPORT)
         model/sensor_server.c
         model/sensor_setup_server.c
         utility/mesh_data_dump.c
-	)
+    )
 endif()
 
 ameba_list_append(private_includes
@@ -137,20 +133,17 @@ ameba_list_append(private_includes
     platform
     profile
     utility
-	${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/app
-	${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/platform
-	${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/os
-	${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/bluetooth/gap
+    ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/app
+    ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/platform
+    ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/os
+    ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/bluetooth/gap
     ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/inc/bluetooth/profile
     ${c_CMPT_BLUETOOTH_DIR}/api/rtk_stack
 )
 
-if(CONFIG_AMEBASMART OR CONFIG_AMEBALITE)
-    ameba_list_append_if(CONFIG_BT_BLE_ONLY private_includes ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/platform/${c_SOC_TYPE}/lib/${c_MCU_TYPE}/ble_only)
-    ameba_list_append_if(CONFIG_BT_DUAL_MODE private_includes ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/platform/${c_SOC_TYPE}/lib/${c_MCU_TYPE}/dual_mode)
-elseif(CONFIG_AMEBADPLUS OR CONFIG_AMEBAGREEN2)
-	ameba_list_append(private_includes ${c_CMPT_BLUETOOTH_DIR}/rtk_stack/platform/${c_SOC_TYPE}/lib)
-endif()
+ameba_list_append(private_includes
+    ${bt_upperstack_lib_path}
+)
 
 # Component private part, user config end
 #------------------------------#

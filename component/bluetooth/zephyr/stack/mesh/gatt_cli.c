@@ -636,6 +636,30 @@ void bt_mesh_gatt_cli_reset(void)
 }
 #endif
 
+#if ZEPHYR_RTK_PATCH
+/* The scan callback may be registered before the node is provisioned, keep the register and unregister idempotent */
+static bool scan_cb_registered;
+
+void bt_mesh_gatt_client_init(void)
+{
+	if (scan_cb_registered) {
+		return;
+	}
+
+	bt_le_scan_cb_register(&scan_cb);
+	scan_cb_registered = true;
+}
+
+void bt_mesh_gatt_client_deinit(void)
+{
+	if (!scan_cb_registered) {
+		return;
+	}
+
+	bt_le_scan_cb_unregister(&scan_cb);
+	scan_cb_registered = false;
+}
+#else
 void bt_mesh_gatt_client_init(void)
 {
 	bt_le_scan_cb_register(&scan_cb);
@@ -645,6 +669,7 @@ void bt_mesh_gatt_client_deinit(void)
 {
 	bt_le_scan_cb_unregister(&scan_cb);
 }
+#endif
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.connected = gatt_connected,

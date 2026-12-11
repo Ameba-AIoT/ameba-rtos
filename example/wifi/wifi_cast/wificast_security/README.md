@@ -59,7 +59,7 @@ Choose one board as the sender and connect the user-defined serial port with PC 
     ```
     wifi_user_config.fast_reconnect_en = 0;
     ```
-2. Build images by command `./build.py -a wificast_security` and download images to board by Ameba Image Tool for both sender and receiver.
+2. Build images by command `./ameba.py build -a wificast_security -p` and download images to board by Ameba Image Tool for both sender and receiver.
 
 ### Step 4: Run Sender and Receiver
 

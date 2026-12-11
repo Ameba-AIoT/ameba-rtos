@@ -473,23 +473,24 @@ u32 GSPI_GetFreeTxBD(struct whc_gspi_handle *hgspi, u8 func, struct whc_gspi_sta
 }
 
 /**
-  * @brief Unmask or mask HISR bits. HIMR cannot be read back on this SoC, so the
-  *        value is kept in the handle and rewritten in full each time.
+  * @brief Unmask or mask HISR bits: read HIMR, change the bits, write it back.
   */
 void GSPI_INTConfig(struct whc_gspi_handle *hgspi, u8 func, u32 mask, u32 newstate)
 {
+	u32 himr = GSPI_ReadReg32(hgspi, func, GSPI_REG_HIMR, NULL);
+
 	if (newstate == ENABLE) {
-		hgspi->himr_shadow |= mask;
+		himr |= mask;
 	} else {
-		hgspi->himr_shadow &= ~mask;
+		himr &= ~mask;
 	}
 
-	GSPI_WriteReg32(hgspi, func, GSPI_REG_HIMR, hgspi->himr_shadow, NULL);
+	GSPI_WriteReg32(hgspi, func, GSPI_REG_HIMR, himr, NULL);
 }
 
 u32 GSPI_GetINTMask(struct whc_gspi_handle *hgspi)
 {
-	return hgspi->himr_shadow;
+	return GSPI_ReadReg32(hgspi, GSPI_FUNC_1, GSPI_REG_HIMR, NULL);
 }
 
 u32 GSPI_INTStatus(struct whc_gspi_handle *hgspi, u8 func, struct whc_gspi_status *sts)

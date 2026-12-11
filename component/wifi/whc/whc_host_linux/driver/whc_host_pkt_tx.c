@@ -109,6 +109,9 @@ int whc_host_xmit_thread(void *data)
 	struct whc_msg_node *p_node = NULL;
 	struct sk_buff *pskb = NULL;
 	int i = 0;
+#ifdef CONFIG_WHC_ETH
+	bool eth_turn = true;
+#endif
 #endif
 
 	while (!kthread_should_stop()) {
@@ -121,8 +124,23 @@ int whc_host_xmit_thread(void *data)
 		whc_host_txagg_xmit(xmit_priv);
 #else
 		/* dequeue msg node */
-		while ((!global_idev.mlme_priv.b_in_scan) &&
-			   ((p_node = whc_host_dequeue_tx_packet(xmit_priv)) != NULL)) {
+		for (;;) {
+#ifdef CONFIG_WHC_ETH
+			/* alternate ETH and WiFi so neither starves the other; only WiFi is held back by a scan */
+			p_node = eth_turn ? whc_eth_dequeue(xmit_priv) : NULL;
+			if (!p_node && !global_idev.mlme_priv.b_in_scan) {
+				p_node = whc_host_dequeue_tx_packet(xmit_priv);
+			}
+			if (!p_node && !eth_turn) {
+				p_node = whc_eth_dequeue(xmit_priv);
+			}
+			eth_turn = !eth_turn;
+#else
+			p_node = global_idev.mlme_priv.b_in_scan ? NULL : whc_host_dequeue_tx_packet(xmit_priv);
+#endif
+			if (!p_node) {
+				break;
+			}
 
 #ifdef WHCH_TXAGG
 			if (p_node->is_txagg) {
@@ -293,6 +311,10 @@ int whc_host_xmit_init(void)
 
 	INIT_LIST_HEAD(&xmit_priv->queue_head);
 	atomic_set(&xmit_priv->msg_num, 0);
+#ifdef CONFIG_WHC_ETH
+	INIT_LIST_HEAD(&xmit_priv->eth_queue_head);
+	atomic_set(&xmit_priv->eth_msg_num, 0);
+#endif
 
 	xmit_priv->tx_thread = kthread_run(whc_host_xmit_thread, xmit_priv, "RTW_TX_THREAD");
 	if (IS_ERR(xmit_priv->tx_thread)) {
@@ -329,6 +351,12 @@ int whc_host_xmit_deinit(void)
 			kfree(p_node->msg);
 		kfree(p_node);
 	}
+#ifdef CONFIG_WHC_ETH
+	while ((p_node = whc_eth_dequeue(xmit_priv)) != NULL) {
+		dev_kfree_skb_any((struct sk_buff *)p_node->msg);
+		kfree(p_node);
+	}
+#endif
 
 	return 0;
 }

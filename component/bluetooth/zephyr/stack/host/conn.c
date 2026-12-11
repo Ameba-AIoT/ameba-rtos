@@ -1833,6 +1833,27 @@ void notify_remote_info(struct bt_conn *conn)
 }
 #endif /* defined(CONFIG_BT_REMOTE_INFO) */
 
+#if ZEPHYR_RTK_PATCH
+#if defined(CONFIG_BT_REMOTE_VERSION)
+void notify_remote_version(struct bt_conn *conn, uint8_t status,
+							struct bt_conn_remote_version *rv)
+{
+	struct bt_conn_cb *callback;
+	SYS_SLIST_FOR_EACH_CONTAINER(&conn_cbs, callback, _node) {
+		if (callback->remote_version) {
+			callback->remote_version(conn, status, rv);
+		}
+	}
+
+	STRUCT_SECTION_FOREACH(bt_conn_cb, cb) {
+		if (cb->remote_version) {
+			cb->remote_version(conn, status, rv);
+		}
+	}
+}
+#endif
+#endif
+
 void notify_le_param_updated(struct bt_conn *conn)
 {
 	/* If new connection parameters meet requirement of pending
@@ -2507,8 +2528,13 @@ static void reset_pairing(struct bt_conn *conn)
 	conn->required_sec_level = conn->sec_level;
 }
 
+#if ZEPHYR_RTK_PATCH
+/* Use is_hci_err to distinguish if the err_code is hci error or smp error. */
+void bt_conn_security_changed(struct bt_conn *conn, uint8_t err_code, bool is_hci_err)
+#else
 void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 			      enum bt_security_err err)
+#endif
 {
 #if !ZEPHYR_RTK_PATCH
 	reset_pairing(conn);
@@ -2519,6 +2545,13 @@ void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 #endif
 
 	struct bt_conn_cb *callback;
+
+#if ZEPHYR_RTK_PATCH
+	uint16_t err = 0;
+	if (err_code) {
+		err = (is_hci_err ? BT_HCI_ERR_GROUP: BT_SMP_ERR_GROUP) | err_code;
+	}
+#endif
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&conn_cbs, callback, _node) {
 		if (callback->security_changed) {
@@ -2534,9 +2567,9 @@ void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 
 #if ZEPHYR_RTK_PATCH
 	reset_pairing(conn);
-	bt_l2cap_security_changed(conn, hci_err);
+	bt_l2cap_security_changed(conn, err_code);
 	if (IS_ENABLED(CONFIG_BT_ISO_CENTRAL)) {
-		bt_iso_security_changed(conn, hci_err);
+		bt_iso_security_changed(conn, err_code);
 	}
 #endif
 
@@ -2582,6 +2615,10 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 
 	force_pair = sec & BT_SECURITY_FORCE_PAIR;
 	sec &= ~BT_SECURITY_FORCE_PAIR;
+#if ZEPHYR_RTK_PATCH
+	bool sec_refresh = sec & BT_SECURITY_REFRESH;
+	sec &= ~BT_SECURITY_REFRESH;
+#endif
 
 	if (IS_ENABLED(CONFIG_BT_SMP_SC_ONLY)) {
 		sec = BT_SECURITY_L4;
@@ -2592,7 +2629,11 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 	}
 
 	/* nothing to do */
-	if (!force_pair && (conn->sec_level >= sec || conn->required_sec_level >= sec)) {
+	if (!force_pair && (conn->sec_level >= sec || conn->required_sec_level >= sec)
+#if ZEPHYR_RTK_PATCH
+		&& !sec_refresh
+#endif
+	) {
 		return 0;
 	}
 
@@ -2880,7 +2921,7 @@ int bt_conn_get_remote_info(struct bt_conn *conn,
 	}
 
 	remote_info->type = conn->type;
-#if defined(CONFIG_BT_REMOTE_VERSION)
+#if defined(CONFIG_BT_REMOTE_VERSION) && !ZEPHYR_RTK_PATCH
 	/* The conn->rv values will be just zeroes if the operation failed */
 	remote_info->version = conn->rv.version;
 	remote_info->manufacturer = conn->rv.manufacturer;
@@ -3283,6 +3324,9 @@ int bt_conn_le_create_auto(const struct bt_conn_le_create_param *create_param,
 
 	bt_conn_set_param_le(conn, param);
 	create_param_setup(create_param);
+#if ZEPHYR_RTK_PATCH
+	conn->le.create_conn_own_addr_type = create_param->own_addr_type;
+#endif
 
 	atomic_set_bit(conn->flags, BT_CONN_AUTO_CONNECT);
 	bt_conn_set_state(conn, BT_CONN_INITIATING_FILTER_LIST);
@@ -3415,6 +3459,9 @@ int bt_conn_le_create(const bt_addr_le_t *peer, const struct bt_conn_le_create_p
 	}
 
 	create_param_setup(create_param);
+#if ZEPHYR_RTK_PATCH
+	conn->le.create_conn_own_addr_type = create_param->own_addr_type;
+#endif
 
 #if !ZEPHYR_RTK_PATCH //we don't consider host-based resolving
 #if defined(CONFIG_BT_SMP)
@@ -3515,6 +3562,7 @@ int bt_conn_le_create_synced(const struct bt_le_ext_adv *adv,
 #if ZEPHYR_RTK_PATCH
 	bt_dev.create_param.own_addr_type = synced_param->own_addr_type;
 	bt_dev.create_param.timeout = synced_param->timeout;
+	conn->le.create_conn_own_addr_type = synced_param->own_addr_type;
 #else
 	/* The connection creation timeout is not really useful for PAwR.
 	 * The controller will give a result for the connection attempt

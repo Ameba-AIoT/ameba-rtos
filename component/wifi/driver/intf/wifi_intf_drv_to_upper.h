@@ -56,13 +56,8 @@ void wifi_ram_statistic_print(u8 print_detail);
 void wifi_set_rom2flash(void);
 void wifi_set_rom2flash_user_config(void);
 u8 wifi_dfs_master_is_enabled(void);
-void rtw_regd_init(u8 *efuse_country, u8 efuse_chplan);
-#if defined(CONFIG_WHC_DEV) && defined(CONFIG_WHC_WIFI_API_PATH)
-struct whc_regd_info;
-struct whc_efuse_regd;
-s32 wifi_set_regd(struct whc_regd_info *info);
-void wifi_get_efuse_regd(struct whc_efuse_regd *efuse);
-#endif
+s32 wifi_set_regd(struct rtw_regd_info *info);
+void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse);
 
 extern int rtw_disconnect(void);
 extern int rtw_joinbss_start_api(struct rtw_network_info *connect_param);

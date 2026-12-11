@@ -42,8 +42,8 @@ __attribute__((unused)) static u32 I2CCLK_TABLE[2] = {10000000, 10000000};
 
 #elif defined (CONFIG_AMEBAPRO3)
 
-#define I2C_MTR_SDA    _PF_3
-#define I2C_MTR_SCL    _PF_2
+#define I2C_MTR_SDA    _PF_1
+#define I2C_MTR_SCL    _PF_0
 __attribute__((unused)) static u32 I2CCLK_TABLE[2] = {10000000, 10000000};
 
 #elif defined (CONFIG_RTL8720F)

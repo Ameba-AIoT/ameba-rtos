@@ -129,7 +129,7 @@ static int datatrans_write_status_receive(const struct bt_mesh_model *model,
 										  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_datatrans_client_write_event_t p_data;
+	rtk_bt_mesh_datatrans_client_write_event_t p_data = {};
 	p_data.src = ctx->addr;
 	p_data.status = net_buf_simple_pull_u8(buf);
 	p_data.written_len = net_buf_simple_pull_le16(buf);

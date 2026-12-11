@@ -38,8 +38,8 @@
 
 #elif defined (CONFIG_AMEBAPRO3)
 
-#define MBED_I2C_MTR_SDA    _PF_3
-#define MBED_I2C_MTR_SCL    _PF_2
+#define MBED_I2C_MTR_SDA    _PF_1
+#define MBED_I2C_MTR_SCL    _PF_0
 
 #elif defined (CONFIG_RTL8720F)
 

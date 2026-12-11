@@ -14,9 +14,6 @@
  * @brief THERMAL driver modules
  * @{
  */
-/* Current temperature sample value */
-u32 CurrentTemp;
-
 /* Exported functions --------------------------------------------------------*/
 /** @defgroup THERMAL_Exported_Functions THERMAL Exported Functions
  * @{
@@ -210,23 +207,18 @@ int TM_PollDataValid(void)
 {
 	ADC_TypeDef *adc = ADC;
 	u32 timeout = 1000000;
-	u32 value;
 
 	if (TrustZone_IsSecure()) {
 		adc = ADC_S;
 	}
 
-	value = adc->ADC_DATA_CHx[ADC_CH8];
-
-	while (!(value & ADC_BIT_DAT_RDY_CHx)) {
+	while (!(adc->ADC_DATA_CHx[ADC_CH8] & ADC_BIT_DAT_RDY_CHx)) {
 		timeout--;
 		if (timeout == 0) {
 			return RTK_FAIL;
 		}
-		value = adc->ADC_DATA_CHx[ADC_CH8];
 	}
 
-	CurrentTemp = ADC_DATA_CHx(value);
 	return RTK_SUCCESS;
 }
 
@@ -307,13 +299,19 @@ u32 TM_GetISR(void)
  */
 u32 TM_GetTempResult(void)
 {
+	ADC_TypeDef *adc = ADC;
+
+	if (TrustZone_IsSecure()) {
+		adc = ADC_S;
+	}
+
 	ADC_ClearFIFO();
 
 	if (TM_PollDataValid() != RTK_SUCCESS) {
 		return TM_INVALID_VALUE;
 	}
 
-	return CurrentTemp;
+	return ADC_DATA_CHx(adc->ADC_DATA_CHx[ADC_CH8]);
 }
 
 /**
@@ -400,14 +398,35 @@ void TM_MinTempClr(void)
 }
 
 /**
+ * @brief Get the temperature calibration gain, which is the ADC calibration coefficient B stored in OTP.
+ * @return Gain normalized to 1.0 when the coefficient is 26400.
+ * @note gain = (cal_b / 32768) / (3300 / 4096). The gain is calculated once and then cached.
+ *       An unburnt OTP falls back to the ADC default 0x6968.
+ */
+static float TM_GetCalGain(void)
+{
+	/* gain is always positive once calculated, so 0 means not calculated yet */
+	static float TmCalGain;
+
+	if (TmCalGain == 0.0f) {
+		if (!CalParaNorm.init_done) {
+			ADC_InitCalPara(&CalParaNorm);
+		}
+		TmCalGain = ((float)CalParaNorm.cal_b / 32768.0f) / (3300.0f / 4096.0f);
+	}
+
+	return TmCalGain;
+}
+
+/**
  * @brief Get temperature code according to Celsius Degree.
  * @param TempC Temperature in Celsius Degree, which can be signed float.
  * @return Temperature code.
  */
 static u16 TM_GetTempCode(float TempC)
 {
-	/* sync with HW: T = 0.480828f * ADC_data - 288.768 */
-	return (u16)((TempC + 288.768f) / 0.480828f);
+	/* inverse of TM_GetCdegree */
+	return (u16)((TempC + TM_TEMP_OFFSET) / (TM_TEMP_SLOPE * TM_GetCalGain()));
 }
 
 /**
@@ -526,8 +545,7 @@ void TM_LowWtConfig(float TM_LowWtThre, u32 NewState, TM_UnitDef Unit)
  */
 float TM_GetCdegree(u32 Data)
 {
-	/* sync with HW: T = 0.480828 * ADC_data - 288.768 */
-	return 0.480828f * Data - 288.768f;
+	return TM_TEMP_SLOPE * TM_GetCalGain() * Data - TM_TEMP_OFFSET;
 }
 
 /**

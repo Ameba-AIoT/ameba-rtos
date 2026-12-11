@@ -114,9 +114,9 @@ static s8 spdio_rpwm_cb(void *padapter)
 {
 	struct spdio_t *obj = (struct spdio_t *)padapter;
 
-	u16 rpwm2 = SDIO_RPWM2_Get(SDIO_WIFI);
+	if (obj && obj->rpwm_cb) {
+		u16 rpwm2 = SDIO_RPWM2_Get(SDIO_WIFI);
 
-	if (obj) {
 		return obj->rpwm_cb(obj, rpwm2);
 	} else {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "spdio rpwm callback function is null!");
@@ -242,6 +242,7 @@ void spdio_structinit(struct spdio_t *obj)
 	obj->rx_buf = NULL;
 	obj->device_rx_done_cb = NULL;
 	obj->device_tx_done_cb = NULL;
+	obj->rpwm_cb = NULL;
 }
 
 /**

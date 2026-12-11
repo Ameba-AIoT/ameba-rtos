@@ -1522,7 +1522,7 @@ exit_free:
 void usbh_msc_deinit(void)
 {
 	usbh_msc_host_t *msc = &usbh_msc_host;
-	usb_host_t *host = msc->host;
+	usb_host_t *host;
 
 	/* First, before anything is freed: on RTK_SUCCESS no attach/setup/detach of this class runs
 	 * any more, neither does a transfer completion, and an EP0 request it left in flight is
@@ -1536,6 +1536,8 @@ void usbh_msc_deinit(void)
 	   the pipes. Waited out without a bound, freeing before it left would be a use after free. */
 	usb_os_lock(msc->hbot.pipe_lock);
 	usb_os_enter_critical();
+	/* Read after the unregister: an attach the host task finished while it waited set it */
+	host = msc->host;
 	msc->open = 0U;
 	msc->gen++;
 	msc->host = NULL;

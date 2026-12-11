@@ -47,6 +47,11 @@ extern "C" {
  */
 #define BT_ID_DEFAULT 0
 
+#if ZEPHYR_RTK_PATCH
+#define BT_HCI_ERR_GROUP  0x0100
+#define BT_SMP_ERR_GROUP  0x0500
+#endif
+
 /** Opaque type representing an advertiser. */
 struct bt_le_ext_adv;
 
@@ -2273,6 +2278,17 @@ struct bt_le_scan_cb {
 	sys_snode_t node;
 };
 
+#if ZEPHYR_RTK_PATCH
+#define BT_LE_SCAN_INFO_FILTER_MAX_LEN 31
+
+struct bt_le_scan_info_filter {
+	bool enable;             /*!< Whether to enable the scan info comparison function. */
+	uint8_t offset;          /*!< The start offset of the scan info to compare. */
+	uint8_t len;             /*!< Length of data to compare. */
+	const uint8_t *p_filter; /*!< Data to compare with the scan info, copied by the stack. */
+};
+int bt_set_scan_info_filter(const struct bt_le_scan_info_filter *param);
+#endif
 /**
  * @brief Initialize scan parameters
  *

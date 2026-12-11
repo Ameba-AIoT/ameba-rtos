@@ -13,6 +13,7 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <stack/host/conn_internal.h>
 #include <stack/host/l2cap_internal.h>
+#include <stack/host/att_internal.h>
 #include <zephyr/settings/settings.h>
 #include <settings.h>
 
@@ -620,7 +621,7 @@ static void bt_zephyr_set_host_config(void *app_config)
 		bt_host.master_init_mtu_req = papp_conf->master_init_mtu_req;
 		bt_host.slave_init_mtu_req = papp_conf->slave_init_mtu_req;
 		bt_host.builtin_service = !papp_conf->user_def_service;
-		bt_host.att_mtu = MAX(23, papp_conf->mtu_size);
+		bt_host.att_mtu = MAX(BT_ATT_DEFAULT_LE_MTU, papp_conf->mtu_size);
 	}
 
 	zephyr_builtin_gatt_svc_set(bt_host.builtin_service);

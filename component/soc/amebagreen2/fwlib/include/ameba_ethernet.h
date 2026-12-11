@@ -2891,10 +2891,11 @@ typedef struct {
 	u32 EnableRx;               /*!< RX LPI Enable: 1=Enable MAC to respond to PHY LPI, 0=Disable */
 
 	/* --- 2. Protocol Timers (For 100M mode) --- */
-	u8  Tw_WakeTime;            /*!< Tw: Wake-up time (Unit: 1us). Must be >= PHY spec (Typ: 30us) */
-	u8  Tr_LpiInterval;         /*!< Tr: LPI refresh time (Unit: 1us). Minimum duration for LPI signal */
+	u8  TimerUnit;              /*!< Tick of Tw/Tr/Tp: 0=1us, 1=16us, 2=128us, 3=1024us. Default 0 */
+	u8  Tw_WakeTime;            /*!< Tw: Wake-up time (Unit: tick). Must be >= PHY spec (Typ: 30us) */
+	u8  Tr_LpiInterval;         /*!< Tr: Rate window of the low-traffic policy and LPI refresh time (Unit: tick) */
 	u8  Td_TxDelay;             /*!< Td: Decision delay (Unit: 8us). Idle time before entering LPI */
-	u8  Tp_PauseTime;           /*!< Tp: Pause time (Unit: 1us). Default: 10us */
+	u8  Tp_PauseTime;           /*!< Tp: Pause time (Unit: tick). Default: 10us */
 
 	/* --- 3. Decision Thresholds --- */
 	u16 TxTrafficThresh;        /*!< TX Traffic Threshold (Bytes).
@@ -3292,7 +3293,8 @@ typedef struct {
 
 	/* --- Word 7 --- */
 	u8  rx_crc_err;      /*!< RX: 1 = CRC error detected in received frame. */
-	u8  reserved[3];     /*!< Padding for 4-byte alignment. */
+	u8  rx_svlan;        /*!< RX: 1 = the frame carried an S-tag. */
+	u8  reserved[2];     /*!< Padding for 4-byte alignment. */
 
 } __attribute__((aligned(4))) ETH_PktMetaDef;
 
@@ -3327,6 +3329,10 @@ struct ETH_LoopBackTest {
 /* Initialization & Control */
 void Ethernet_StructInit(ETH_InitTypeDef *ETH_InitStruct, struct eth_phy_dev *PHY_Dev);
 int Ethernet_Init(ETH_InitTypeDef *ETH_InitStruct);
+void Ethernet_EEE_StructInit(ETH_EEE_InitTypeDef *EEE_Config);
+void Ethernet_EEE_Init(ETHERNET_TypeDef *ETHx, ETH_EEE_InitTypeDef *EEE_Config);
+u32 Ethernet_EEE_GetStatus(ETHERNET_TypeDef *ETHx);
+void Ethernet_EEE_GetSaveTime(ETHERNET_TypeDef *ETHx, u32 *TxLpiTime, u32 *RxLpiTime);
 void Ethernet_SetMacAddr(u8 *ETH_MacAddr);
 void Ethernet_SetRefclkDirec(u32 refclk_mode);
 void Ethernet_UseExtClk(u32 pin);

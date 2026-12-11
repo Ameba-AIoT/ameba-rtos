@@ -79,6 +79,16 @@ typedef enum {
 /**
  * @}
  */
+
+/** @defgroup TM_TEMP_COEF TM Temp Coefficient
+ * @brief T = TM_TEMP_SLOPE * gain * ADC_data - TM_TEMP_OFFSET, where gain is derived from the ADC calibration coefficient in OTP.
+ * @{
+ */
+#define TM_TEMP_SLOPE	0.4666f /*!< Temperature slope coefficient. */
+#define TM_TEMP_OFFSET	278.6837f /*!< Temperature offset in Celsius degree. */
+/**
+ * @}
+ */
 /// @endcond
 
 /** @defgroup TM_Programme_Password TM Programme Password

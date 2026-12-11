@@ -23,7 +23,6 @@
 #include <prov.h>
 #include <subnet.h>
 #include <bt_app_config.h>
-#include <math.h>
 #include <rtk_bt_def.h>
 #include <rtk_bt_mesh_def.h>
 #include <rtk_bt_mesh_common.h>
@@ -222,14 +221,38 @@ void lightness_timeout(struct k_work *work)
 	return;
 }
 
+/* floor(sqrt(value)) */
+static uint16_t lightness_isqrt(uint32_t value)
+{
+	uint32_t res = 0;
+	uint32_t bit = 1UL << 30;
+
+	while (bit > value) {
+		bit >>= 2;
+	}
+	while (bit) {
+		if (value >= res + bit) {
+			value -= res + bit;
+			res = (res >> 1) + bit;
+		} else {
+			res >>= 1;
+		}
+		bit >>= 2;
+	}
+
+	return (uint16_t)res;
+}
+
 uint16_t light_lightness_linear_to_actual(uint16_t lightness_linear)
 {
-	return (uint16_t)(65535 * sqrt(lightness_linear / 65535.0));
+	/* 65535 * sqrt(linear / 65535) == sqrt(linear * 65535) */
+	return lightness_isqrt((uint32_t)lightness_linear * 65535);
 }
 
 uint16_t light_lightness_actual_to_linear(uint16_t lightness_actual)
 {
-	return (uint16_t)(lightness_actual / 65535.0 * lightness_actual);
+	/* ceil(actual * actual / 65535) */
+	return (uint16_t)(((uint32_t)lightness_actual * lightness_actual + 65534) / 65535);
 }
 
 void lightness_linear_timeout(struct k_work *work)
@@ -354,7 +377,7 @@ int light_lightness_srv_set_unack(const struct bt_mesh_model *model,
 		light_lightness_pa.tid = tid;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_lightness_server_set_t lightness_set;
+		rtk_bt_mesh_light_lightness_server_set_t lightness_set = {};
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_LIGHTNESS_SERVER_MODEL, RTK_BT_MESH_LIGHT_LIGHTNESS_SERVER_MODEL_SET,
 									sizeof(rtk_bt_mesh_light_lightness_server_set_t));
 		if (p_evt) {
@@ -447,7 +470,7 @@ static int light_lightness_srv_linear_set_unack(const struct bt_mesh_model *mode
 						  light_lightness_actual_to_linear(range.range_max));
 	}
 
-	rtk_bt_mesh_light_lightness_server_set_last_t p_set_data;
+	rtk_bt_mesh_light_lightness_server_set_last_t p_set_data = {};
 	p_set_data.lightness = light_lightness_linear_to_actual(lightness);
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_LIGHTNESS_SERVER_MODEL, RTK_BT_MESH_LIGHT_LIGHTNESS_LAST_SERVER_MODEL_SET,
 								sizeof(rtk_bt_mesh_light_lightness_server_set_last_t));
@@ -495,7 +518,7 @@ static int light_lightness_srv_linear_set_unack(const struct bt_mesh_model *mode
 		light_lightness_linear_pa.src = ctx->addr;
 		light_lightness_linear_pa.tid = tid;
 
-		rtk_bt_mesh_light_lightness_server_set_t lightness_set;
+		rtk_bt_mesh_light_lightness_server_set_t lightness_set = {};
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_LIGHTNESS_SERVER_MODEL, RTK_BT_MESH_LIGHT_LIGHTNESS_LINEAR_SERVER_MODEL_SET,
 									sizeof(rtk_bt_mesh_light_lightness_server_set_t));
 		if (p_evt) {
@@ -678,7 +701,7 @@ static int light_lightness_setup_srv_default_set_unack(const struct bt_mesh_mode
 	(void)model;
 	(void)ctx;
 	if (buf->len) {
-		rtk_bt_mesh_light_lightness_server_set_default_t set_default;
+		rtk_bt_mesh_light_lightness_server_set_default_t set_default = {};
 		set_default.lightness = net_buf_simple_pull_le16(buf);
 		rtk_bt_evt_t *p_evt = NULL;
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_LIGHTNESS_SETUP_SERVER_MODEL, RTK_BT_MESH_LIGHT_LIGHTNESS_DEFAULT_SERVER_MODEL_SET,
@@ -713,7 +736,7 @@ static int light_lightness_setup_srv_range_set_unack(const struct bt_mesh_model 
 	(void)model;
 	(void)ctx;
 	if (buf->len) {
-		rtk_bt_mesh_light_lightness_server_set_range_t range_default;
+		rtk_bt_mesh_light_lightness_server_set_range_t range_default = {};
 		range_default.range_min = net_buf_simple_pull_le16(buf);
 		range_default.range_max = net_buf_simple_pull_le16(buf);
 		rtk_bt_evt_t *p_evt = NULL;
@@ -733,7 +756,7 @@ static int light_lightness_setup_srv_range_set(const struct bt_mesh_model *model
 											   struct bt_mesh_msg_ctx *ctx,
 											   struct net_buf_simple *buf)
 {
-	rtk_bt_mesh_light_lightness_server_set_range_t range_default;
+	rtk_bt_mesh_light_lightness_server_set_range_t range_default = {};
 	range_default.range_min = LE_TO_U16(buf->data);
 	range_default.range_max = LE_TO_U16(buf->data + 2);
 	light_lightness_setup_srv_range_set_unack(model, ctx, buf);
@@ -776,7 +799,7 @@ static int light_lightness_cli_status(const struct bt_mesh_model *model,
 									  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lightness_client_status_t status_data;
+	rtk_bt_mesh_light_lightness_client_status_t status_data = {};
 	status_data.src = ctx->addr;
 	status_data.present_lightness = net_buf_simple_pull_le16(buf);
 	status_data.optional = FALSE;
@@ -803,7 +826,7 @@ static int light_lightness_cli_linear_status(const struct bt_mesh_model *model,
 											 struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lightness_client_status_t status_data;
+	rtk_bt_mesh_light_lightness_client_status_t status_data = {};
 	status_data.src = ctx->addr;
 	status_data.present_lightness = net_buf_simple_pull_le16(buf);
 	status_data.optional = FALSE;
@@ -830,7 +853,7 @@ static int light_lightness_cli_last_status(const struct bt_mesh_model *model,
 										   struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lightness_client_status_last_t status_data;
+	rtk_bt_mesh_light_lightness_client_status_last_t status_data = {};
 	status_data.src = ctx->addr;
 	status_data.lightness = net_buf_simple_pull_le16(buf);
 	rtk_bt_evt_t *p_evt = NULL;
@@ -850,7 +873,7 @@ static int light_lightness_cli_default_status(const struct bt_mesh_model *model,
 											  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lightness_client_status_default_t status_data;
+	rtk_bt_mesh_light_lightness_client_status_default_t status_data = {};
 	status_data.src = ctx->addr;
 	status_data.lightness = net_buf_simple_pull_le16(buf);
 	rtk_bt_evt_t *p_evt = NULL;
@@ -870,7 +893,7 @@ static int light_lightness_cli_range_status(const struct bt_mesh_model *model,
 											struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lightness_client_status_range_t status_data;
+	rtk_bt_mesh_light_lightness_client_status_range_t status_data = {};
 	status_data.src = ctx->addr;
 	status_data.status = net_buf_simple_pull_u8(buf);
 	status_data.range_min = net_buf_simple_pull_le16(buf);
@@ -1359,7 +1382,7 @@ static int light_ctl_srv_set_unack(const struct bt_mesh_model *model,
 		light_ctl_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_ctl_server_set_t lightness_set;
+		rtk_bt_mesh_light_ctl_server_set_t lightness_set = {};
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_CTL_SERVER_MODEL, RTK_BT_MESH_LIGHT_CTL_SERVER_MODEL_SET,
 									sizeof(rtk_bt_mesh_light_ctl_server_set_t));
 		if (p_evt) {
@@ -1483,7 +1506,7 @@ void light_ctl_temp_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[light_ctl_temp_pa.remain_time.step_resolution];
-	rtk_bt_mesh_light_ctl_server_set_temperature_t lightness_set;
+	rtk_bt_mesh_light_ctl_server_set_temperature_t lightness_set = {};
 	rtk_bt_evt_t *p_evt = NULL;
 
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_CTL_TEMPERATURE_SERVER_MODEL, RTK_BT_MESH_LIGHT_CTL_SERVER_MODEL_TEMPERATURE_SET,
@@ -1692,7 +1715,7 @@ static int light_ctl_srv_temp_set_unack(const struct bt_mesh_model *model,
 		light_ctl_temp_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_ctl_server_set_temperature_t lightness_set;
+		rtk_bt_mesh_light_ctl_server_set_temperature_t lightness_set = {};
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_LIGHT_CTL_TEMPERATURE_SERVER_MODEL, RTK_BT_MESH_LIGHT_CTL_SERVER_MODEL_TEMPERATURE_SET,
 									sizeof(rtk_bt_mesh_light_ctl_server_set_temperature_t));
 		if (p_evt) {
@@ -1751,7 +1774,7 @@ static int light_ctl_setup_srv_default_set_unack(const struct bt_mesh_model *mod
 {
 	(void)model;
 	(void)ctx;
-	rtk_bt_mesh_light_ctl_server_set_default_t light_set;
+	rtk_bt_mesh_light_ctl_server_set_default_t light_set = {};
 	light_set.lightness = net_buf_simple_pull_le16(buf);
 	light_set.temperature = net_buf_simple_pull_le16(buf);
 	if (IS_LIGHT_CTL_TEMPERATURE_VALID(light_set.temperature)) {
@@ -1774,11 +1797,11 @@ static int light_ctl_setup_srv_default_set(const struct bt_mesh_model *model,
 										   struct bt_mesh_msg_ctx *ctx,
 										   struct net_buf_simple *buf)
 {
-	struct net_buf_simple_state state;
+	struct net_buf_simple_state state = {};
 	net_buf_simple_save(buf, &state);
 	if (0 == light_ctl_setup_srv_default_set_unack(model, ctx, buf)) {
 		net_buf_simple_restore(buf, &state);
-		rtk_bt_mesh_light_ctl_server_set_default_t light_set;
+		rtk_bt_mesh_light_ctl_server_set_default_t light_set = {};
 		light_set.lightness = net_buf_simple_pull_le16(buf);
 		light_set.temperature = net_buf_simple_pull_le16(buf);
 		light_set.delta_uv = net_buf_simple_pull_le16(buf);
@@ -1798,7 +1821,7 @@ static int light_ctl_setup_srv_range_set_unack(const struct bt_mesh_model *model
 {
 	(void)model;
 	(void)ctx;
-	rtk_bt_mesh_light_ctl_server_set_temperature_range_t range;
+	rtk_bt_mesh_light_ctl_server_set_temperature_range_t range = {};
 	range.range_min = net_buf_simple_pull_le16(buf);
 	range.range_max = net_buf_simple_pull_le16(buf);
 	if ((range.range_min < range.range_max) &&
@@ -1822,7 +1845,7 @@ static int light_ctl_setup_srv_range_set(const struct bt_mesh_model *model,
 										 struct bt_mesh_msg_ctx *ctx,
 										 struct net_buf_simple *buf)
 {
-	rtk_bt_mesh_light_ctl_server_set_temperature_range_t range_default;
+	rtk_bt_mesh_light_ctl_server_set_temperature_range_t range_default = {};
 	range_default.range_min = LE_TO_U16(buf->data);
 	range_default.range_max = LE_TO_U16(buf->data + 2);
 	if (0 == light_ctl_setup_srv_range_set_unack(model, ctx, buf)) {
@@ -1915,7 +1938,7 @@ static int light_ctl_cli_temp_status(const struct bt_mesh_model *model,
 									 struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_ctl_client_status_temperature_t temp_stat;
+	rtk_bt_mesh_light_ctl_client_status_temperature_t temp_stat = {};
 	temp_stat.optional = FALSE;
 	temp_stat.src = ctx->addr;
 	temp_stat.present_temperature = net_buf_simple_pull_le16(buf);
@@ -1943,7 +1966,7 @@ static int light_ctl_cli_default_status(const struct bt_mesh_model *model,
 										struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_ctl_client_status_default_t default_stat;
+	rtk_bt_mesh_light_ctl_client_status_default_t default_stat = {};
 	default_stat.src = ctx->addr;
 	default_stat.lightness = net_buf_simple_pull_le16(buf);
 	default_stat.temperature = net_buf_simple_pull_le16(buf);
@@ -2199,7 +2222,7 @@ void light_hsl_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[light_hsl_pa.remain_time.step_resolution];
-	rtk_bt_mesh_light_hsl_server_set_t lightness_set;
+	rtk_bt_mesh_light_hsl_server_set_t lightness_set = {};
 	lightness_set.lightness = light_hsl_pa.lightness;
 	lightness_set.hue = light_hsl_pa.hue;
 	lightness_set.saturation = light_hsl_pa.saturation;
@@ -2379,7 +2402,7 @@ static int light_hsl_srv_set_unack(const struct bt_mesh_model *model,
 		light_hsl_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_hsl_server_set_t lightness_set;
+		rtk_bt_mesh_light_hsl_server_set_t lightness_set = {};
 		lightness_set.lightness = lightness;
 		lightness_set.hue = hue;
 		lightness_set.saturation = saturation;
@@ -2553,7 +2576,7 @@ void light_hsl_hue_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[light_hsl_hue_pa.remain_time.step_resolution];
-	rtk_bt_mesh_light_hsl_server_set_hue_t lightness_set;
+	rtk_bt_mesh_light_hsl_server_set_hue_t lightness_set = {};
 	lightness_set.hue = light_hsl_hue_pa.hue;
 	lightness_set.total_time = light_hsl_hue_pa.total_time;
 	lightness_set.remaining_time = light_hsl_hue_pa.remain_time;
@@ -2718,7 +2741,7 @@ static int light_hsl_hue_srv_set_unack(const struct bt_mesh_model *model,
 		light_hsl_hue_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_hsl_server_set_hue_t lightness_set;
+		rtk_bt_mesh_light_hsl_server_set_hue_t lightness_set = {};
 		lightness_set.hue = light_hsl_hue_pa.hue;
 		lightness_set.total_time = light_hsl_hue_pa.total_time;
 		lightness_set.remaining_time = light_hsl_hue_pa.remain_time;
@@ -2806,7 +2829,7 @@ void light_hsl_saturation_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[light_hsl_saturation_pa.remain_time.step_resolution];
-	rtk_bt_mesh_light_hsl_server_set_saturation_t lightness_set;
+	rtk_bt_mesh_light_hsl_server_set_saturation_t lightness_set = {};
 	lightness_set.saturation = light_hsl_saturation_pa.saturation;
 	lightness_set.total_time = light_hsl_saturation_pa.total_time;
 	lightness_set.remaining_time = light_hsl_saturation_pa.remain_time;
@@ -2972,7 +2995,7 @@ static int light_hsl_saturation_srv_set_unack(const struct bt_mesh_model *model,
 		light_hsl_saturation_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_hsl_server_set_saturation_t lightness_set;
+		rtk_bt_mesh_light_hsl_server_set_saturation_t lightness_set = {};
 		lightness_set.saturation = light_hsl_saturation_pa.saturation;
 		lightness_set.total_time = light_hsl_saturation_pa.total_time;
 		lightness_set.remaining_time = light_hsl_saturation_pa.remain_time;
@@ -3144,7 +3167,7 @@ static int light_hsl_cli_stat(const struct bt_mesh_model *model,
 							  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_t hsl_stat;
+	rtk_bt_mesh_light_hsl_client_status_t hsl_stat = {};
 	hsl_stat.src = ctx->addr;
 	hsl_stat.lightness = net_buf_simple_pull_le16(buf);
 	hsl_stat.hue = net_buf_simple_pull_le16(buf);
@@ -3170,7 +3193,7 @@ static int light_hsl_cli_target_stat(const struct bt_mesh_model *model,
 									 struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_t hsl_stat;
+	rtk_bt_mesh_light_hsl_client_status_t hsl_stat = {};
 	hsl_stat.src = ctx->addr;
 	hsl_stat.lightness = net_buf_simple_pull_le16(buf);
 	hsl_stat.hue = net_buf_simple_pull_le16(buf);
@@ -3196,7 +3219,7 @@ static int light_hsl_cli_default_stat(const struct bt_mesh_model *model,
 									  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_default_t default_hsl;
+	rtk_bt_mesh_light_hsl_client_status_default_t default_hsl = {};
 	default_hsl.src = ctx->addr;
 	default_hsl.lightness = net_buf_simple_pull_le16(buf);
 	default_hsl.hue = net_buf_simple_pull_le16(buf);
@@ -3217,7 +3240,7 @@ static int light_hsl_cli_range_stat(const struct bt_mesh_model *model,
 									struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_range_t hsl_range;
+	rtk_bt_mesh_light_hsl_client_status_range_t hsl_range = {};
 	hsl_range.src = ctx->addr;
 	hsl_range.status = net_buf_simple_pull_u8(buf);
 	hsl_range.hue_range_min = net_buf_simple_pull_le16(buf);
@@ -3240,7 +3263,7 @@ static int light_hsl_cli_hue_stat(const struct bt_mesh_model *model,
 								  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_hue_t hue_stat;
+	rtk_bt_mesh_light_hsl_client_status_hue_t hue_stat = {};
 	hue_stat.src = ctx->addr;
 	hue_stat.present_hue = net_buf_simple_pull_le16(buf);
 	hue_stat.optional = FALSE;
@@ -3265,7 +3288,7 @@ static int light_hsl_cli_saturation_stat(const struct bt_mesh_model *model,
 										 struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_hsl_client_status_saturation_t saturation_stat;
+	rtk_bt_mesh_light_hsl_client_status_saturation_t saturation_stat = {};
 	saturation_stat.src = ctx->addr;
 	saturation_stat.present_saturation = net_buf_simple_pull_le16(buf);
 	saturation_stat.optional = FALSE;
@@ -3580,7 +3603,7 @@ void light_xyl_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[light_xyl_pa.remain_time.step_resolution];
-	rtk_bt_mesh_light_xyl_server_set_t lightness_set;
+	rtk_bt_mesh_light_xyl_server_set_t lightness_set = {};
 	lightness_set.xyl.xyl_lightness = light_xyl_pa.lightness;
 	lightness_set.xyl.xyl_x = light_xyl_pa.xyl_x;
 	lightness_set.xyl.xyl_y = light_xyl_pa.xyl_y;
@@ -3760,7 +3783,7 @@ static int light_xyl_srv_set_unack(const struct bt_mesh_model *model,
 		light_xyl_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_light_xyl_server_set_t lightness_set;
+		rtk_bt_mesh_light_xyl_server_set_t lightness_set = {};
 		lightness_set.xyl.xyl_lightness = lightness;
 		lightness_set.xyl.xyl_x = xyl_x;
 		lightness_set.xyl.xyl_y = xyl_y;
@@ -4018,7 +4041,7 @@ static int light_xyl_cli_stat(const struct bt_mesh_model *model,
 							  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_xyl_client_status_t xyl_stat;
+	rtk_bt_mesh_light_xyl_client_status_t xyl_stat = {};
 	xyl_stat.src = ctx->addr;
 	xyl_stat.xyl.xyl_lightness = net_buf_simple_pull_le16(buf);
 	xyl_stat.xyl.xyl_x = net_buf_simple_pull_le16(buf);
@@ -4044,7 +4067,7 @@ static int light_xyl_cli_target_stat(const struct bt_mesh_model *model,
 									 struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_xyl_client_status_t xyl_stat;
+	rtk_bt_mesh_light_xyl_client_status_t xyl_stat = {};
 	xyl_stat.src = ctx->addr;
 	xyl_stat.xyl.xyl_lightness = net_buf_simple_pull_le16(buf);
 	xyl_stat.xyl.xyl_x = net_buf_simple_pull_le16(buf);
@@ -4070,7 +4093,7 @@ static int light_xyl_cli_default_stat(const struct bt_mesh_model *model,
 									  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_xyl_client_status_default_t default_xyl;
+	rtk_bt_mesh_light_xyl_client_status_default_t default_xyl = {};
 	default_xyl.src = ctx->addr;
 	default_xyl.xyl.xyl_lightness = net_buf_simple_pull_le16(buf);
 	default_xyl.xyl.xyl_x = net_buf_simple_pull_le16(buf);
@@ -4091,7 +4114,7 @@ static int light_xyl_cli_range_stat(const struct bt_mesh_model *model,
 									struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_xyl_client_status_range_t xyl_range;
+	rtk_bt_mesh_light_xyl_client_status_range_t xyl_range = {};
 	xyl_range.src = ctx->addr;
 	xyl_range.status = net_buf_simple_pull_u8(buf);
 	xyl_range.xyl_x_range_min = net_buf_simple_pull_le16(buf);
@@ -4308,7 +4331,7 @@ static const struct bt_mesh_model *light_lc_server_model = NULL;
 
 static int indicate_light_onoff_to_app(void)
 {
-	rtk_bt_mesh_light_lc_server_set_light_on_off_t lc_onoff;
+	rtk_bt_mesh_light_lc_server_set_light_on_off_t lc_onoff = {};
 	lc_onoff.light_on_off = light_lc_pa.target_on_off;
 	lc_onoff.total_time = light_lc_pa.total_time;
 	lc_onoff.remaining_time = light_lc_pa.remain_time;
@@ -4740,7 +4763,7 @@ static int light_lc_setup_srv_property_set_unack(const struct bt_mesh_model *mod
 	if (buf->len) {
 		uint16_t property_id = net_buf_simple_pull_le16(buf);
 		if (light_lc_property_value_check(property_id, buf->data, buf->len)) {
-			rtk_bt_mesh_light_lc_server_set_property_t set_data;
+			rtk_bt_mesh_light_lc_server_set_property_t set_data = {};
 			set_data.property_id = property_id;
 			set_data.property_value = 0;
 			for (uint8_t i = buf->len; i > 0; --i) {
@@ -4814,7 +4837,7 @@ static int light_lc_cli_mode_status(const struct bt_mesh_model *model,
 									struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lc_client_mode_status_t mode_status;
+	rtk_bt_mesh_light_lc_client_mode_status_t mode_status = {};
 	if (buf->len) {
 		mode_status.mode = net_buf_simple_pull_u8(buf);
 		mode_status.src = ctx->addr;
@@ -4836,7 +4859,7 @@ static int light_lc_cli_om_status(const struct bt_mesh_model *model,
 								  struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lc_client_om_status_t mode_status;
+	rtk_bt_mesh_light_lc_client_om_status_t mode_status = {};
 	if (buf->len) {
 		mode_status.mode = net_buf_simple_pull_u8(buf);
 		mode_status.src = ctx->addr;
@@ -4858,7 +4881,7 @@ static int light_lc_cli_light_onoff_status(const struct bt_mesh_model *model,
 										   struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_light_lc_client_light_on_off_status_t light_onoff_stat;
+	rtk_bt_mesh_light_lc_client_light_on_off_status_t light_onoff_stat = {};
 	if (buf->len) {
 		light_onoff_stat.src = ctx->addr;
 		light_onoff_stat.present_on_off = net_buf_simple_pull_u8(buf);
@@ -4888,7 +4911,7 @@ static int light_lc_cli_property_status(const struct bt_mesh_model *model,
 	(void)model;
 	if (buf->len) {
 		uint16_t property_id = net_buf_simple_pull_le16(buf);
-		rtk_bt_mesh_light_lc_client_property_status_t status_data;
+		rtk_bt_mesh_light_lc_client_property_status_t status_data = {};
 		status_data.src = ctx->addr;
 		status_data.property_id = property_id;
 		status_data.property_value = 0;

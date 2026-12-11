@@ -32,6 +32,7 @@
 #include "access.h"
 #include "proxy.h"
 #include "proxy_msg.h"
+#include "pb_gatt_srv.h"
 #include "crypto.h"
 
 #define LOG_LEVEL CONFIG_BT_MESH_PROXY_LOG_LEVEL
@@ -991,6 +992,11 @@ static void svc_reg_work_handler(struct k_work *work)
 		}
 	}
 
+#if ZEPHYR_RTK_PATCH
+	/* After the loop above: it marks every client as a proxy user, the released ones are not */
+	bt_mesh_pb_gatt_srv_release();
+#endif
+
 	bt_mesh_adv_gatt_update();
 }
 
@@ -1035,6 +1041,40 @@ void bt_mesh_proxy_gatt_disconnect(void)
 		}
 	}
 }
+
+#if ZEPHYR_RTK_PATCH
+/* Proxy -> prov: called when the prov service goes up */
+void bt_mesh_proxy_gatt_handover(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(clients); i++) {
+		struct bt_mesh_proxy_client *client = &clients[i];
+		struct bt_mesh_proxy_role *role = client->cli;
+		struct bt_conn_info info;
+
+		/* Skip the connection being disconnected, it has the filter type NONE too */
+		if (!role || client->filter_type != NONE || bt_conn_get_info(role->conn, &info) ||
+		    info.state != BT_CONN_STATE_CONNECTED) {
+			continue;
+		}
+
+		/* Keep the role, do not clean up and set it up again: that unbalances the count and reference */
+		client->cli = NULL;
+		bt_mesh_pb_gatt_srv_adopt(role);
+	}
+}
+
+/* Prov -> proxy: back to the state of a new proxy connection */
+void bt_mesh_proxy_gatt_takeover(struct bt_mesh_proxy_role *role)
+{
+	struct bt_mesh_proxy_client *client = find_client(role->conn);
+
+	role->cb.recv = proxy_msg_recv;
+	role->cb.send = proxy_send;
+	client->filter_type = NONE;
+	(void)memset(client->filter, 0, sizeof(client->filter));
+	client->cli = role;
+}
+#endif
 
 int bt_mesh_proxy_gatt_disable(void)
 {

@@ -81,7 +81,7 @@ void generic_level_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[generic_level_pa.remain_time.step_resolution];
-	rtk_bt_mesh_generic_level_server_set_t level_set;
+	rtk_bt_mesh_generic_level_server_set_t level_set = {};
 	level_set.level = generic_level_pa.target_level;
 	level_set.total_time = generic_level_pa.total_time;
 	level_set.remaining_time = generic_level_pa.remain_time;
@@ -242,7 +242,7 @@ static int generic_level_srv_set_unack(const struct bt_mesh_model *model,
 		generic_level_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_generic_level_server_set_t level_set;
+		rtk_bt_mesh_generic_level_server_set_t level_set = {};
 		level_set.level = level;
 		level_set.total_time = generic_level_pa.total_time;
 		level_set.remaining_time = generic_level_pa.remain_time;
@@ -323,7 +323,7 @@ static int generic_level_srv_delta_set_unack(const struct bt_mesh_model *model,
 		generic_level_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_generic_level_server_set_t level_set;
+		rtk_bt_mesh_generic_level_server_set_t level_set = {};
 		level_set.level = generic_level_pa.target_level;
 		level_set.total_time = generic_level_pa.total_time;
 		level_set.remaining_time = generic_level_pa.remain_time;
@@ -409,7 +409,7 @@ static int generic_level_srv_move_set_unack(const struct bt_mesh_model *model,
 	 **/
 
 	/*********Indicate app move msg info*********/
-	rtk_bt_mesh_generic_level_server_set_move_t move_set;
+	rtk_bt_mesh_generic_level_server_set_move_t move_set = {};
 	move_set.move_delta = move_level;
 	move_set.target_level = generic_level_pa.target_level;
 	move_set.total_time = trans_time_val;
@@ -481,7 +481,7 @@ static int generic_level_cli_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_level_client_status_t level_status;
+		rtk_bt_mesh_generic_level_client_status_t level_status = {};
 		level_status.src = ctx->addr;
 		level_status.present_level = net_buf_simple_pull_le16(buf);
 		level_status.optional = FALSE;
@@ -781,7 +781,7 @@ static int generic_power_onoff_cli_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_power_on_off_client_status_t status;
+		rtk_bt_mesh_generic_power_on_off_client_status_t status = {};
 		status.src = ctx->addr;
 		status.on_power_up = net_buf_simple_pull_u8(buf);
 		rtk_bt_evt_t *p_evt = NULL;
@@ -924,7 +924,7 @@ void generic_power_timeout(struct k_work *work)
 	}
 
 	int32_t trans = time_res[generic_power_pa.remain_time.step_resolution];
-	rtk_bt_mesh_generic_power_level_server_set_t level_set;
+	rtk_bt_mesh_generic_power_level_server_set_t level_set = {};
 	level_set.power = generic_power_pa.target_power;
 	level_set.total_time = generic_power_pa.total_time;
 	level_set.remaining_time = generic_power_pa.remain_time;
@@ -1112,7 +1112,7 @@ static int generic_power_level_srv_set_unack(const struct bt_mesh_model *model,
 		generic_power_pa.transition_flag = FALSE;
 
 		/*****if no transition, call set here directly, then return******/
-		rtk_bt_mesh_generic_power_level_server_set_t power_set;
+		rtk_bt_mesh_generic_power_level_server_set_t power_set = {};
 		power_set.power = power;
 		power_set.total_time = generic_power_pa.total_time;
 		power_set.remaining_time = generic_power_pa.remain_time;
@@ -1344,7 +1344,7 @@ static int generic_power_level_cli_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_power_level_client_status_t power_status;
+		rtk_bt_mesh_generic_power_level_client_status_t power_status = {};
 		power_status.src = ctx->addr;
 		power_status.present_power = net_buf_simple_pull_le16(buf);
 		power_status.optional = FALSE;
@@ -1373,7 +1373,7 @@ static int generic_power_level_cli_last_status(const struct bt_mesh_model *model
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_power_level_client_status_simple_t last_status;
+		rtk_bt_mesh_generic_power_level_client_status_simple_t last_status = {};
 		last_status.src = ctx->addr;
 		last_status.power = net_buf_simple_pull_le16(buf);
 
@@ -1396,7 +1396,7 @@ static int generic_power_level_cli_default_status(const struct bt_mesh_model *mo
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_power_level_client_status_simple_t default_status;
+		rtk_bt_mesh_generic_power_level_client_status_simple_t default_status = {};
 		default_status.src = ctx->addr;
 		default_status.power = net_buf_simple_pull_le16(buf);
 
@@ -1419,7 +1419,7 @@ static int generic_power_level_cli_range_status(const struct bt_mesh_model *mode
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_power_level_client_status_range_t range_status;
+		rtk_bt_mesh_generic_power_level_client_status_range_t range_status = {};
 		range_status.src = ctx->addr;
 		range_status.stat = net_buf_simple_pull_u8(buf);
 		range_status.range_min = net_buf_simple_pull_le16(buf);
@@ -1733,7 +1733,7 @@ static int generic_battery_cli_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_battery_client_status_t battery_status;
+		rtk_bt_mesh_generic_battery_client_status_t battery_status = {};
 		battery_status.src = ctx->addr;
 		battery_status.battery_level = net_buf_simple_pull_u8(buf);
 		battery_status.time_to_discharge = array_to_time(net_buf_simple_pull_mem(buf, 3));
@@ -1970,7 +1970,7 @@ static int generic_location_setup_srv_global_set_unack(const struct bt_mesh_mode
 	(void)model;
 	(void)ctx;
 	if (buf->len) {
-		rtk_bt_mesh_generic_location_server_set_global_t global;
+		rtk_bt_mesh_generic_location_server_set_global_t global = {};
 		global.global_latitude = net_buf_simple_pull_le32(buf);
 		global.global_longitude = net_buf_simple_pull_le32(buf);
 		global.global_altitude = net_buf_simple_pull_le16(buf);
@@ -2005,7 +2005,7 @@ static int generic_location_setup_srv_local_set_unack(const struct bt_mesh_model
 	(void)model;
 	(void)ctx;
 	if (buf->len) {
-		rtk_bt_mesh_generic_location_server_set_local_t local;
+		rtk_bt_mesh_generic_location_server_set_local_t local = {};
 		local.local_north = net_buf_simple_pull_le16(buf);
 		local.local_east = net_buf_simple_pull_le16(buf);
 		local.local_altitude = net_buf_simple_pull_le16(buf);
@@ -2063,7 +2063,7 @@ static int generic_location_cli_global_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_location_client_status_global_t global_status;
+		rtk_bt_mesh_generic_location_client_status_global_t global_status = {};
 		global_status.src = ctx->addr;
 		global_status.global.global_latitude = net_buf_simple_pull_le32(buf);
 		global_status.global.global_longitude = net_buf_simple_pull_le32(buf);
@@ -2087,7 +2087,7 @@ static int generic_location_cli_local_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_generic_location_client_status_local_t local_status;
+		rtk_bt_mesh_generic_location_client_status_local_t local_status = {};
 		local_status.src = ctx->addr;
 		local_status.local.local_north = net_buf_simple_pull_le16(buf);
 		local_status.local.local_east = net_buf_simple_pull_le16(buf);
@@ -2663,7 +2663,7 @@ static int generic_manu_property_srv_prop_set_unack(const struct bt_mesh_model *
 			uint8_t property_access = net_buf_simple_pull_u8(buf);
 			if (property_access <= GENERIC_PROPERTY_ACCESS_READ_AND_WRITE) {
 				pdb->property_access = property_access;
-				rtk_bt_mesh_generic_manu_property_server_set_t settings;
+				rtk_bt_mesh_generic_manu_property_server_set_t settings = {};
 				settings.property_id = property_id;
 				settings.property_access = property_access;
 				rtk_bt_evt_t *p_evt = NULL;

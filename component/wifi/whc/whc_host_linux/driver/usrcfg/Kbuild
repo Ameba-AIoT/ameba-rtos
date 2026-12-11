@@ -1,0 +1,13 @@
+# Kbuild for the country table, copied from soc/usrcfg/<SOC> by whc_setup.sh (single copy, maintained by user)
+
+ifeq ($(CONFIG_AMEBADPLUS), y)
+USRCFG_OBJS := amebadplus/ameba_wifi_country_code_table_usrcfg.o
+else ifeq ($(CONFIG_AMEBAGREEN2), y)
+USRCFG_OBJS := amebagreen2/ameba_wifi_country_code_table_usrcfg.o
+else ifeq ($(CONFIG_AMEBALITE), y)
+USRCFG_OBJS := amebalite/ameba_wifi_country_code_table_usrcfg.o
+else ifeq ($(CONFIG_AMEBAX), y)
+USRCFG_OBJS := RTL8720F/ameba_wifi_country_code_table_usrcfg.o
+else
+$(error No valid IC selected for country table.)
+endif

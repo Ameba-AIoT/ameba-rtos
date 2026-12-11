@@ -132,7 +132,7 @@ const struct bt_mesh_model_cb bt_mesh_time_srv_cb = {
 
 int time_publish(const struct bt_mesh_model *model, rtk_bt_mesh_time_server_status_set_t status, uint8_t time_authority)
 {
-	rtk_bt_mesh_tai_time_t time;
+	rtk_bt_mesh_tai_time_t time = {};
 	memcpy(time.tai_seconds, status.tai_seconds, 5);
 	time.subsecond = status.subsecond;
 	time.uncertainty = status.uncertainty;
@@ -311,7 +311,7 @@ static int time_setup_srv_set(const struct bt_mesh_model *model,
 							  struct net_buf_simple *buf)
 {
 	if (buf->len) {
-		rtk_bt_mesh_time_server_set_t p_set_data;
+		rtk_bt_mesh_time_server_set_t p_set_data = {};
 		memcpy(p_set_data.tai_seconds, buf->data, 5);
 		net_buf_simple_pull(buf, 5);
 		p_set_data.subsecond = net_buf_simple_pull_u8(buf);
@@ -352,7 +352,7 @@ static int time_setup_srv_zone_set(const struct bt_mesh_model *model,
 								   struct net_buf_simple *buf)
 {
 	if (buf->len) {
-		rtk_bt_mesh_time_server_set_zone_t p_set_data;
+		rtk_bt_mesh_time_server_set_zone_t p_set_data = {};
 		p_set_data.time_zone_offset_new = net_buf_simple_pull_u8(buf);
 		memcpy(p_set_data.tai_of_zone_change, buf->data, 5);
 		net_buf_simple_pull(buf, 5);
@@ -389,7 +389,7 @@ static int time_setup_srv_tai_utc_delta_set(const struct bt_mesh_model *model,
 											struct net_buf_simple *buf)
 {
 	if (buf->len) {
-		rtk_bt_mesh_time_server_set_tai_utc_delta_t p_set_data;
+		rtk_bt_mesh_time_server_set_tai_utc_delta_t p_set_data = {};
 		p_set_data.tai_utc_delta_new = net_buf_simple_pull_le16(buf) & 0x7FFF;
 		memcpy(p_set_data.tai_of_delta_change, buf->data, 5);
 		net_buf_simple_pull(buf, 5);
@@ -524,7 +524,7 @@ static int time_cli_zone_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_time_client_status_zone_t zone;
+		rtk_bt_mesh_time_client_status_zone_t zone = {};
 		zone.src = ctx->addr;
 		zone.time_zone_offset_current = net_buf_simple_pull_u8(buf);
 		zone.time_zone_offset_new = net_buf_simple_pull_u8(buf);
@@ -550,7 +550,7 @@ static int time_cli_tai_utc_delta_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_time_client_status_tai_utc_delta_t delta;
+		rtk_bt_mesh_time_client_status_tai_utc_delta_t delta = {};
 		delta.src = ctx->addr;
 		delta.tai_utc_delta_current = net_buf_simple_pull_le16(buf) & 0x7FFF;
 		delta.padding1 = 0;
@@ -579,7 +579,7 @@ static int time_cli_role_status(const struct bt_mesh_model *model,
 	(void)model;
 	(void)ctx;
 	if (buf->len) {
-		rtk_bt_mesh_time_client_status_role_t role;
+		rtk_bt_mesh_time_client_status_role_t role = {};
 		role.role = net_buf_simple_pull_u8(buf);
 
 		rtk_bt_evt_t *p_evt = NULL;

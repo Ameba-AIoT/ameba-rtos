@@ -360,6 +360,12 @@ typedef enum __packed {
 	BT_SECURITY_L3,
 	/** Level 4: Authenticated Secure Connections and 128-bit key. */
 	BT_SECURITY_L4,
+#if ZEPHYR_RTK_PATCH
+	/** Bit to permit restart the security procedure regardless of whether
+	 *  the existing security level meets the requirements.
+	 */
+	BT_SECURITY_REFRESH = BIT(6),
+#endif
 	/** Bit to force new pairing procedure, bit-wise OR with requested
 	 *  security level.
 	 */
@@ -452,6 +458,19 @@ struct bt_conn_remote_info {
 		struct bt_conn_br_remote_info br;
 	};
 };
+
+#if ZEPHYR_RTK_PATCH
+struct bt_conn_remote_version {
+	/** Remote Link Layer version */
+	uint8_t  version;
+
+	/** Remote manufacturer identifier */
+	uint16_t manufacturer;
+
+	/** Per-manufacturer unique revision */
+	uint16_t subversion;
+};
+#endif
 
 enum bt_conn_le_tx_power_phy {
 	/** Convenience macro for when no PHY is set. */
@@ -1168,6 +1187,15 @@ struct bt_conn_cb {
 	 */
 	void (*le_param_updated)(struct bt_conn *conn, uint16_t interval,
 				 uint16_t latency, uint16_t timeout);
+
+#if ZEPHYR_RTK_PATCH
+#if defined(CONFIG_BT_REMOTE_VERSION)
+	/** @brief Read remote version completed. */
+	void (*remote_version)(struct bt_conn *conn, uint8_t status,
+						struct bt_conn_remote_version *rv);
+#endif
+#endif
+
 #if defined(CONFIG_BT_SMP)
 	/** @brief Remote Identity Address has been resolved.
 	 *
@@ -1199,8 +1227,12 @@ struct bt_conn_cb {
 	 *  @param level New security level of the connection.
 	 *  @param err Security error. Zero for success, non-zero otherwise.
 	 */
+#if ZEPHYR_RTK_PATCH
+	void (*security_changed)(struct bt_conn *conn, bt_security_t level, uint16_t err);
+#else
 	void (*security_changed)(struct bt_conn *conn, bt_security_t level,
 				 enum bt_security_err err);
+#endif
 #endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC) */
 
 #if defined(CONFIG_BT_REMOTE_INFO)
@@ -1726,8 +1758,12 @@ struct bt_conn_auth_info_cb {
 	 *  @param conn Connection object.
 	 *  @param reason Pairing failed reason
 	 */
+#if ZEPHYR_RTK_PATCH
+	void (*pairing_failed)(struct bt_conn *conn, uint8_t reason);
+#else
 	void (*pairing_failed)(struct bt_conn *conn,
 			       enum bt_security_err reason);
+#endif
 
 	/** @brief Notify that bond has been deleted.
 	 *

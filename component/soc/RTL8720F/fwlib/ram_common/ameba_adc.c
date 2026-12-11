@@ -53,7 +53,9 @@ void ADC_Init(ADC_InitTypeDef *ADC_InitStruct)
 {
 	ADC_TypeDef *adc = ADC;
 	u32 value;
+	u32 tm_it = 0;
 	u8 chan;
+	u8 ch8_found = 0;
 	int len, i;
 
 	if (TrustZone_IsSecure()) {
@@ -65,6 +67,21 @@ void ADC_Init(ADC_InitTypeDef *ADC_InitStruct)
 	assert_param(ADC_InitStruct->ADC_SamplePeriodUs >= 1 && ADC_InitStruct->ADC_SamplePeriodUs <= 0x400);
 	for (i = 0; i < ADC_InitStruct->ADC_CvlistLen + 1; i++) {
 		assert_param(IS_ADC_CHN_SEL(ADC_InitStruct->ADC_Cvlist[i]));
+	}
+
+	/* Thermal uses ch8 and its interrupts, record them before they are overwritten below */
+	len = ADC_GET_CVLIST_LEN(adc->ADC_CONF);
+	for (i = 0; i <= len; i++) {
+		if (i < 8) {
+			chan = (u8)((adc->ADC_CHSW_LIST_0 >> ADC_SHIFT_CHSW0(i)) & 0xF);
+		} else {
+			chan = (u8)((adc->ADC_CHSW_LIST_1 >> ADC_SHIFT_CHSW1(i)) & 0xF);
+		}
+		if (chan == ADC_CH8) {
+			ch8_found = 1;
+			tm_it = adc->ADC_INTR_CTRL & (ADC_BIT_IT_TM_HIGH_WT_EN | ADC_BIT_IT_TM_LOW_WT_EN);
+			break;
+		}
 	}
 
 	/* Clear tm_latch related bits */
@@ -112,7 +129,7 @@ void ADC_Init(ADC_InitTypeDef *ADC_InitStruct)
 	}
 	ADC_COM->ADC_COM_ADC_VOL_LIST_0 = value;
 
-	adc->ADC_INTR_CTRL = 0;
+	adc->ADC_INTR_CTRL = tm_it;
 	ADC_INTClear();
 	ADC_ClearFIFO();
 
@@ -124,6 +141,11 @@ void ADC_Init(ADC_InitTypeDef *ADC_InitStruct)
 
 	for (i = 0; i < ADC_InitStruct->ADC_CvlistLen + 1; i++) {
 		chan = ADC_InitStruct->ADC_Cvlist[i];
+
+		/* ch8 is already in the new list, no need to append it for thermal */
+		if (chan == ADC_CH8) {
+			ch8_found = 0;
+		}
 
 		if (chan != ADC_DUMMY_CYCLE) {
 			/* Set channel sample time */
@@ -149,6 +171,22 @@ void ADC_Init(ADC_InitTypeDef *ADC_InitStruct)
 		}
 	}
 	adc->ADC_CHSW_LIST_1 = value;
+
+	/* Append ch8 for thermal if it was in the previous list and is not in the new one */
+	if (ch8_found) {
+		len = ADC_InitStruct->ADC_CvlistLen + 1;
+		if (len >= 0x10) {
+			RTK_LOGE(NOTAG, "Thermal ch cannot be added to ch list!!!\n");
+			RTK_LOGE(NOTAG, "ADC ch list is full!!!\n");
+		} else {
+			adc->ADC_CONF = (adc->ADC_CONF & ~ADC_MASK_CVLIST_LEN) | ADC_CVLIST_LEN(len);
+			if (len < 8) {
+				adc->ADC_CHSW_LIST_0 |= (u32)ADC_CH8 << ADC_SHIFT_CHSW0(len);
+			} else {
+				adc->ADC_CHSW_LIST_1 |= (u32)ADC_CH8 << ADC_SHIFT_CHSW1(len);
+			}
+		}
+	}
 
 	/* Set particular channel */
 	if (ADC_InitStruct->ADC_SpecialCh < ADC_CH_NUM) {

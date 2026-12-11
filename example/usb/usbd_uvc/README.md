@@ -4,7 +4,7 @@ In this example, the Ameba board operates as a USB UVC (USB Video Class) device.
 
 When connected to a USB host (PC), the host recognizes the Ameba board as a UVC device. You can then use PotPlayer (Windows) or ffplay / guvcview (Linux) to view the video stream from the board.
 
-The device declares YUY2, NV12, MJPEG, H.264 and H.265 formats at 1920x1080 and 30/15/10 fps, but the example always streams the built-in H.264 sample clip (`example_usbd_uvc_sample_h264.h`) at 30 fps whatever format is committed, so only the H.264 format carries valid data.
+The example streams the built-in H.264 sample clip (`example_usbd_uvc_sample_h264.h`, 1920x1080) at 30 fps, so the device declares only that: one H.264 format with one 1920x1080 frame at 30 fps (`uvc_formats` passed in `usbd_uvc_config_t`; without it the class falls back to its default five-format descriptor).
 
 # Software Configuration
 
@@ -72,8 +72,6 @@ The device declares YUY2, NV12, MJPEG, H.264 and H.265 formats at 1920x1080 and 
 
    ```text
    [UVC-I] FPS 333333
-   [UVC-I] FPS 666666
-   [UVC-I] FPS 1000000
    [UVC-I] Type 3
    [UVC-I] probe
    [UVC-I] Format = 3 w = 1920 h = 1080 fps = 333333
@@ -101,7 +99,11 @@ The device declares YUY2, NV12, MJPEG, H.264 and H.265 formats at 1920x1080 and 
      ```
 
      `guvcview -d /dev/videoN` also works once `H264` is selected as the format.
-   - Windows: use PotPlayer as in step 4. The Windows Camera app chooses the format by itself and may pick a non-H.264 one, which shows no valid picture with this example; use a player where H.264 can be selected.
+   - Windows: use PotPlayer as in step 4, or capture with ffmpeg (`-copyinkf` is required: DirectShow does not flag H.264 key frames, so without it every frame is dropped):
+
+     ```text
+     ffmpeg -f dshow -vcodec h264 -video_size 1920x1080 -framerate 30 -i video="Realtek UVC Device" -t 10 -c copy -copyinkf -f h264 out.h264
+     ```
 
 # Note
 

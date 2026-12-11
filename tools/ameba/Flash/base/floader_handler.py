@@ -6,6 +6,7 @@
 
 import time
 import ctypes
+from collections import deque
 
 from .sense_status import *
 from .device_info import *
@@ -16,11 +17,16 @@ from .rtk_utils import RtkUtils
 
 BAUDSET = 0x81
 QUERY = 0x02
+
+# SENSE poll period while waiting for the floader boot, see FloaderHandler.wait_boot()
+FLOADER_BOOT_POLL_INTERVAL_IN_SECONDS = 0.005
 CONFIG = 0x83
 WRITE = 0x84
 READ = 0x05
 CHKSM = 0x06
 SENSE = 0x07
+# SENSE response payload: SENSE, opcode, status, data (4B), as SENSE_RESPONSE_PAYLOAD_LEN of floader
+SENSE_RESPONSE_PAYLOAD_LEN = 7
 NEXTOP = 0x08
 
 FS_ERASE = 0xA0
@@ -90,6 +96,10 @@ OTP_READ_TIMEOUT_IN_SECONDS = 10
 # Delay between an OTP write request and its SENSE
 OTP_WRITE_DELAY_IN_SECONDS = 0.05
 
+# WRITE frames queued on AmebaRemoteService ahead of the floader ACK. The server still writes one frame at a time,
+# right after the ACK of the one before, so the depth only has to cover the client round trip (~1-5ms) per frame
+REMOTE_WRITE_QUEUE_DEPTH = 4
+
 
 class FloaderHandler(object):
     def __init__(self, ameba_obj):
@@ -98,6 +108,8 @@ class FloaderHandler(object):
         self.profile = ameba_obj.profile_info
         self.logger = ameba_obj.logger
         self.setting = ameba_obj.setting
+        # WRITE frames queued on AmebaRemoteService, not yet acknowledged: (request, length, timeout, full_timeout)
+        self._queued = deque()
         super().__init__()
 
     # Error codes the device returns for the request itself (bad command, parameter or data),
@@ -113,26 +125,100 @@ class FloaderHandler(object):
         except ValueError:
             return code
 
+    @staticmethod
+    def _build_frame(request, length):
+        len_l = length & 0xFF
+        len_h = (length >> 8) & 0xFF
+
+        frame_bytes = bytearray([SOF, len_l, len_h, (len_l ^ len_h) & 0xFF])
+        frame_bytes += request[:length]
+        frame_bytes += (sum(request) & 0xFF).to_bytes(1, byteorder="little")
+        return frame_bytes
+
+    def _use_write_queue(self):
+        return getattr(self.ameba.serial_port, "supports_write_queue", False)
+
+    def _queue_write(self, request, length, timeout, full_timeout):
+        """Queue a WRITE frame on AmebaRemoteService without waiting for its ACK, see RemoteSerial.queue_write()"""
+        if self.ameba.is_cancelled():
+            return ErrType.SYS_CANCEL
+        port = self.ameba.serial_port
+        try:
+            if not self._queued:
+                port.flushInput()
+            port.queue_write(self._build_frame(request, length))
+        except Exception as err:
+            self.logger.debug(f"Queue write exception: {err}")
+            return ErrType.SYS_CANCEL if self.ameba.is_cancelled() else ErrType.SYS_IO
+        self._queued.append((request, length, timeout, full_timeout))
+        if len(self._queued) >= REMOTE_WRITE_QUEUE_DEPTH:
+            return self._wait_queued(len(self._queued) - REMOTE_WRITE_QUEUE_DEPTH + 1)
+        return ErrType.OK
+
+    def _wait_queued(self, count=None):
+        """Wait the ACK of the oldest count queued frames (all by default). On any other response (or none), the
+        server dropped the frames queued after: reset its queue and resend them from the first one without ACK
+        with send_request(), which handles ACK_BUF_FULL, ERR_FULL and the retries as before."""
+        port = self.ameba.serial_port
+        count = len(self._queued) if count is None else count
+        while count > 0 and self._queued:
+            timeout = self._queued[0][2]
+            deadline = time.monotonic() + timeout
+            byte = None
+            try:
+                while not self.ameba.is_cancelled():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    byte, stopped = port.queue_read_response(min(remaining, 0.1))
+                    if (byte is not None) or stopped:
+                        break
+            except Exception as err:
+                self.logger.debug(f"Queue response exception: {err}")
+                self._queued.clear()
+                return ErrType.SYS_CANCEL if self.ameba.is_cancelled() else ErrType.SYS_IO
+            if self.ameba.is_cancelled():
+                self._queued.clear()
+                return ErrType.SYS_CANCEL
+            if byte == ACK_BUF_EMPTY:
+                self._queued.popleft()
+                count -= 1
+                continue
+
+            resend = list(self._queued)
+            self._queued.clear()
+            try:
+                port.queue_reset()
+            except Exception as err:
+                self.logger.debug(f"Queue reset exception: {err}")
+                return ErrType.SYS_IO
+            if byte == ACK_BUF_FULL:
+                # Frame accepted, but it took the last free slot: let the floader drain first
+                self.logger.debug(f"Queued frame ACK: Rx buffer full (frame accepted), resend {len(resend) - 1} frames")
+                resend = resend[1:]
+                time.sleep(self.setting.request_retry_interval_second)
+            else:
+                self.logger.debug(f"Queued frame response {'timeout' if byte is None else hex(byte)}, resend {len(resend)} frames")
+            for request, length, timeout, full_timeout in resend:
+                ret, _ = self.send_request(request, length, timeout, is_sync=False, full_timeout=full_timeout)
+                if ret != ErrType.OK:
+                    return ret
+            return ErrType.OK
+        return ErrType.OK
+
     def send_request(self, request, length, timeout, is_sync=True, full_timeout=None):
         ret = ErrType.SYS_UNKNOWN
         response_bytes = None
+        if self._queued:
+            # A request goes on only once all frames queued before are acknowledged
+            ret = self._wait_queued()
+            if ret != ErrType.OK:
+                return ret, response_bytes
         # A frame rejected with ERR_FULL (frame buffer full) was not queued by the floader, so it is resent
         # until the floader drains a slot (it may be erasing a block for seconds), without using up the retries
         full_deadline = time.monotonic() + (timeout if full_timeout is None else full_timeout)
 
-        len_l = length & 0xFF
-        len_h = (length >> 8) & 0xFF
-
-        frame_data = [(SOF)]
-        frame_data.append(len_l)
-        frame_data.append(len_h)
-        frame_data.append((len_l ^ len_h) & 0xFF)
-
-        frame_bytes = bytearray(frame_data)
-        frame_bytes += request[:length]
-        checksum = sum(request)
-
-        frame_bytes += (checksum & 0xFF).to_bytes(1, byteorder="little")
+        frame_bytes = self._build_frame(request, length)
 
         try:
             retry = 0
@@ -277,6 +363,73 @@ class FloaderHandler(object):
         else:
             self.logger.debug(f"Sense fail: {ret}")
         return ret, sense_ack
+
+    def _rx_waiting(self):
+        # serial.Serial / UsbCdcSerial: in_waiting, RemoteSerial: inWaiting()
+        port = self.serial_port
+        return port.in_waiting if hasattr(port, "in_waiting") else port.inWaiting()
+
+    @staticmethod
+    def _find_sense_ok(data):
+        """True if data holds a whole SENSE response frame (SOF lenL lenH lenL^lenH, payload
+        SENSE op status data[4], checksum) with a valid checksum and status OK"""
+        plen = SENSE_RESPONSE_PAYLOAD_LEN
+        head = bytes([SOF, plen & 0xFF, (plen >> 8) & 0xFF, (plen & 0xFF) ^ ((plen >> 8) & 0xFF), SENSE])
+        pos = data.find(head)
+        while pos >= 0:
+            end = pos + 4 + plen
+            if end >= len(data):
+                return False
+            payload = data[pos + 4:end]
+            if (sum(payload) & 0xFF) == data[end] and payload[2] == ErrType.OK.value:
+                return True
+            pos = data.find(head, pos + 1)
+        return False
+
+    def wait_boot(self, timeout):
+        """Poll SENSE every FLOADER_BOOT_POLL_INTERVAL_IN_SECONDS until the floader answers,
+        instead of a fixed boot delay. Not with send_request(): its read timeout (the serial port
+        timeout) and retry sleep would make each poll 10-20ms.
+        A SENSE sent before the floader UART init is dropped (the init clears the RX FIFO). The
+        floader is up on its first byte that the ROM and the ASCII boot log never send: SOF, or an
+        error code such as ERR_FULL for the RX FIFO overrun caused by the earlier SENSE polls.
+        Returns (ret, handshaked): handshaked when a whole SENSE response with a valid checksum
+        and status OK was received, which is the floader handshake itself, so that the caller
+        skips another SENSE; otherwise the caller confirms the floader with handshake()."""
+        frame = bytes([SOF, 1, 0, 1, SENSE, SENSE])
+        start = time.monotonic()
+        while True:
+            # Before the floader is up only ROM bytes and boot log come: drop them
+            self.serial_port.flushInput()
+            self.ameba.write_bytes(frame)
+            rx = b""
+            up_at = None
+            poll_end = time.monotonic() + FLOADER_BOOT_POLL_INTERVAL_IN_SECONDS
+            while time.monotonic() < poll_end:
+                if self.ameba.is_cancelled():
+                    return ErrType.SYS_CANCEL, False
+                n = self._rx_waiting()
+                if n <= 0:
+                    # Not past the window: sleep(0.001) lasts ~1.6ms on Windows
+                    time.sleep(max(0.0, min(0.001, poll_end - time.monotonic())))
+                    continue
+                rx += self.serial_port.read(n)
+                if self._find_sense_ok(rx):
+                    self.logger.debug(f"Floader up and SENSE ok after {int((time.monotonic() - start) * 1000)}ms")
+                    return ErrType.OK, True
+                if (up_at is None) and any((b == SOF) or (b >= ErrType.DEV_ERR_BASE.value) for b in rx):
+                    # Up: no more SENSE is sent, so that no extra response is left for the next
+                    # request; wait one more window for the rest of this response
+                    up_at = time.monotonic()
+                    poll_end = up_at + FLOADER_BOOT_POLL_INTERVAL_IN_SECONDS
+            if up_at is not None:
+                # Up, but no whole SENSE response with status OK (e.g. ERR_FULL of an overrun):
+                # the caller handshakes, send_request() drops what is left before its SENSE
+                self.logger.debug(f"Floader up after {int((up_at - start) * 1000)}ms, no SENSE ok: {rx.hex()}")
+                return ErrType.OK, False
+            if time.monotonic() - start >= timeout:
+                self.logger.debug(f"Floader not up in {int(timeout * 1000)}ms")
+                return ErrType.DEV_TIMEOUT, False
 
     def handshake(self, baudrate):
         ret = ErrType.SYS_UNKNOWN
@@ -436,7 +589,10 @@ class FloaderHandler(object):
         self.logger.debug(f"Reset in download mode")
         return self.next_operation(NextOpType.REBURN, 0)
 
-    def write(self, mem_type, src, size, addr, timeout, need_sense=False):
+    def write(self, mem_type, src, size, addr, timeout, need_sense=False, queued=False):
+        """queued: with a remote server supporting it, queue the frame without waiting for its ACK, which is then
+        checked by a later request. Only for frames that may be written twice (NOR/RAM), as a frame queued
+        after a failed one is resent."""
         sense_status = SenseStatus()
 
         write_data = [WRITE]
@@ -447,6 +603,8 @@ class FloaderHandler(object):
         write_array += src[:size]
 
         self.logger.debug(f"WRITE: addr={hex(addr)}, size={size}, mem_type={mem_type}, need_sense={need_sense}")
+        if queued and (not need_sense) and self._use_write_queue():
+            return self._queue_write(write_array, len(write_array), self.setting.write_response_timeout_in_second, timeout)
         ret, _ = self.send_request(write_array, len(write_array), self.setting.write_response_timeout_in_second, is_sync=False,
                                    full_timeout=timeout)
         if ret == ErrType.OK:

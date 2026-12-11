@@ -44,6 +44,13 @@
 #define UART_RTS	PF_11 // UART RTS
 #define UART_CTS	PF_10 // UART CTS
 
+#elif defined (CONFIG_RTL8720F)
+/* fully programmable zone */
+#define UART_TX		PA_21 // UART0 TX
+#define UART_RX		PA_22 // UART0 RX
+#define UART_RTS	PA_23 // UART0 RTS
+#define UART_CTS	PA_24 // UART0 CTS
+
 #else
 #define UART_TX        PA_26 // UART TX
 #define UART_RX        PA_25 // UART RX

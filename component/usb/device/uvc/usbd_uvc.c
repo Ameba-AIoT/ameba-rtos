@@ -186,28 +186,38 @@ static void usbd_uvc_rb_pop_read(usb_ring_buf_t *rb)
 }
 
 /**
-  * @brief  Encode a 12-byte UVC payload header into a ring node (UVC 1.5 2.4.3.3)
+  * @brief  Encode the UVC payload header into a ring node (UVC 1.5 2.4.3.3)
   * @param  video        UVC video context
   * @param  data         Destination (start of the ring node buffer)
   * @param  frame_start  1 if this is the first payload of the frame
   * @param  eof          1 if this payload carries the end of the frame
-  * @retval Header length in bytes (always USBD_UVC_PAYLOAD_HEADER_LEN)
-  * @note   PTS is captured once at frame start (constant for the frame);
+  * @retval Header length in bytes (USBD_UVC_PAYLOAD_HEADER_LEN)
+  * @note   Writes the BFH plus whichever optional fields the configured length
+  *         carries, and sets a bmHeaderInfo bit only when its field is written.
+  *         PTS is captured once at frame start (constant for the frame);
   *         SCR carries a fresh STC plus the software SOF counter each payload.
   *         PTS/STC use the 48 MHz clock advertised in probe/commit dwClockFrequency.
   */
 static int
 usbd_uvc_video_encode_header(usbd_uvc_video_t *video, u8 *data, u8 frame_start, u8 eof)
 {
+#if USBD_UVC_PAYLOAD_HAS_PTS || USBD_UVC_PAYLOAD_HAS_SCR
 	u32 stc = (u32)(usb_os_get_timestamp_us() * 48ULL);
+#endif
 	int pos = 2;
 
+#if USBD_UVC_PAYLOAD_HAS_PTS
 	if (frame_start != 0) {
 		video->cur_pts = stc;
 	}
+#else
+	/* The header carries no PTS, so the frame start has nothing to latch */
+	UNUSED(frame_start);
+#endif
 
 	data[1] = USBD_UVC_STREAM_EOH | (u8)video->fid;
 
+#if USBD_UVC_PAYLOAD_HAS_PTS
 	/* PTS: presentation time of the frame (same value for every payload of the frame) */
 	data[1] |= USBD_UVC_STREAM_PTS;
 	data[pos + 0] = (u8)(video->cur_pts & 0xFFU);
@@ -215,7 +225,9 @@ usbd_uvc_video_encode_header(usbd_uvc_video_t *video, u8 *data, u8 frame_start, 
 	data[pos + 2] = (u8)((video->cur_pts >> 16) & 0xFFU);
 	data[pos + 3] = (u8)((video->cur_pts >> 24) & 0xFFU);
 	pos += 4;
+#endif
 
+#if USBD_UVC_PAYLOAD_HAS_SCR
 	/* SCR: source clock (STC 4B + SOF token 2B) sampled at payload build time */
 	data[1] |= USBD_UVC_STREAM_SCR;
 	data[pos + 0] = (u8)(stc & 0xFFU);
@@ -225,6 +237,7 @@ usbd_uvc_video_encode_header(usbd_uvc_video_t *video, u8 *data, u8 frame_start, 
 	data[pos + 4] = (u8)(video->sof_count & 0xFFU);
 	data[pos + 5] = (u8)((video->sof_count >> 8) & 0x07U);
 	pos += 6;
+#endif
 
 	data[0] = (u8)pos;
 
@@ -711,6 +724,16 @@ static u16 usbd_uvc_get_desc(usb_dev_t *dev, usb_setup_req_t *req, u8 *buf, u16 
 
 	default:
 		break;
+	}
+
+	/* The application advertises only its own formats: build the descriptor straight into buf */
+	if ((is_cfg != 0) && (usbd_uvc_dev.ep_cfg->formats != NULL)) {
+		desc = NULL;
+		len = usbd_uvc_desc_build(buf, buf_len, usbd_uvc_dev.ep_cfg->formats, usbd_uvc_dev.ep_cfg->nformats);
+		if (len == 0U) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Desc build fail\n");
+			return 0;
+		}
 	}
 
 	if (desc != NULL) {
@@ -1206,8 +1229,43 @@ static int usbd_uvc_private_init(const usbd_uvc_cb_t *cb, const usbd_uvc_config_
 		return -RTK_ERR_BADARG;
 	}
 
+	if ((ep_cfg->formats != NULL) && ((ep_cfg->nformats == 0U) || (ep_cfg->nformats > uvcd_nformats))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid format num %d\n", ep_cfg->nformats);
+		return -RTK_ERR_BADARG;
+	}
+
 	dev->cb = cb;
 	dev->ep_cfg = ep_cfg;
+
+	/* Probe/commit defaults must name a format the descriptor carries: H264 if present
+	   (the default of the stock table), otherwise the first one */
+	if (ep_cfg->formats != NULL) {
+		const usbd_uvc_frame_info_t *frame;
+		u32 def = ep_cfg->nformats;
+		u32 f;
+		u32 t;
+		/* Reject here what usbd_uvc_desc_build() would stall on at enumeration: an fcc
+		   the template has no descriptor for, or a format without frames */
+		for (f = 0U; f < ep_cfg->nformats; f++) {
+			for (t = 0U; (t < uvcd_nformats) && (uvcd_formats[t].fcc != ep_cfg->formats[f].fcc); t++) {
+			}
+			frame = ep_cfg->formats[f].frames;
+			if ((t == uvcd_nformats) || (frame == NULL) || (frame[0].width == 0U) || (frame[0].intervals[0] == 0U)) {
+				RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid format %d\n", f);
+				return -RTK_ERR_BADARG;
+			}
+			if ((def == ep_cfg->nformats) && (ep_cfg->formats[f].fcc == USBD_UVC_FORMAT_TYPE_H264)) {
+				def = f;
+			}
+		}
+		f = (def == ep_cfg->nformats) ? 0U : def;
+		frame = ep_cfg->formats[f].frames;
+		dev->probe.bFormatIndex = (u8)(f + 1U);
+		dev->probe.bFrameIndex = 1U;
+		dev->probe.dwFrameInterval = frame[0].intervals[0];
+		dev->probe.dwMaxVideoFrameSize = usbd_uvc_desc_frame_size(ep_cfg->formats[f].fcc, frame[0].width, frame[0].height);
+		dev->commit = dev->probe;
+	}
 
 	usbd_uvc_patch_ep_addresses(USBD_UVC_ISO_IN_EP, dev->ep_cfg->iso_in_addr);
 

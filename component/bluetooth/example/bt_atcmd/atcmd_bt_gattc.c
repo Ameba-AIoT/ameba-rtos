@@ -709,7 +709,7 @@ static int atcmd_cte_client_write_charac(int argc, char **argv)
 	cte_charac_index_e char_idx;
 
 	conn_handle = str_to_int(argv[0]);
-	char_idx = str_to_int(argv[1]);
+	char_idx = (cte_charac_index_e)str_to_int(argv[1]);
 	len = str_to_int(argv[2]);
 	value = str_to_int(argv[3]);
 

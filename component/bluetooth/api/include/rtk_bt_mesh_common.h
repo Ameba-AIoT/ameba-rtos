@@ -506,8 +506,7 @@ typedef struct {
  */
 typedef struct {
 	uint8_t bt_addr[6];      /*!< Bluetooth address of the device that sent the advertising packet. */
-	uint8_t bt_addr_type;    /*!< Type of the Bluetooth address, see @ref rtk_bt_le_addr_type_t.
-                              *   0xFF: The Bluetooth address and RSSI are not available. */
+	uint8_t bt_addr_type;    /*!< Type of the Bluetooth address, see @ref rtk_bt_le_addr_type_t. */
 	int8_t rssi;             /*!< RSSI of the received advertising packet, in dBm. */
 } rtk_bt_mesh_stack_device_info_common_data;
 

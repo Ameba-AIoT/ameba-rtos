@@ -74,7 +74,7 @@ static int usbh_uvc_usb_status_check(void)
 {
 	usbh_uvc_host_t *uvc = &uvc_host;
 
-	if ((uvc->host != NULL) && (usbh_dev_is_ready(uvc->host))) {
+	if (usbh_uvc_class_dev_is_configured(uvc)) {
 		return RTK_SUCCESS;
 	}
 
