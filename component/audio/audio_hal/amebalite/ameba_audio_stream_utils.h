@@ -21,6 +21,7 @@
 #include "ameba_audio_hw_usrcfg.h"
 
 #include "hardware/audio/audio_hw_types.h"
+#include "ameba_audio_stream.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +44,8 @@ int32_t ameba_audio_get_codec_format(enum AudioHwFormat format, uint32_t directi
 int32_t ameba_audio_get_codec_rate(uint32_t rate);
 AUDIO_SPORT_TypeDef *ameba_audio_get_sport_addr(uint32_t index);
 int32_t ameba_audio_get_sport_irq(uint32_t index);
+void ameba_audio_sport_irq_attach(Stream *stream);
+void ameba_audio_sport_irq_detach(Stream *stream);
 void ameba_audio_set_sp_data_out(uint32_t index);
 void ameba_audio_set_sp_data_in(uint32_t index);
 void ameba_audio_dump_gdma_regs(u8 GDMA_ChNum);
