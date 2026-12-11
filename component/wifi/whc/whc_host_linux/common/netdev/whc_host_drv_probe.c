@@ -12,6 +12,9 @@
 #if defined(CONFIG_WHC_TSF_SYNC)
 #include "whc_host_tsf_sync.h"
 #endif
+#ifdef CONFIG_WHC_HOST_LOG_FWD
+#include "whc_host_log_fwd.h"
+#endif
 
 /* Match table for of_platform binding */
 static const struct of_device_id rtw_axi_of_match[] = {
@@ -206,6 +209,11 @@ exit:
 int rtw_netdev_remove(struct device *pdev)
 {
 	dev_dbg(global_idev.pwhc_dev, "%s start.", __func__);
+
+#ifdef CONFIG_WHC_HOST_LOG_FWD
+	/* The device keeps log forwarding on after the host is gone; leaving it on stalls the next probe */
+	(void)whc_host_log_forward_set(false);
+#endif
 
 #if defined(CONFIG_WHC_WIFI_API_PATH)
 	rtw_drv_proc_deinit();
