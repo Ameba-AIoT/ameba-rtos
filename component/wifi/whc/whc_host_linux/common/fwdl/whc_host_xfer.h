@@ -299,8 +299,8 @@ u32 whc_xfer_get_elapsed_ms(u32 start);
 void whc_xfer_msleep(unsigned long ms);
 
 #ifdef CONFIG_WHC_HCI_SDIO
-int whc_sdio_rom_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size, bool need_padding);
-int whc_sdio_rom_boot(struct whc_xfer_adapter_t *adapter);
+int whc_sdio_fwdl_reg_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr, u32 size, bool need_padding);
+int whc_sdio_fwdl_reg_boot(struct whc_xfer_adapter_t *adapter);
 bool whc_sdio_check_dl_mode(struct whc_sdio *priv);
 #endif
 

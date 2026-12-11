@@ -678,6 +678,50 @@ void at_wlrssi(u16 argc, char **argv)
 	at_printf(ATCMD_OK_END_STR);
 }
 
+static void at_wlcountry_help(void)
+{
+	RTK_LOGI(NOTAG, "\r\n");
+	RTK_LOGI(NOTAG, "AT+WLCOUNTRY=<country_code>\r\n");
+	RTK_LOGI(NOTAG, "\t<country_code>:\t2-char code, e.g. US, CN, JP, 00(World Wide)\r\n");
+}
+
+/****************************************************************
+AT command process:
+	AT+WLCOUNTRY
+	Wifi AT Command:
+	Set the country code.
+	[+WLCOUNTRY]:OK
+****************************************************************/
+void at_wlcountry(u16 argc, char **argv)
+{
+	int error_no = RTW_AT_OK;
+
+	if (argc == 1) {
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] The parameters can not be ignored\r\n");
+		error_no = RTW_AT_ERR_REQUIRED_PARAM_MISS;
+		goto end;
+	}
+
+	if (argc != 2) {
+		error_no = RTW_AT_ERR_PARAM_NUM_ERR;
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] Input ERROR parameter\r\n");
+		goto end;
+	}
+
+	if (strlen(argv[1]) != 2 || wifi_set_countrycode((u8 *)argv[1]) != RTK_SUCCESS) {
+		error_no = RTW_AT_ERR_INVALID_PARAM_VALUE;
+		RTK_LOGW(NOTAG, "[+WLCOUNTRY] Set country code fail!\r\n");
+	}
+
+end:
+	if (error_no == RTW_AT_OK) {
+		at_printf(ATCMD_OK_END_STR);
+	} else {
+		at_wlcountry_help();
+		at_printf(ATCMD_ERROR_END_STR, error_no);
+	}
+}
+
 void at_wlstartap_help(void)
 {
 	RTK_LOGI(NOTAG, "\r\n");
@@ -2082,6 +2126,7 @@ const log_item_t at_wifi_items[ ] = {
 	{"+WLDISCONN", at_wldisconn},
 	{"+WLSCAN", at_wlscan},
 	{"+WLRSSI", at_wlrssi},
+	{"+WLCOUNTRY", at_wlcountry},
 	{"+WLSTARTAP", at_wlstartap},
 	{"+WLSTOPAP", at_wlstopap},
 	{"+WLSTATE", at_wlstate},
