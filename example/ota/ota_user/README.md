@@ -39,10 +39,20 @@ Download `ota_all.bin` from the download server (in `tools\DownloadServer(UART)`
 
 1. **Select Image Switch Strategy**
 
-   Refer to [Image Pattern and Version Number](https://aiot.realmcu.com/zh/latest/rtos/ota/index.html#version-number) to select the appropriate image switch strategy for your application.
+   Select the strategy in menuconfig (`./ameba.py menuconfig`):
+   ```
+   CONFIG OTA --->
+      [*] OTA Image Switch Strategy
+          Select Strategy --->
+             (X) Version Number Based    (OTA_SWITCH_BY_VERSION, default)
+             ( ) Valid Header Based      (OTA_SWITCH_BY_VALID_HEADER)
+   ```
+   Save and exit.
+
+   If `OTA_SWITCH_BY_VERSION` is selected, the new image must have a higher version number than the current one, otherwise the board keeps booting the old image and the update has no visible effect. Refer to [Image Pattern and Version Number](https://aiot.realmcu.com/en/latest/rtos/ota/index.html#version-number) for how to upgrade the version number.
 
 2. **Build and Flash**
-   - Refer to the [SDK Examples](https://aiot.realmcu.com/en/latest/rtos/sdk/sdk_example/index.html) to generate images
+   - Build by command `./ameba.py build -a ota_user`
    - Download images to board using Ameba Image Tool
 
 3. **Configure UART Server**
@@ -63,8 +73,8 @@ After booting, a UART download example thread will be started automatically. The
 4. Automatically reset and boot from the new image after successful OTA
 
 **Note:** The board will boot from the new image only if:
-- The image switch strategy is set to "switch based on valid tag"
-- The new image version number is greater than the current image version number
+- The image switch strategy is set to `OTA_SWITCH_BY_VALID_HEADER` (switch based on valid header), or
+- The new image version number is greater than the current image version number when the image switch strategy is set to `OTA_SWITCH_BY_VERSION` (switch based on version number)
 
 **Success Indicators:**
 - Serial console shows UART initialization successful

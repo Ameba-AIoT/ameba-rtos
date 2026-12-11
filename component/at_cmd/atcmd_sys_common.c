@@ -29,7 +29,7 @@ extern u32 cmd_write_word(u16 argc, u8  *argv[]);
  */
 static const char *const TAG = "AT-SYSCOM";
 
-#ifndef CONFIG_INIC_NO_FLASH
+#if !defined(CONFIG_INIC_NO_FLASH) && !defined(CONFIG_MP_SHRINK)
 #if (configGENERATE_RUN_TIME_STATS == 1)
 typedef struct delta_status_s {
 	int running_tick;
@@ -56,9 +56,9 @@ typedef struct status_cmd_para_s {
 	int count;
 } status_cmd_para_t;
 #endif /* configGENERATE_RUN_TIME_STATS */
-#endif /* CONFIG_INIC_NO_FLASH */
+#endif /* !CONFIG_INIC_NO_FLASH && !CONFIG_MP_SHRINK */
 
-#ifndef CONFIG_INIC_NO_FLASH
+#if !defined(CONFIG_INIC_NO_FLASH) && !defined(CONFIG_MP_SHRINK)
 #if (configGENERATE_RUN_TIME_STATS == 1)
 static task_status_t *task_status = NULL;
 static void *top_exit_sema = NULL;
@@ -311,7 +311,7 @@ end:
 	}
 }
 #endif
-#endif /* CONFIG_INIC_NO_FLASH */
+#endif /* !CONFIG_INIC_NO_FLASH && !CONFIG_MP_SHRINK */
 
 /****************************************************************
 AT command process:
@@ -499,6 +499,7 @@ end:
 	}
 }
 
+#ifndef CONFIG_MP_SHRINK
 static void at_tickps_help(void)
 {
 	RTK_LOGS(NOTAG, RTK_LOG_WARN, "\n");
@@ -638,6 +639,7 @@ exit:
 		at_tickps_help();
 	}
 }
+#endif /* CONFIG_MP_SHRINK */
 
 /****************************************************************
 AT command process:
@@ -789,12 +791,14 @@ const log_item_t at_sys_common_items[] = {
 	{"+WREG", at_wreg},
 	{"+RST", at_rst},
 	{"+LOG", at_log},
+#ifndef CONFIG_MP_SHRINK
 	{"+TICKPS", at_tickps},
+#endif
 	{"+STATE", at_state},
 #if (defined CONFIG_WHC_HOST) || (defined CONFIG_WHC_NONE)
 	{"+GMR", at_gmr},
 #endif
-#ifndef CONFIG_INIC_NO_FLASH
+#if !defined(CONFIG_INIC_NO_FLASH) && !defined(CONFIG_MP_SHRINK)
 #if (configGENERATE_RUN_TIME_STATS == 1)
 	{"+CPULOAD", at_cpuload},
 #endif

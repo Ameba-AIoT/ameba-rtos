@@ -20,8 +20,7 @@ from base import *
 from base import port_scanner
 import version_info
 
-MinSupportedDeviceProfileMajorVersion = 1
-MinSupportedDeviceProfileMinorVersion = 1
+MinSupportedDeviceProfileVersion = (1, 1, 0)
 setting_file = "Settings.json"
 _crash_logger = None
 _cancel_requested = threading.Event()
@@ -139,6 +138,92 @@ def decoder_partition_string(partition_table_base64):
         raise argparse.ArgumentTypeError("Invalid partition table format with base64") from err
 
 
+def normalize_flash_address(address, legacy_nand, logger, name):
+    """Return a flash address of the device profile layout, based at 0x08000000 for both
+    NOR and NAND. With '-m nand', an address below 0x08000000 is taken as the NAND physical
+    offset of the previous versions and rebased, so existing scripts keep working."""
+    if legacy_nand and address < MemoryInfo.FLASH_BASE_ADDRESS:
+        rebased = MemoryInfo.to_profile_address(address, MemoryInfo.MEMORY_TYPE_NAND)
+        logger.warning(f"{name} 0x{address:08X} is taken as a NAND physical offset and rebased to "
+                       f"0x{rebased:08X}, NAND addresses are based at 0x{MemoryInfo.FLASH_BASE_ADDRESS:08X} now")
+        return rebased
+    return address
+
+
+def normalize_partition_table(partition_table, legacy, logger):
+    """Convert a --partition-table to the device profile partition types and addresses.
+
+    The table has no version, so the MemoryType is told by the call, as ImageTool does for
+    a device profile by its version:
+    * With -m (the previous versions, e.g. tools/scripts/flash.py): the legacy floader memory
+      type RAM/NOR/NAND/VENDOR = 0/1/2/3, mapped to RAM/FLASH/FLASH/SECOND FLASH, and a NAND
+      entry rebased from its physical offset to 0x08000000.
+    * Without -m: the partition type RAM/FLASH/SECOND FLASH = 0/1/2, flash based at 0x08000000.
+      A FLASH entry below 0x08000000 is a legacy table: refused, it would be downloaded to
+      the wrong address."""
+    images = []
+    for img_info in partition_table:
+        image = ImageInfo(**img_info)
+        name = os.path.basename(image.image_name)
+        if legacy:
+            if not (MemoryInfo.MEMORY_TYPE_RAM <= image.memory_type <= MemoryInfo.MEMORY_TYPE_VENDOR):
+                raise ValueError(f"Invalid memory type {image.memory_type} for {name}")
+            start, end = image.start_address, image.end_address
+            if MemoryInfo.upgrade_legacy_image(image) and \
+                    (image.start_address != start or image.end_address != end):
+                logger.warning(f"{name} 0x{start:08X}-0x{end:08X} is taken as a NAND physical offset and rebased "
+                               f"to 0x{image.start_address:08X}-0x{image.end_address:08X}, NAND addresses are "
+                               f"based at 0x{MemoryInfo.FLASH_BASE_ADDRESS:08X} now")
+        else:
+            if not (MemoryInfo.PARTITION_TYPE_RAM <= image.memory_type <= MemoryInfo.MAX_PARTITION_TYPE):
+                raise ValueError(f"Invalid partition type {image.memory_type} for {name}, "
+                                 f"RAM/FLASH/SECOND FLASH = 0/1/2, add -m for the legacy memory type")
+            # 2 is NAND in a legacy table and SECOND FLASH now: cannot be told from the table
+            if image.memory_type == MemoryInfo.PARTITION_TYPE_SECOND_FLASH:
+                logger.warning(f"{name} is taken as SECOND FLASH (partition type 2), add -m nand if it is "
+                               f"a legacy NAND entry")
+            # SECOND FLASH is another flash, not based at 0x08000000
+            if image.memory_type == MemoryInfo.PARTITION_TYPE_FLASH and \
+                    image.start_address < MemoryInfo.FLASH_BASE_ADDRESS:
+                raise ValueError(f"Flash address 0x{image.start_address:08X} of {name} is below "
+                                 f"0x{MemoryInfo.FLASH_BASE_ADDRESS:08X}: add -m nand for a legacy NAND "
+                                 f"physical offset, or use the address based at 0x{MemoryInfo.FLASH_BASE_ADDRESS:08X}")
+        images.append(image)
+    return images
+
+
+FLASH_SR_NAMES = ("SR1", "SR2", "SR3")
+# Registers read by --read-flash-status without REG
+FLASH_SR_DEFAULT_READ = ("SR1", "SR2")
+
+
+def parse_flash_sr_writes(option, items):
+    """[REG=VALUE[/MASK], ...] of --write-flash-status -> [(REG, value, mask or None)], in the given order.
+    Raises ValueError with the bad argument."""
+    writes = []
+    for item in items:
+        name, sep, text = item.partition("=")
+        reg = name.strip().upper()
+        if not sep or not reg or not text:
+            raise ValueError(f"{option}: REG=VALUE[/MASK] expected, got {item}")
+        if reg not in FLASH_SR_NAMES:
+            raise ValueError(f"{option}: unknown register {name}, expect one of {', '.join(FLASH_SR_NAMES)}")
+        parts = text.split("/")
+        if len(parts) > 2:
+            raise ValueError(f"{option} {reg}: VALUE[/MASK] expected, got {text}")
+        nums = []
+        for part in parts:
+            try:
+                num = int(part, 16)
+            except ValueError:
+                raise ValueError(f"{option} {reg}: {part} is not a hex byte")
+            if not 0 <= num <= 0xFF:
+                raise ValueError(f"{option} {reg}: {part} is out of 0x00~0xFF")
+            nums.append(num)
+        writes.append((reg, nums[0], nums[1] if len(nums) == 2 else None))
+    return writes
+
+
 def parse_padding_byte(value):
     value = value.strip()
     if value.lower().startswith("0x"):
@@ -157,7 +242,8 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
                         key_prog_specs=None,
                         sec_en_bits=None,
                         remote_server=None, remote_port=None, remote_password=None,
-                        cancel_event=None, active_handlers=None, active_handlers_lock=None):
+                        cancel_event=None, active_handlers=None, active_handlers_lock=None,
+                        flash_reg_op=None, flash_sr_force=False):
     logger = create_logger(serial_port, log_level=log_level, file=log_f)
 
     try:
@@ -181,9 +267,10 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
             active_handlers[str(serial_port)] = ameba
 
     def prepare_with_flash_size_check(ameba, operation):
-        # NOR: check the SPIC address mode in OTP against the flash size, and reburn
-        # if it was programmed (by check_supported_flash_size() or set_boot_flash_type())
-        if memory_type == MemoryInfo.MEMORY_TYPE_NOR:
+        # Flash: check the SPIC address mode in OTP against the flash size, and reburn
+        # if it was programmed (by check_supported_flash_size() or set_boot_flash_type()).
+        # NOR only, skipped inside on NAND: the flash type is only known after QUERY.
+        if memory_type != MemoryInfo.PARTITION_TYPE_RAM:
             ret, is_reburn = ameba.check_supported_flash_size()
             if ret != ErrType.OK:
                 logger.error(f"Check supported flash size fail")
@@ -302,6 +389,32 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
             sys_exit(logger, False, ret)
 
         logger.info(f'WiFiMAC: {ameba.device_info.get_wifi_mac_text()}')
+    elif flash_reg_op is not None:
+        # Flash status registers: read, or write and read back. No reset, as for read-wifimac
+        ret = ameba.prepare(show_device_info=False)
+        if ret != ErrType.OK:
+            logger.error("Prepare for flash status register access fail")
+            sys_exit(logger, False, ret)
+
+        kind, arg = flash_reg_op
+        info = ameba.device_info
+        logger.info(f"Flash: {'NAND' if info.is_boot_from_nand() else 'NOR'}, MID=0x{info.flash_mid:02X}, "
+                    f"DID=0x{info.flash_did:04X}")
+        if kind == "read":
+            names = [n for n in arg if n in ameba.flash_sr_regs()]
+            for n in arg:
+                if n not in names:
+                    logger.warning(f"{n} is not supported on {'NAND' if info.is_boot_from_nand() else 'NOR'} flash, skipped")
+            ret, values = ameba.read_flash_regs(names)
+            if ret != ErrType.OK:
+                sys_exit(logger, False, ret)
+            for n in names:
+                logger.info(f"Flash SR: {ameba.describe_flash_reg(n, values[n])}")  # customized, do not modify
+        else:
+            ret = ameba.write_flash_regs(arg, force=flash_sr_force)
+            if ret != ErrType.OK:
+                logger.error("Write flash SR fail")
+                sys_exit(logger, False, ret)
     elif (key_prog_specs is not None) or sec_en_bits:
         # Standalone OTP programming (no download in this invocation): key-prog
         # and/or the security enable bits.
@@ -367,7 +480,7 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
 
             ret = ameba.erase_flash()
             if ret != ErrType.OK:
-                logger.error(f"Erase {memory_type} failed")
+                logger.error(f"Erase failed")
                 exit_with_flash_lock_restored(flash_status, ret)
 
             ret = ameba.restore_flash_lock(flash_status)
@@ -441,7 +554,8 @@ def main(argc, argv):
     parser.add_argument('-n', '--end-address', type=str, help='end address, hex')
     parser.add_argument('-z', '--size', type=int, help='size in KB')
     parser.add_argument('-m', '--memory-type', choices=['nor', 'nand', 'ram'], default=None,
-                        help='specified memory type (optional, derived from device profile when omitted)')
+                        help="'ram' for a RAM download/erase, flash otherwise (default). The NOR/NAND "
+                             "flash type is reported by the device; 'nor'/'nand' are kept for compatibility")
     parser.add_argument('-e', '--erase', action='store_true', help='erase flash')
     parser.add_argument('-v', '--version', action='version', version=f'%(prog)s {version_info.version}')
 
@@ -490,9 +604,27 @@ def main(argc, argv):
                              'Irreversible; the device will refuse unsigned firmware afterwards. '
                              'For the reversible development path use AT+SEC=SBOOT_EN,temp instead.')
 
+    parser.add_argument('--read-flash-status', nargs='*', metavar='REG', type=str.upper,
+                        choices=FLASH_SR_NAMES,
+                        help='read the flash status registers: SR1 and SR2 by default, or the given ones '
+                             '(SR1/SR2/SR3; NAND: SR1 = protection register, SR2 = feature register)')
+    parser.add_argument('--write-flash-status', nargs='+', action='extend', metavar='REG=VALUE[/MASK]',
+                        help='write the flash status registers in the given order, each read back and verified, '
+                             'e.g. lock: --write-flash-status SR1=0x3C, unlock: --write-flash-status SR1=0x00/0x3C. '
+                             'VALUE and MASK are hex, /MASK changes only the MASK bits. Written to the '
+                             'non-volatile status bits, kept after power down')
+    parser.add_argument('--force-flash-status', action='store_true',
+                        help='with --write-flash-status: write even if it may break the quad read (SR2 QE), set '
+                             'the one time LB bits or lock the status registers for good (SRP0 + SRP1)')
+
     parser.add_argument('--remote-server', type=str, help='remote serial server IP address')
     parser.add_argument('--remote-password', type=str, help='remote serial server validation password')
     parser.add_argument('--no-reset', action='store_true', help='do not reset after flashing finished')
+    parser.add_argument('--handshake', type=str.lower, choices=RtSettings.HANDSHAKE_STATES, default=None,
+                        help='device state tried first when entering download mode, to skip the timeouts of '
+                             'the other ones: app (application), rom (empty flash), download (ROM download '
+                             'mode) or floader. If it fails, all the states are probed in turn. For this run '
+                             'only, Handshake in Settings.json by default (rom)')
     parser.add_argument('--watchdog-timeout', type=float, default=None, metavar='SECONDS',
                         help='override Settings.json WatchdogTimeoutInSeconds; 0 disables it')
 
@@ -527,21 +659,35 @@ def main(argc, argv):
     if args.sboot_en:
         sec_en_bits.append(("secure boot", OtpSbootEnPhyBit))
 
+    # Flash status register operation: None, ("read", [REG]) or ("write", [(REG, value, mask)])
+    flash_reg_op = None
+    flash_reg_error = None
+    if (args.read_flash_status is not None) and (args.write_flash_status is not None):
+        flash_reg_error = "--read-flash-status and --write-flash-status cannot be used together"
+    elif args.read_flash_status is not None:
+        flash_reg_op = ("read", list(dict.fromkeys(args.read_flash_status)) or list(FLASH_SR_DEFAULT_READ))
+    elif args.write_flash_status is not None:
+        try:
+            flash_reg_op = ("write", parse_flash_sr_writes("--write-flash-status", args.write_flash_status))
+        except ValueError as err:
+            flash_reg_error = str(err)
+    if args.force_flash_status and (args.write_flash_status is None) and flash_reg_error is None:
+        flash_reg_error = "--force-flash-status is only used with --write-flash-status"
+
     remote_server = args.remote_server
     remote_port = 58916
     remote_password = args.remote_password
     no_reset = args.no_reset
     watchdog_timeout_override = args.watchdog_timeout
 
-    if mem_t is not None:
-        if mem_t == "nand":
-            memory_type = MemoryInfo.MEMORY_TYPE_NAND
-        elif mem_t == "ram":
-            memory_type = MemoryInfo.MEMORY_TYPE_RAM
-        else:
-            memory_type = MemoryInfo.MEMORY_TYPE_NOR
-    else:
-        memory_type = None
+    # Session type: RAM or flash. The NOR/NAND flash type is reported by the device, the
+    # device profile does not tell it. '-m nor'/'-m nand' select a flash session as before;
+    # '-m nand' also accepts the NAND physical addresses of the previous versions.
+    memory_type = MemoryInfo.PARTITION_TYPE_RAM if mem_t == "ram" else MemoryInfo.PARTITION_TYPE_FLASH
+    legacy_nand = (mem_t == "nand")
+    # Any -m is the call of the previous versions: --partition-table holds the legacy floader
+    # memory type (RAM/NOR/NAND/VENDOR = 0/1/2/3), see normalize_partition_table()
+    legacy_partition_table = (mem_t is not None)
 
     try:
         log_f = create_default_log_file(serial_ports)
@@ -556,6 +702,10 @@ def main(argc, argv):
 
     if watchdog_timeout_override is not None and watchdog_timeout_override < 0:
         logger.error("--watchdog-timeout must be greater than or equal to 0")
+        sys.exit(1)
+
+    if flash_reg_error is not None:
+        logger.error(flash_reg_error)
         sys.exit(1)
 
     if log_file is not None:
@@ -588,12 +738,16 @@ def main(argc, argv):
         if profile_json is None:
             logger.error(f"Fail to load device profile {profile}")
             sys.exit(1)
+        # Check the version saved in the file: a profile older than 1.2.0 is converted on load
+        ver = Version(profile_json.get("Version") or "1.0.0")
         profile_info = RtkDeviceProfile(**profile_json)
-        ver = profile_info.get_version()
-        # Compare (major, minor) as a whole, or e.g. 2.0 would be rejected for minor 0 < 1
-        if (ver.major, ver.minor) >= (MinSupportedDeviceProfileMajorVersion, MinSupportedDeviceProfileMinorVersion) \
-                and profile_info.device_id != 0:
+        # Compared as a tuple, or e.g. 2.0 would be rejected for minor 0 < 1
+        if ver.to_tuple() >= MinSupportedDeviceProfileVersion and profile_info.device_id != 0:
             logger.info(f"Device profile {profile} loaded")
+            if profile_info.upgraded:
+                logger.info(f"Device profile {ver.__repr__()} converted to {profile_info.version}: "
+                            f"NOR/NAND partitions to FLASH, NAND addresses based at "
+                            f"0x{MemoryInfo.FLASH_BASE_ADDRESS:08X}")
         else:
             logger.error(f"Fail to load device profile {profile}, unsupported version {ver.__repr__()}")
             sys.exit(1)
@@ -602,7 +756,8 @@ def main(argc, argv):
         sys.exit(1)
 
     if combine:
-        if download or erase or chip_erase or read_wifimac or key_prog:
+        # Same operations as the exclusive_ops check below, which --combine does not reach
+        if download or erase or chip_erase or read_wifimac or key_prog or sec_en_bits or flash_reg_op:
             logger.error("--combine cannot be used with flash operations")
             sys.exit(1)
         if image_dir is None:
@@ -653,14 +808,9 @@ def main(argc, argv):
     # CLI arguments are runtime-only — do not load defaults from Settings.json
     # to avoid stale state from a previous GUI or CLI run leaking into this one.
 
-    # Memory type is optional on the command line: when '--memory-type' is given
-    # it takes precedence (backward compatible), otherwise it is derived from the
-    # device profile's MemoryType field.
-    if memory_type is None:
-        memory_type = profile_info.memory_type
-        logger.info(f"Memory type derived from device profile: {memory_type}")
-    else:
-        logger.info(f"Memory type from argument: {memory_type}")
+    logger.info(f"Memory type: {'RAM' if memory_type == MemoryInfo.PARTITION_TYPE_RAM else 'flash (NOR/NAND reported by the device)'}")
+    if mem_t in ("nor", "nand"):
+        logger.info(f"Memory type argument '{mem_t}' only selects flash, the flash type is reported by the device")
 
     if serial_ports is None:
         logger.error('Invalid arguments, no serial port specified')
@@ -682,15 +832,19 @@ def main(argc, argv):
     # --rsip-en / --sboot-en may run standalone OR follow key-prog/download in the
     # same floader session, which is what lets a device-unique key be programmed and
     # its feature enabled without a bootable firmware in between.
-    exclusive_ops = [erase, chip_erase, read_wifimac]
+    exclusive_ops = [erase, chip_erase, read_wifimac, flash_reg_op]
     if download and chip_erase:
         # Combined chip-erase + download: chip-erase is part of the download flow,
         # so don't count it as a separate exclusive operation.
-        exclusive_ops = [erase, read_wifimac]
+        exclusive_ops = [erase, read_wifimac, flash_reg_op]
     op_count = sum(1 for op in exclusive_ops if op) + (1 if (download or key_prog or sec_en_bits) else 0)
     if op_count != 1:
         logger.error("Exactly one of {download[+key-prog][+chip-erase][+rsip-en/sboot-en], erase, chip-erase, "
-                     "read-wifimac, key-prog[+rsip-en/sboot-en], rsip-en/sboot-en} should be set")
+                     "read-wifimac, read-flash-status, write-flash-status, key-prog[+rsip-en/sboot-en], "
+                     "rsip-en/sboot-en} should be set")
+        sys.exit(1)
+    if flash_reg_op is not None and memory_type == MemoryInfo.PARTITION_TYPE_RAM:
+        logger.error("Flash status registers are not accessible with -m ram")
         sys.exit(1)
 
     # key_prog_specs: list of dicts (XTS needs two keys: ECB + CTR slots).
@@ -758,9 +912,8 @@ def main(argc, argv):
     def log_auto_flash_type_detect():
         if settings.auto_flash_type_detect and not Ameba.is_auto_flash_type_detect_supported(profile_info):
             logger.info(f"Auto flash type detect: not supported by {profile_info.device_name}, ignored")
-        elif settings.auto_flash_type_detect and \
-                (memory_type not in (MemoryInfo.MEMORY_TYPE_NOR, MemoryInfo.MEMORY_TYPE_NAND)):
-            logger.info(f"Auto flash type detect: not needed for RAM, ignored")
+        elif settings.auto_flash_type_detect and (memory_type != MemoryInfo.PARTITION_TYPE_FLASH):
+            logger.info(f"Auto flash type detect: only needed for FLASH, ignored")
         else:
             logger.info(f"Auto flash type detect: {'enabled' if settings.auto_flash_type_detect else 'disabled'}")
 
@@ -783,35 +936,31 @@ def main(argc, argv):
             download_img_info.image_name = image
             download_img_info.description = os.path.basename(image)
 
-            if memory_type is None:
-                logger.error(f"Memory type is required for single image download")
-                sys.exit(1)
-
             if start_addr is None:
                 logger.error(f"Start address is required for single image download")
                 sys.exit(1)
 
             try:
-                start_address = int(start_addr, 16)
+                start_address = normalize_flash_address(int(start_addr, 16), legacy_nand, logger, "Start address")
             except Exception as err:
                 logger.error(f"Start address is invalid: {err}")
                 sys.exit(1)
             download_img_info.start_address = start_address
 
-            if memory_type == MemoryInfo.MEMORY_TYPE_NAND:
-                if end_addr is None:
-                    logger.error(f"End address is required for nand flash download")
-                    sys.exit(1)
-
+            if end_addr is not None:
                 try:
-                    end_address = int(end_addr, 16)
+                    end_address = normalize_flash_address(int(end_addr, 16), legacy_nand, logger, "End address")
                 except Exception as err:
                     logger.error(f"End address is invalid: {err}")
                     sys.exit(1)
             else:
+                # NAND needs a block aligned end address with room for bad blocks: when the
+                # device reports NAND, the end is extended to the covered layout partitions
                 end_address = start_address + os.path.getsize(image)
+                download_img_info.end_from_image_size = True
 
             download_img_info.end_address = end_address
+            # Partition type of the session: '-m ram' is required for a RAM address, as before
             download_img_info.memory_type = memory_type
             download_img_info.mandatory = True
             # A single image may actually be a merged image (e.g. image_all.bin)
@@ -824,9 +973,13 @@ def main(argc, argv):
                 f"Split single image by layout: {download_img_info.split_by_layout}")
             images_info = [download_img_info]
         elif partition_table is not None:
+            try:
+                partition_images = normalize_partition_table(partition_table, legacy_partition_table, logger)
+            except Exception as err:
+                logger.error(f"Partition table is invalid: {err}")
+                sys.exit(1)
             images_info = []
-            for img_info in partition_table:
-                img_json = ImageInfo(** img_info)
+            for img_json in partition_images:
                 if sys.platform == "win32":
                     img_p = convert_mingw_path_to_windows(img_json.image_name)
                     img_json.image_name = img_p
@@ -845,8 +998,10 @@ def main(argc, argv):
                 for key, value in img_info.__repr__().items():
                     if key == "ImageName":
                         key = "Image"
+                    if key in ("StartAddress", "EndAddress"):
+                        value = f"0x{value:08X}"
                     logger.info(f'> {key}: {value}')
-    elif read_wifimac:
+    elif read_wifimac or flash_reg_op:
         # profile, port, baudrate, memory-type
         pass
     elif key_prog or sec_en_bits:
@@ -865,26 +1020,19 @@ def main(argc, argv):
                 sys.exit(1)
 
             try:
-                start_address = int(start_addr, 16)
+                start_address = normalize_flash_address(int(start_addr, 16), legacy_nand, logger, "Start address")
             except Exception as err:
                 logger.error(f"Start address is invalid: {err}")
                 sys.exit(1)
             memory_info.start_address = start_address
-
-            if memory_type is None:
-                logger.error("Memory type is required for erase")
-                sys.exit(1)
-
+            # Partition type, converted to the floader memory type after QUERY
             memory_info.memory_type = memory_type
 
-            if memory_type == MemoryInfo.MEMORY_TYPE_NAND:
-                if end_addr is None:
-                    logger.error(f"End address is required for nand flash download")
-                    sys.exit(1)
-            else:
-                if size is None:
-                    logger.error(f"Erase size is required")
-                    sys.exit(1)
+            # NOR erases by size, NAND by end address: the flash type is only known after
+            # QUERY, so either one is accepted here and the other one derived from it
+            if (end_addr is None) and (size is None):
+                logger.error(f"Erase size or end address is required")
+                sys.exit(1)
             # 0 would erase nothing yet report PASS, a negative size is sent wrapped around
             if (size is not None) and (size <= 0):
                 logger.error(f"Erase size shall be greater than 0: {size}")
@@ -892,30 +1040,28 @@ def main(argc, argv):
 
             if end_addr:
                 try:
-                    end_address = int(end_addr, 16)
+                    end_address = normalize_flash_address(int(end_addr, 16), legacy_nand, logger, "End address")
                 except Exception as err:
                     logger.error(f"End address is invalid: {err}")
                     sys.exit(1)
             else:
-                end_address = 0
-
-            memory_info.size_in_kbyte = size
-
-            if end_address == 0:
                 end_address = start_address + size * 1024
-            memory_info.end_address = end_address
 
-    if (not read_wifimac) and (not key_prog) and (not sec_en_bits):
+            if end_address <= start_address:
+                logger.error(f"End address 0x{end_address:08X} should be greater than start address 0x{start_address:08X}")
+                sys.exit(1)
+
+            memory_info.end_address = end_address
+            memory_info.size_in_kbyte = size if size is not None else divide_then_round_up(end_address - start_address, 1024)
+
+    if (not read_wifimac) and (not key_prog) and (not sec_en_bits) and (not flash_reg_op):
         if chip_erase:
             logger.info(f"Chip erase: {chip_erase}")
-            if memory_type is None:
-                logger.warning("Memory type is required for chip erase")
-                sys.exit(1)
-            if memory_type not in (MemoryInfo.MEMORY_TYPE_NOR, MemoryInfo.MEMORY_TYPE_NAND):
+            if memory_type == MemoryInfo.PARTITION_TYPE_RAM:
                 # Chip erase is defined for flash only, never fall back to a NOR chip erase for RAM.
                 # A RAM range is erased by --erase -m ram, which memsets it only when ProgramConfig1
                 # bit4 is set (with the value of bits 23~16), otherwise it is skipped
-                logger.error("Memory type should be 'nor' or 'nand' for chip erase")
+                logger.error("Chip erase is not supported for RAM memory type")
                 sys.exit(1)
         else:
             logger.info(f"Chip erase: False")
@@ -940,6 +1086,10 @@ def main(argc, argv):
         # (set by the GUI: NONE / RESET / INDICATION / BOOT).
         if no_reset:
             settings.post_process = "NONE"
+        # --handshake: likewise for this run only, Settings.json keeps its Handshake
+        if args.handshake is not None:
+            settings.handshake = args.handshake
+        logger.info(f"Handshake first: {settings.handshake}")
 
         threads_list = []
         cancel_event = threading.Event()
@@ -960,7 +1110,7 @@ def main(argc, argv):
                 profile_info, sp, serial_baudrate, image_dir, settings, deepcopy(images_info), chip_erase,
                 memory_type, memory_info, download, log_level, log_f, read_wifimac,
                 key_prog_specs, sec_en_bits, remote_server, remote_port, remote_password,
-                cancel_event, active_handlers, active_handlers_lock)
+                cancel_event, active_handlers, active_handlers_lock, flash_reg_op, args.force_flash_status)
             port_logger = logging.getLogger(str(sp))
             if watchdog is not None:
                 watchdog.attach_logger(port_logger, sp)

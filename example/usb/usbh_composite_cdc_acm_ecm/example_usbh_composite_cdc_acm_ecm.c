@@ -2248,6 +2248,13 @@ static void example_usbh_composite_link_change_thread(void *param)
 		/* Park while USB stack is being torn down / re-initialized. Once
 		 * in_detach clears, the next iteration re-queries ECM state. */
 		if (dongle_ctx.in_detach != 0) {
+			if (ethernet_unplug >= ETH_STATUS_INIT) {
+				/* The dongle left while linked: hand the default route back to the STA, as in
+				   the link -> unlink branch below, which is not reached once in_detach is set */
+				netifapi_netif_set_default(pnetif_sta);
+				netifapi_netif_set_link_down(pnetif_usb_eth);
+				RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink (detach)\n");
+			}
 			ethernet_unplug = ETH_STATUS_IDLE;
 			rtos_time_delay_ms(500);
 			continue;
@@ -2320,6 +2327,7 @@ static void example_usbh_composite_link_change_thread(void *param)
 		} else if ((supported != 0U) && !link_is_up && (ethernet_unplug >= ETH_STATUS_INIT)) {  /* link -> unlink */
 			ethernet_unplug = ETH_STATUS_DEINIT;
 			netifapi_netif_set_default(pnetif_sta);
+			netifapi_netif_set_link_down(pnetif_usb_eth);
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink\n");
 		} else {
 			if (!link_is_up && (++link_down_log_cnt % 10 == 1)) {
@@ -2401,6 +2409,9 @@ static void example_usbh_composite_hotplug_thread(void *param)
 			composite_keep_stack = 0U;
 			dongle_ctx.in_detach = 1;
 			composite_stack_ready = 0U;
+			/* Drop the vendor state of the previous session (ip_ready, cereg_ready, ...), so the
+			   diag asks the dongle again; in_detach is not cleared and keeps the readers parked */
+			memset((void *)&dongle_ctx, 0, offsetof(dongle_ctx_t, vid));
 			if (composite_bring_up() != RTK_SUCCESS) {
 				if (composite_app.quit != 0U) {
 					break;
