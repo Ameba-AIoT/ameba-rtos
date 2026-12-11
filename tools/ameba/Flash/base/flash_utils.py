@@ -8,6 +8,15 @@ from enum import Enum
 from .sys_utils import *
 
 
+# NOR status register bits (Winbond compatible) checked before a status register write. Not in FlashUtils:
+# an Enum member with the value of another one is only its alias
+NOR_SR1_SRP0 = 0x80
+NOR_SR2_SRP1 = 0x01
+NOR_SR2_QE = 0x02
+NOR_SR2_LB_MASK = 0x38
+NOR_SR2_CMP = 0x40
+
+
 class FlashBPS:
     def __init__(self):
         self.need_unlock = False
@@ -38,6 +47,10 @@ class FlashUtils(Enum):
     NorCmdReadStatusReg1 = 0x05
     NorCmdWriteStatusReg1 = 0x01
     NorStatusReg1BpMask = 0x3C
+    NorCmdReadStatusReg2 = 0x35
+    NorCmdWriteStatusReg2 = 0x31
+    NorCmdReadStatusReg3 = 0x15
+    NorCmdWriteStatusReg3 = 0x11
 
     # NOR Flash default page/block size
     NorDefaultPageSize = 1024

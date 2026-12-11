@@ -90,8 +90,11 @@
 #define USBH_UVC_STREAM_INDEX                 0
 
 /* Frame buffer size in bytes.
- * H264 @ 1080p 30 fps: I-frames peak well under 250 KB. */
+ * H264 @ 1080p 30 fps: I-frames peak well under 250 KB. A build may override it, e.g. for a
+ * board without PSRAM. */
+#ifndef USBH_UVC_FRAME_BUF_SIZE
 #define USBH_UVC_FRAME_BUF_SIZE               (250 * 1024)
+#endif
 
 /* Ctrl setup timeouts: UVC Probe/Commit callback and UAC CLASS_REQUEST ready */
 #define USBH_COMPOSITE_CTRL_TIMEOUT_MS        2000U
@@ -285,11 +288,6 @@ static const usbh_config_t usbh_cfg = {
 #elif defined(CONFIG_RLE1509)
 	/*FIFO total 1024 DWORD, resv 48 DWORD */
 	.rx_fifo_depth = 464,
-	.nptx_fifo_depth = 256,
-	.ptx_fifo_depth = 256,
-#elif defined (CONFIG_AMEBAL2)
-	/*FIFO total depth is 1024 DWORD, reserve 11 DWORD for DMA addr*/
-	.rx_fifo_depth = 501,
 	.nptx_fifo_depth = 256,
 	.ptx_fifo_depth = 256,
 #elif defined (CONFIG_AMEBAPRO3)
@@ -707,8 +705,9 @@ static void uvc_uac_ctrl_thread(void *param)
 			/* The negotiation runs under the ctrl lock, except for the wait on the UVC
 			   set_param result: that wait touches no stack state, so the lock is dropped
 			   across it and a teardown is not held up by it. A teardown still waits for an
-			   in-flight UAC SET_INTERFACE, up to 6 s (the UAC driver's sync timeout) each,
-			   but never for a data stream. */
+			   in-flight UAC set_format: up to two control transfers (SET_INTERFACE, SET_CUR
+			   sampling frequency), each bounded by USBH_CTRL_XFER_TIMEOUT_MS, but never for a
+			   data stream. */
 			if (uac_ready == 0U) {
 				if ((!usbh_uac_is_playback_supported()) && (!usbh_uac_is_record_supported())) {
 					RTK_LOGS(TAG, RTK_LOG_INFO, "UVC-only device (no UAC attached)\n");
@@ -755,8 +754,8 @@ static void uvc_uac_ctrl_thread(void *param)
 				}
 			}
 
-			/* 3. UAC OUT SET_INTERFACE (blocking ctrl) */
-			if ((do_ctrl_setup != 0U) && (usbh_uac_is_playback_supported())) {
+			/* 3. UAC OUT SET_INTERFACE (blocking ctrl), skipped once a stop is claimed */
+			if ((do_ctrl_setup != 0U) && (composite_app.quit == 0U) && (usbh_uac_is_playback_supported())) {
 				fmt_out = usbh_uac_get_formats(USBH_UAC_ISOC_OUT_DIR, &fmt_cnt);
 				if ((fmt_out != NULL) && (fmt_cnt > 0U)) {
 					RTK_LOGS(TAG, RTK_LOG_INFO, "Play fmt list:\n");
@@ -797,8 +796,8 @@ static void uvc_uac_ctrl_thread(void *param)
 				}
 			}
 
-			/* 4. UAC IN SET_INTERFACE (blocking ctrl) */
-			if ((do_ctrl_setup != 0U) && (usbh_uac_is_record_supported())) {
+			/* 4. UAC IN SET_INTERFACE (blocking ctrl), skipped once a stop is claimed */
+			if ((do_ctrl_setup != 0U) && (composite_app.quit == 0U) && (usbh_uac_is_record_supported())) {
 				fmt_in = usbh_uac_get_formats(USBH_UAC_ISOC_IN_DIR, &fmt_cnt);
 				if ((fmt_in != NULL) && (fmt_cnt > 0U)) {
 					RTK_LOGS(TAG, RTK_LOG_INFO, "Rec fmt list:\n");

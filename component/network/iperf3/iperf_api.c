@@ -84,7 +84,7 @@ static int get_results(struct iperf_test *test);
 //static int diskfile_recv(struct iperf_stream *sp);
 static int JSON_write(int fd, cJSON *json);
 static void print_interval_results(struct iperf_test *test, struct iperf_stream *sp, cJSON *json_interval_streams);
-static cJSON *JSON_read(int fd);
+static cJSON *JSON_read(int fd, uint32_t max_size);
 
 
 /*************************** Print usage functions ****************************/
@@ -1670,7 +1670,7 @@ get_parameters(struct iperf_test *test)
 	cJSON *j;
 	cJSON *j_p;
 
-	j = JSON_read(test->ctrl_sck);
+	j = JSON_read(test->ctrl_sck, MAX_PARAMS_JSON_STRING);
 	if (j == NULL) {
 		i_errno = IERECVPARAMS;
 		r = -1;
@@ -1904,7 +1904,7 @@ get_results(struct iperf_test *test)
 	int retransmits;
 	struct iperf_stream *sp;
 
-	j = JSON_read(test->ctrl_sck);
+	j = JSON_read(test->ctrl_sck, 0);
 	if (j == NULL) {
 		i_errno = IERECVRESULTS;
 		r = -1;
@@ -2059,9 +2059,9 @@ JSON_write(int fd, cJSON *json)
 /*************************************************************/
 
 static cJSON *
-JSON_read(int fd)
+JSON_read(int fd, uint32_t max_size)
 {
-	int hsize, nsize;
+	uint32_t hsize, nsize;
 	size_t strsize;
 	char *str;
 	cJSON *json = NULL;
@@ -2072,32 +2072,37 @@ JSON_read(int fd)
 	 * Then read the JSON into a buffer and parse it.  Return a parsed JSON
 	 * structure, NULL if there was an error.
 	 */
-	if (Nread(fd, (char *) &nsize, sizeof(nsize), Ptcp) >= 0) {
+	rc = Nread(fd, (char *) &nsize, sizeof(nsize), Ptcp);
+	if (rc == (int) sizeof(nsize)) {
 		hsize = ntohl(nsize);
-		/* Allocate a buffer to hold the JSON */
-		strsize = hsize + 1;              /* +1 for trailing NULL */
-		if (strsize) {
-			str = (char *) calloc(strsize, sizeof(char));
-			if (str != NULL) {
-				rc = Nread(fd, str, hsize, Ptcp);
-				if (rc >= 0) {
-					/*
-					 * We should be reading in the number of bytes corresponding to the
-					 * length in that 4-byte integer.  If we don't the socket might have
-					 * prematurely closed.  Only do the JSON parsing if we got the
-					 * correct number of bytes.
-					 */
-					if (rc == hsize) {
-						json = cJSON_Parse(str);
-					} else {
-						printf("WARNING:  Size of data read does not correspond to offered length\n");
+		if (hsize > 0 && (max_size == 0 || hsize <= max_size)) {
+			/* Allocate a buffer to hold the JSON */
+			strsize = hsize + 1;              /* +1 for trailing NULL */
+			if (strsize) {
+				str = (char *) calloc(strsize, sizeof(char));
+				if (str != NULL) {
+					rc = Nread(fd, str, hsize, Ptcp);
+					if (rc >= 0) {
+						/*
+						 * We should be reading in the number of bytes corresponding to the
+						 * length in that 4-byte integer.  If we don't the socket might have
+						 * prematurely closed.  Only do the JSON parsing if we got the
+						 * correct number of bytes.
+						 */
+						if ((uint32_t) rc == hsize) {
+							json = cJSON_Parse(str);
+						} else {
+							warning("JSON size of data read does not correspond to offered length");
+						}
 					}
+					free(str);
 				}
 			}
-			free(str);
 		} else {
-			printf("WARNING:  Data length overflow\n");
+			warning("JSON data length overflow");
 		}
+	} else {
+		warning("Failed to read JSON data size");
 	}
 	return json;
 }

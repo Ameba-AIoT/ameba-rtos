@@ -63,9 +63,6 @@ static const usbd_config_t dfu_cfg = {
 	/*DFIFO total 1024 DWORD, resv 48 DWORD and EP0 fixed 32 DWORD*/
 	.rx_fifo_depth  = 944U,
 	.ptx_fifo_depth = {0U, 0U, 0U, 0U, 0U,},
-#elif defined(CONFIG_AMEBAL2)
-	.rx_fifo_depth  = 661U,
-	.ptx_fifo_depth = {256U, 16U, 32U, 16U,},
 #elif defined(CONFIG_AMEBAPRO3)
 	.rx_fifo_depth  = 1664U,
 	.ptx_fifo_depth = {256U, 32U, 16U,},

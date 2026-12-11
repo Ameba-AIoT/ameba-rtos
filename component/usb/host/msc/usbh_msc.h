@@ -10,7 +10,9 @@
 /* Includes ------------------------------------------------------------------*/
 
 #include "usbh.h"
+#ifdef CONFIG_VFS_USB_HOST
 #include "usbh_msc_disk.h"
+#endif
 #include "usb_msc.h"
 
 #ifdef __cplusplus

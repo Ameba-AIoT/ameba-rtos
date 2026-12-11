@@ -20,6 +20,7 @@
 #endif
 #include "usbd_msc_scsi.h"
 #include "os_wrapper.h"
+#ifndef CONFIG_USBD_MSC_USER_DISK
 #include "vfs.h"
 #include "vfs_fatfs.h"
 #ifdef CONFIG_USBD_MSC_SD_CARD
@@ -35,6 +36,7 @@
  * falling back would change the backend of an existing config, so fail the build instead. */
 #error "USBD MSC needs a storage media: select one under CONFIG USB"
 #endif
+#endif /* CONFIG_USBD_MSC_USER_DISK */
 
 /* Private defines -----------------------------------------------------------*/
 
@@ -165,6 +167,7 @@ static usb_os_lock_t usbd_msc_sd_lock = NULL;
 
 /* Private functions ---------------------------------------------------------*/
 
+#ifndef CONFIG_USBD_MSC_USER_DISK
 static int usbd_msc_media_init(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Disk init\n");
@@ -265,6 +268,7 @@ static int usbd_msc_media_writeblocks(u32 sector, const u8 *data, u32 count)
 	return RAM_disk_Driver.disk_write(data, sector, count);
 #endif
 }
+#endif /* CONFIG_USBD_MSC_USER_DISK */
 
 /**
 * @brief  Abort the current transfer
@@ -1254,9 +1258,18 @@ static int usbd_msc_private_init(const usbd_msc_cb_t *cb, const usbd_msc_config_
 	   mode. 0 means no iInterface string. */
 	cdev->itf_str_idx = usbd_add_str(cfg->itf_str);
 
+#ifdef CONFIG_USBD_MSC_USER_DISK
+	if ((cfg->disk_ops == NULL) || (cfg->disk_ops->disk_getcapacity == NULL) ||
+		(cfg->disk_ops->disk_read == NULL) || (cfg->disk_ops->disk_write == NULL)) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid disk ops\n");
+		return -RTK_ERR_BADARG;
+	}
+	*ops = *cfg->disk_ops;
+#else
 	ops->disk_getcapacity = usbd_msc_media_getcapacity;
 	ops->disk_read = usbd_msc_media_readblocks;
 	ops->disk_write = usbd_msc_media_writeblocks;
+#endif
 
 	ret = usb_os_lock_create(&usbd_msc_sd_lock);
 	if (ret != RTK_SUCCESS) {
@@ -1356,6 +1369,7 @@ data_buf_fail:
 
 /* Exported functions --------------------------------------------------------*/
 
+#ifndef CONFIG_USBD_MSC_USER_DISK
 int usbd_msc_disk_init(void)
 {
 	return usbd_msc_media_init();
@@ -1365,6 +1379,7 @@ void usbd_msc_disk_deinit(void)
 {
 	usbd_msc_media_deinit();
 }
+#endif
 
 int usbd_msc_init(const usbd_msc_cb_t *cb, const usbd_msc_config_t *cfg)
 {
