@@ -29,7 +29,7 @@ The test packet carries the following header in the User Payload field, followed
     ```
     wifi_user_config.fast_reconnect_en = 0;
     ```
-2. Build images by command `./ameba.py build -a wificast_throughput` and download images to both boards.
+2. Build images by command `./ameba.py build -a wificast_throughput -p` and download images to both boards.
 
 ### Step 2: Run
 

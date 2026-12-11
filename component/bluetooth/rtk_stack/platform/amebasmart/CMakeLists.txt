@@ -10,21 +10,15 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 #----------------------------------------#
 # Component public part, user config begin
 
-if(CONFIG_BT_BLE_ONLY)
-    ameba_list_append(public_libraries
-        ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/ble_only/btgap.a
-    )
-elseif(CONFIG_BT_DUAL_MODE)
-    ameba_list_append(public_libraries
-        ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/dual_mode/btgap.a
-        ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/bt_mgr.a
-    )
-endif()
-
 ameba_list_append(public_libraries
-    ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/leaudio.a
-    ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/ble_mgr.a
-    ${CMAKE_CURRENT_LIST_DIR}/lib/${c_MCU_TYPE}/sysm.a
+    ${bt_upperstack_lib_path}/btgap.a
+    ${bt_other_lib_path}/leaudio.a
+    ${bt_other_lib_path}/ble_mgr.a
+    ${bt_other_lib_path}/sysm.a
+)
+
+ameba_list_append_if(CONFIG_BT_DUAL_MODE public_libraries
+    ${bt_other_lib_path}/bt_mgr.a
 )
 
 # Component public part, user config end

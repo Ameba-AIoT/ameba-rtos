@@ -49,7 +49,7 @@ At least two Ameba development boards are needed. One board works as the sender 
 
 ### Step 3: Build & Flash
 
-Build images by command `./ameba.py build -a wificast_tx_sleep` and download images to the sender.
+Build images by command `./ameba.py build -a wificast_tx_sleep -p` and download images to the sender.
 
 ### Step 4: Run
 

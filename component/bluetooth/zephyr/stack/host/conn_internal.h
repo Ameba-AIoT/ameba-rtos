@@ -86,6 +86,7 @@ struct bt_conn_le {
 	bool dst_flag; 	/* 0: dst addr is resolved by controller.
 					 * 1: dst addr is resolved by host using the IRK and identity addr in bondlist.
 					 */
+	uint8_t create_conn_own_addr_type;	/* Central only: own_addr_type passed when creating this connection */
 #endif
 	bt_addr_le_t dst;
 
@@ -263,7 +264,9 @@ struct bt_conn {
 #endif
 	};
 
-#if defined(CONFIG_BT_REMOTE_VERSION)
+/* Do not use this field, so that we can save some ram size. When read remote version
+ * complete, just report to APP by callback instead of save here. */
+#if defined(CONFIG_BT_REMOTE_VERSION) && !ZEPHYR_RTK_PATCH
 	struct bt_conn_rv {
 		uint8_t  version;
 		uint16_t manufacturer;
@@ -472,6 +475,11 @@ int bt_conn_le_conn_update(struct bt_conn *conn,
 
 void notify_remote_info(struct bt_conn *conn);
 
+#if ZEPHYR_RTK_PATCH
+void notify_remote_version(struct bt_conn *conn, uint8_t status,
+							struct bt_conn_remote_version *rv);
+#endif
+
 void notify_le_param_updated(struct bt_conn *conn);
 
 void notify_le_data_len_updated(struct bt_conn *conn);
@@ -500,8 +508,12 @@ void bt_conn_identity_resolved(struct bt_conn *conn);
 
 #if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
 /* Notify higher layers that connection security changed */
+#if ZEPHYR_RTK_PATCH
+void bt_conn_security_changed(struct bt_conn *conn, uint8_t err_code, bool is_hci_err);
+#else
 void bt_conn_security_changed(struct bt_conn *conn, uint8_t hci_err,
 			      enum bt_security_err err);
+#endif
 #endif /* CONFIG_BT_SMP || CONFIG_BT_CLASSIC */
 
 /* Prepare a PDU to be sent over a connection */

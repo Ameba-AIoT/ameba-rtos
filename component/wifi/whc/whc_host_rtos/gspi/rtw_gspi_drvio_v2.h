@@ -41,11 +41,18 @@
   * @brief
   * @{
   */
+#define GSPI_MASK_RESERVED_0              ((u32)0x000001FF << 23)           /*!< R/W 0x0  */
+#define GSPI_RESERVED_0(x)                (((u32)((x) & 0x000001FF) << 23))
+#define GSPI_GET_RESERVED_0(x)            ((u32)(((x >> 23) & 0x000001FF)))
 #define GSPI_BIT_CPU_NOT_RDY_MSK          ((u32)0x00000001 << 22) /*!< R/W 0x0  This bit is clear, and CPU_NOT_RDY is masked.(for int line only)*/
+#define GSPI_BIT_RESERVED_1               ((u32)0x00000001 << 21)           /*!< R/W 0x0  */
 #define GSPI_BIT_H2C_BUS_FAIL_MSK         ((u32)0x00000001 << 20) /*!< R/W 0x0  This bit is clear, and H2C_BUS_FAIL_INT is masked.(for int line only)*/
 #define GSPI_BIT_CPWM2_INT_MSK            ((u32)0x00000001 << 19) /*!< R/W 0x0  This bit is clear, and CPWM2_INT is masked.(for int line only)*/
 #define GSPI_BIT_CPWM1_INT_MSK            ((u32)0x00000001 << 18) /*!< R/W 0x0  This bit is clear, and CPWM1_INT is masked.(for int line only)*/
 #define GSPI_BIT_C2H_MSG_INT_MSK          ((u32)0x00000001 << 17) /*!< R/W 0x0  This bit is clear, and C2H_MSG_INT is masked.(for int line only)*/
+#define GSPI_MASK_RESERVED_2              ((u32)0x00000FFF << 5)            /*!< R/W 0x0  */
+#define GSPI_RESERVED_2(x)                (((u32)((x) & 0x00000FFF) << 5))
+#define GSPI_GET_RESERVED_2(x)            ((u32)(((x >> 5) & 0x00000FFF)))
 #define GSPI_BIT_TXBD_OVERFLOW_MSK        ((u32)0x00000001 << 4)  /*!< R/W 0x0  This bit is clear, and TXBD_OVERFLOW is masked.(for int line only)*/
 #define GSPI_BIT_TXAGG_SIZE_MISMATCH_MSK  ((u32)0x00000001 << 3)  /*!< R/W 0x1  This bit is clear, and TXAGG_SIZE_MISMATCH is masked.(for int line only)*/
 #define GSPI_BIT_TXPKT_SIZE_OVER_BUFF_MSK ((u32)0x00000001 << 2)  /*!< R/W 0x1  This bit is clear, and TXPKT_SIZE_OVER_BUFF is masked.(for int line only)*/
@@ -84,9 +91,51 @@
   * @brief
   * @{
   */
+#define GSPI_MASK_MID_FREEPG   ((u32)0x0000FFFF << 16)           /*!< R 0x0  not used,return 0*/
+#define GSPI_MID_FREEPG(x)     (((u32)((x) & 0x0000FFFF) << 16))
+#define GSPI_GET_MID_FREEPG(x) ((u32)(((x >> 16) & 0x0000FFFF)))
 #define GSPI_MASK_HGQ_FREEPG   ((u32)0x0000FFFF << 0)           /*!< R 0x0  number of free txbd entry*/
 #define GSPI_HGQ_FREEPG(x)     (((u32)((x) & 0x0000FFFF) << 0))
 #define GSPI_GET_HGQ_FREEPG(x) ((u32)(((x >> 0) & 0x0000FFFF)))
+/** @} */
+
+/** @defgroup GSPI_TXPKT_INFO_2
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_PUB_FREEPG   ((u32)0x00000FFF << 16)           /*!< R 0x0  not used,return 0*/
+#define GSPI_PUB_FREEPG(x)     (((u32)((x) & 0x00000FFF) << 16))
+#define GSPI_GET_PUB_FREEPG(x) ((u32)(((x >> 16) & 0x00000FFF)))
+#define GSPI_MASK_TX_SEQNUM    ((u32)0x000000FF << 0)            /*!< R 0x0  not used,return 0*/
+#define GSPI_TX_SEQNUM(x)      (((u32)((x) & 0x000000FF) << 0))
+#define GSPI_GET_TX_SEQNUM(x)  ((u32)(((x >> 0) & 0x000000FF)))
+/** @} */
+
+/** @defgroup GSPI_TXPKT_INFO_3
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_TXOQT_FREE_SPACE_H   ((u32)0x000000FF << 24)           /*!< R 0x0  not used,return 0*/
+#define GSPI_TXOQT_FREE_SPACE_H(x)     (((u32)((x) & 0x000000FF) << 24))
+#define GSPI_GET_TXOQT_FREE_SPACE_H(x) ((u32)(((x >> 24) & 0x000000FF)))
+#define GSPI_MASK_TXOQT_FREE_SPACE     ((u32)0x000000FF << 16)           /*!< R 0x0  not used,return 0*/
+#define GSPI_TXOQT_FREE_SPACE(x)       (((u32)((x) & 0x000000FF) << 16))
+#define GSPI_GET_TXOQT_FREE_SPACE(x)   ((u32)(((x >> 16) & 0x000000FF)))
+#define GSPI_MASK_EPQ_FREEPG           ((u32)0x00000FFF << 0)            /*!< R 0x0  not used,return 0*/
+#define GSPI_EPQ_FREEPG(x)             (((u32)((x) & 0x00000FFF) << 0))
+#define GSPI_GET_EPQ_FREEPG(x)         ((u32)(((x >> 0) & 0x00000FFF)))
+/** @} */
+
+/** @defgroup GSPI_HCI_MSG
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_RD_TSFT2_HCI   ((u32)0x0000FFFF << 16)           /*!< R 0x0  not used,return 0*/
+#define GSPI_RD_TSFT2_HCI(x)     (((u32)((x) & 0x0000FFFF) << 16))
+#define GSPI_GET_RD_TSFT2_HCI(x) ((u32)(((x >> 16) & 0x0000FFFF)))
+#define GSPI_MASK_RD_TSFT1_HCI   ((u32)0x0000FFFF << 0)            /*!< R 0x0  not used,return 0*/
+#define GSPI_RD_TSFT1_HCI(x)     (((u32)((x) & 0x0000FFFF) << 0))
+#define GSPI_GET_RD_TSFT1_HCI(x) ((u32)(((x >> 0) & 0x0000FFFF)))
 /** @} */
 
 /** @defgroup GSPI_HCPWM
@@ -151,6 +200,24 @@
 #define GSPI_GET_SPDIO_C2H_MSG(x) ((u32)(((x >> 0) & 0xFFFFFFFF)))
 /** @} */
 
+/** @defgroup GSPI_H2C_MSG_EXT
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_DRV2FW_INFO_SPI_EXT   ((u32)0xFFFFFFFF << 0)           /*!< R/W 0x0  */
+#define GSPI_DRV2FW_INFO_SPI_EXT(x)     (((u32)((x) & 0xFFFFFFFF) << 0))
+#define GSPI_GET_DRV2FW_INFO_SPI_EXT(x) ((u32)(((x >> 0) & 0xFFFFFFFF)))
+/** @} */
+
+/** @defgroup GSPI_C2H_MSG_EXT
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_RD_SPI_C2H_MSG_EXT   ((u32)0xFFFFFFFF << 0)           /*!< R 0x0  */
+#define GSPI_RD_SPI_C2H_MSG_EXT(x)     (((u32)((x) & 0xFFFFFFFF) << 0))
+#define GSPI_GET_RD_SPI_C2H_MSG_EXT(x) ((u32)(((x >> 0) & 0xFFFFFFFF)))
+/** @} */
+
 /** @defgroup GSPI_HRPWM
   * @brief
   * @{
@@ -170,14 +237,75 @@
   * @{
   */
 #define GSPI_BIT_SYNC_CPU_RDY_IND ((u32)0x00000001 << 24) /*!< R 0x0  indicate CPU is ready*/
+#define GSPI_BIT_RD_SPI_SUS_STS   ((u32)0x00000001 << 17)          /*!< R 0x0  1'b0*/
+#define GSPI_BIT_R_SPI_SUS_CTRL   ((u32)0x00000001 << 16)          /*!< R/W 0x1  not used*/
+#define GSPI_MASK_R_HPS_CLKR      ((u32)0x000000FF << 0)           /*!< R/W 0x0  not used*/
+#define GSPI_R_HPS_CLKR(x)        (((u32)((x) & 0x000000FF) << 0))
+#define GSPI_GET_R_HPS_CLKR(x)    ((u32)(((x >> 0) & 0x000000FF)))
+/** @} */
+
+/** @defgroup GSPI_32K_TRANS_INFO
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_R_SPI_32K_TRANS_IDLE_TIME   ((u32)0x0000FFFF << 16)           /*!< R/W 0x2ee0  not used*/
+#define GSPI_R_SPI_32K_TRANS_IDLE_TIME(x)     (((u32)((x) & 0x0000FFFF) << 16))
+#define GSPI_GET_R_SPI_32K_TRANS_IDLE_TIME(x) ((u32)(((x >> 16) & 0x0000FFFF)))
+#define GSPI_BIT_R_EN_32K_TRANS               ((u32)0x00000001 << 0)            /*!< R/W 0x0  not used*/
+/** @} */
+
+/** @defgroup GSPI_DELY_LINE_SEL
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_SPI_DATDLY_SEL   ((u32)0x0000000F << 0)           /*!< R/W 0x0  not used*/
+#define GSPI_SPI_DATDLY_SEL(x)     (((u32)((x) & 0x0000000F) << 0))
+#define GSPI_GET_SPI_DATDLY_SEL(x) ((u32)(((x >> 0) & 0x0000000F)))
+/** @} */
+
+/** @defgroup GSPI_SPI_CTRL
+  * @brief
+  * @{
+  */
+#define GSPI_BIT_R_HISR_MASK     ((u32)0x00000001 << 8) /*!< R/W 0x0  not used*/
+#define GSPI_BIT_DRV_WLANOFF_INT ((u32)0x00000001 << 0) /*!< RW1C 0x0  not used*/
+/** @} */
+
+/** @defgroup GSPI_FW_DL_ADDR
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_R_SPI_FW_DL_ADDR   ((u32)0xFFFFFFFF << 0)           /*!< R/W 0x0  firmware download base addr*/
+#define GSPI_R_SPI_FW_DL_ADDR(x)     (((u32)((x) & 0xFFFFFFFF) << 0))
+#define GSPI_GET_R_SPI_FW_DL_ADDR(x) ((u32)(((x >> 0) & 0xFFFFFFFF)))
+/** @} */
+
+/** @defgroup GSPI_FW_DL_CTRL
+  * @brief
+  * @{
+  */
+#define GSPI_BIT_SPI_FW_DL_MODE   ((u32)0x00000001 << 7) /*!< R 0x0  indicate spi device is at firmware download mode*/
+#define GSPI_BIT_R_SPI_FW_DL_DONE ((u32)0x00000001 << 1) /*!< R/W 0x0  write 1 to inform CPU that firmware download is done*/
+#define GSPI_BIT_SPI_FW_PAGE_DONE ((u32)0x00000001 << 0) /*!< R 0x0  indicate spi firmware updating is done*/
 /** @} */
 
 /** @defgroup GSPI_SPI_CFG
   * @brief
   * @{
   */
-#define GSPI_BIT_R_LIT_ENDIAN ((u32)0x00000001 << 1) /*!< R/W 0x1  0:big endian 1: little endian (default)*/
-#define GSPI_BIT_R_32BIT_MODE ((u32)0x00000001 << 0) /*!< R/W 0x1  0:16 bits word length 1:32 bits word length (default)*/
+#define GSPI_BIT_R_LIT_ENDIAN ((u32)0x00000001 << 1) /*!< R   0:big endian 1: little endian (default)*/
+#define GSPI_BIT_R_32BIT_MODE ((u32)0x00000001 << 0) /*!< R   0:16 bits word length 1:32 bits word length (default)*/
+/** @} */
+
+/** @defgroup GSPI_SPI_CFG2
+  * @brief
+  * @{
+  */
+#define GSPI_MASK_R_DATA_CRC_VALUE   ((u32)0x0000001F << 2)           /*!< R   CRC value of write data*/
+#define GSPI_R_DATA_CRC_VALUE(x)     (((u32)((x) & 0x0000001F) << 2))
+#define GSPI_GET_R_DATA_CRC_VALUE(x) ((u32)(((x >> 2) & 0x0000001F)))
+#define GSPI_BIT_R_CMD_CRC5_EN       ((u32)0x00000001 << 1)           /*!< R/W 0x0  enable CRC check for cmd*/
+#define GSPI_BIT_R_GSPI_EHS          ((u32)0x00000001 << 0)           /*!< R/W 0x0  enable gspi to run in high speed mode(>=25M)*/
 /** @} */
 
 /** @} */
@@ -198,19 +326,33 @@ struct whc_gspi_reg {
 	__IO uint32_t GSPI_HISR           ;  /*!< Register,  Address offset:0x018 */
 	__I  uint32_t GSPI_RXPKT_INFO     ;  /*!< Register,  Address offset:0x01C */
 	__I  uint32_t GSPI_TXPKT_INFO_1   ;  /*!< Register,  Address offset:0x020 */
-	__IO uint32_t RSVD2[5]            ;  /*!< Reserved,  Address offset:0x024-0x037 */
+	__I  uint32_t GSPI_TXPKT_INFO_2   ;  /*!< Register,  Address offset:0x024 */
+	__I  uint32_t GSPI_TXPKT_INFO_3   ;  /*!< Register,  Address offset:0x028 */
+	__IO uint32_t RSVD2               ;  /*!< Reserved,  Address offset:0x02C-0x02F */
+	__I  uint32_t GSPI_HCI_MSG        ;  /*!< Register,  Address offset:0x030 */
+	__IO uint32_t RSVD3               ;  /*!< Reserved,  Address offset:0x034-0x037 */
 	__I  uint32_t GSPI_HCPWM          ;  /*!< Register,  Address offset:0x038 */
-	__IO uint32_t RSVD3               ;  /*!< Reserved,  Address offset:0x03C-0x03F */
+	__IO uint32_t RSVD4               ;  /*!< Reserved,  Address offset:0x03C-0x03F */
 	__IO uint32_t GSPI_SPI_AVAI_PATH_L;  /*!< Register,  Address offset:0x040 */
 	__IO uint32_t GSPI_SPI_AVAI_PATH_H;  /*!< Register,  Address offset:0x044 */
 	__IO uint32_t GSPI_RXBD_AGG_CTRL  ;  /*!< Register,  Address offset:0x048 */
 	__IO uint32_t GSPI_H2C_MSG        ;  /*!< Register,  Address offset:0x04C */
 	__I  uint32_t GSPI_C2H_MSG        ;  /*!< Register,  Address offset:0x050 */
-	__IO uint32_t RSVD4[11]           ;  /*!< Reserved,  Address offset:0x054-0x07F */
+	__IO uint32_t GSPI_H2C_MSG_EXT    ;  /*!< Register,  Address offset:0x054 */
+	__IO uint32_t RSVD5[2]            ;  /*!< Reserved,  Address offset:0x058-0x05F */
+	__I  uint32_t GSPI_C2H_MSG_EXT    ;  /*!< Register,  Address offset:0x060 */
+	__IO uint32_t RSVD6[7]            ;  /*!< Reserved,  Address offset:0x064-0x07F */
 	__IO uint32_t GSPI_HRPWM          ;  /*!< Register,  Address offset:0x080 */
-	__I  uint32_t GSPI_CPU_INDICATION ;  /*!< Register,  Address offset:0x084 */
-	__IO uint32_t RSVD5[26]           ;  /*!< Reserved,  Address offset:0x088-0x0EF */
-	__IO uint32_t GSPI_SPI_CFG        ;  /*!< Register,  Address offset:0x0F0 */
+	__IO uint32_t GSPI_CPU_INDICATION ;  /*!< Register,  Address offset:0x084 */
+	__IO uint32_t GSPI_32K_TRANS_INFO ;  /*!< Register,  Address offset:0x088 */
+	__IO uint32_t GSPI_DELY_LINE_SEL  ;  /*!< Register,  Address offset:0x08C */
+	__IO uint32_t GSPI_SPI_CTRL       ;  /*!< Register,  Address offset:0x090 */
+	__IO uint32_t RSVD7[19]           ;  /*!< Reserved,  Address offset:0x094-0x0DF */
+	__IO uint32_t GSPI_FW_DL_ADDR     ;  /*!< Register,  Address offset:0x0E0 */
+	__IO uint32_t GSPI_FW_DL_CTRL     ;  /*!< Register,  Address offset:0x0E4 */
+	__IO uint32_t RSVD8[2]            ;  /*!< Reserved,  Address offset:0x0E8-0x0EF */
+	__I  uint32_t GSPI_SPI_CFG        ;  /*!< Register,  Address offset:0x0F0 */
+	__IO uint32_t GSPI_SPI_CFG2       ;  /*!< Register,  Address offset:0x0F4 */
 };
 
 /** @} */
@@ -230,10 +372,13 @@ struct whc_gspi_reg {
   */
 
 #define GSPI_REG_SPI_INT          0x0004   /*!< Not readable, write only. */
-#define GSPI_REG_HIMR             0x0014   /*!< Not readable, use the shadow. */
+#define GSPI_REG_HIMR             0x0014
 #define GSPI_REG_HISR             0x0018   /*!< Write 1 to clear. */
 #define GSPI_REG_RX0_REQ_LEN      0x001C   /*!< = GSPI_RXPKT_INFO. bit31 RDY, bits[23:0] byte count. */
 #define GSPI_REG_FREE_TX_BD_NUM   0x0020   /*!< = GSPI_TXPKT_INFO_1. Only bits[15:0] are the count. */
+#define GSPI_REG_TXPKT_INFO_2     0x0024   /*!< Not used, returns 0. */
+#define GSPI_REG_TXPKT_INFO_3     0x0028   /*!< Not used, returns 0. */
+#define GSPI_REG_HCI_MSG          0x0030   /*!< Not used, returns 0. */
 #define GSPI_REG_HCPWM            0x0038   /*!< 8bit, byte0 of the 0x38 word. From device CCPWM. */
 #define GSPI_REG_HCPWM2           0x003A   /*!< 16bit, bits[31:16] of the 0x38 word. From CCPWM2. */
 #define GSPI_REG_AVAI_PGTH_L      0x0040
@@ -241,13 +386,21 @@ struct whc_gspi_reg {
 #define GSPI_REG_RX_AGG           0x0048
 #define GSPI_REG_H2C_MSG          0x004C
 #define GSPI_REG_C2H_MSG          0x0050
+#define GSPI_REG_H2C_MSG_EXT      0x0054
+#define GSPI_REG_C2H_MSG_EXT      0x0060
 #define GSPI_REG_HRPWM            0x0080   /*!< 8bit, byte0 of the 0x80 word: payload[6:0] +
                                                 bit7 TOGGLING -> device RPWM1_INT. Also the
                                                 word address for 32-bit HRPWM/HRPWM2 access. */
 #define GSPI_REG_HRPWM2           0x0082   /*!< 16bit, bits[31:16] of the 0x80 word. Its toggle is
                                                 bit15 here but bit31 in the 32-bit view. */
 #define GSPI_REG_CPU_INDICATION   0x0084   /*!< Word address. CPU_RDY is bit24 here. */
+#define GSPI_REG_32K_TRANS_INFO   0x0088   /*!< Not used. */
+#define GSPI_REG_DELY_LINE_SEL    0x008C   /*!< Not used. */
+#define GSPI_REG_SPI_CTRL         0x0090   /*!< Not used. */
+#define GSPI_REG_FW_DL_ADDR       0x00E0
+#define GSPI_REG_FW_DL_CTRL       0x00E4
 #define GSPI_REG_SPI_CFG          0x00F0
+#define GSPI_REG_SPI_CFG2         0x00F4
 /** @} */
 
 /** @defgroup GSPI_Sw_Definitions Software-defined masks and bits
@@ -318,6 +471,7 @@ struct whc_gspi_reg {
 #define GSPI_ACTIVATE_RETRY     3
 #define GSPI_ACTIVATE_RETRY_MS  50
 /** @} */
+/** @} */
 
 /* Exported types --------------------------------------------------------*/
 
@@ -354,7 +508,6 @@ struct whc_gspi_handle {
 	GDMA_InitTypeDef rxgdma;
 	volatile u8 tx_dma_done;
 	volatile u8 rx_dma_done;
-	u32 himr_shadow;        /*!< HIMR cannot be read back, so it is shadowed here. */
 	u8  activated;
 	u8  initialized;
 	u8  regbuf[16] __attribute__((aligned(32)));   /*!< Register-frame scratch. */

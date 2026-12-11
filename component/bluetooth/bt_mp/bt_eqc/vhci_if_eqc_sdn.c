@@ -67,7 +67,7 @@ void hci_eqc_open(void)
 	hci_set_mp(true);
 	rtk_bt_pre_enable();
 	sdn_host_set_bt_cb(eqc_recv);
-	if (sdn_host_enable(SDN_INTF_BT)) {
+	if (sdn_host_enable(SDN_INTF_BT, 0)) {
 		BT_LOGE("EQC:bt controller open fail\n\r");
 		hci_set_mp(false);
 		return;
@@ -84,7 +84,7 @@ void hci_eqc_open(void)
 	return;
 
 failed:
-	sdn_host_disable(SDN_INTF_BT);
+	sdn_host_disable(SDN_INTF_BT, 0);
 	g_bt_controller_open = false;
 	hci_set_mp(false);
 	return;
@@ -97,7 +97,7 @@ void hci_eqc_close(void)
 	hci_eqc_buf = NULL;
 	hci_eqc_buf_size = 0;
 
-	sdn_host_disable(SDN_INTF_BT);
+	sdn_host_disable(SDN_INTF_BT, 0);
 	g_bt_controller_open = false;
 	hci_set_mp(false);
 }

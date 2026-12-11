@@ -36,8 +36,8 @@
 
 #elif defined (CONFIG_AMEBAPRO3)
 
-#define I2C_SLV_SDA    _PF_3
-#define I2C_SLV_SCL    _PF_2
+#define I2C_SLV_SDA    _PF_1
+#define I2C_SLV_SCL    _PF_0
 
 #elif defined (CONFIG_RTL8720F)
 

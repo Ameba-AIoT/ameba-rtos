@@ -26,6 +26,12 @@
 int bt_mesh_proxy_gatt_enable(void);
 int bt_mesh_proxy_gatt_disable(void);
 void bt_mesh_proxy_gatt_disconnect(void);
+#if ZEPHYR_RTK_PATCH
+struct bt_mesh_proxy_role;
+
+void bt_mesh_proxy_gatt_handover(void);
+void bt_mesh_proxy_gatt_takeover(struct bt_mesh_proxy_role *role);
+#endif
 
 void bt_mesh_proxy_beacon_send(struct bt_mesh_subnet *sub);
 

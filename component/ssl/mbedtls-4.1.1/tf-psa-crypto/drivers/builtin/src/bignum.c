@@ -1651,14 +1651,33 @@ static int mbedtls_mpi_exp_mod_optionally_safe(mbedtls_mpi *X, const mbedtls_mpi
     }
 
     /* RTK: hand RSA-sized exponentiations to the PKE engine, which returns
-     * MBEDTLS_ERR_MPI_NOT_ACCEPTABLE when the operands are out of its range so
-     * that the software path below still runs. The engine is not constant time
+     * RTK_PKE_EXP_MOD_NOT_ACCEPTED when the operands are out of its range or the
+     * engine fails, so that the software path below still runs. The engine is not constant time
      * in the exponent; the secret-exponent callers in rsa.c blind the exponent
      * beforehand, which is the same trade-off the 3.6.5 rsa_alt.c port made. */
 #if defined(RTK_PKE_RSA_EXP_MOD)
-    ret = rtk_pke_mpi_exp_mod(X, A, E, N);
-    if (ret != MBEDTLS_ERR_MPI_NOT_ACCEPTABLE) {
-        return ret;
+    /* The engine reads and writes little-endian byte buffers, which is the in-memory layout of the limbs on this
+     * little-endian core, so the limb arrays are handed over directly. It needs an odd modulus and 0 <= A < N. */
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "RTK_PKE_RSA_EXP_MOD hands mbedtls_mpi limbs to the PKE as little-endian bytes: little-endian core required"
+#endif
+    if ((N->p[0] & 1) != 0 && A->s > 0 && mbedtls_mpi_cmp_mpi(A, N) < 0) {
+        size_t n_size = mbedtls_mpi_size(N);
+        unsigned char *res_le = mbedtls_calloc(n_size, 1);
+        if (res_le == NULL) {
+            return MBEDTLS_ERR_MPI_ALLOC_FAILED;
+        }
+        ret = rtk_pke_exp_mod_le(res_le, (const uint8_t *) A->p, mbedtls_mpi_size(A),
+                                 (const uint8_t *) E->p, mbedtls_mpi_size(E),
+                                 (const uint8_t *) N->p, n_size);
+        if (ret == RTK_PKE_EXP_MOD_DONE) {
+            ret = mbedtls_mpi_read_binary_le(X, res_le, n_size);
+        }
+        mbedtls_platform_zeroize(res_le, n_size);
+        mbedtls_free(res_le);
+        if (ret != RTK_PKE_EXP_MOD_NOT_ACCEPTED) {
+            return ret;
+        }
     }
 #endif /* RTK_PKE_RSA_EXP_MOD */
 

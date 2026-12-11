@@ -19,11 +19,6 @@ ameba_list_append(public_includes
     ${c_CMPT_WIFI_DIR}/wpa_supplicant/src
 )
 endif()
-if(CONFIG_PLATFORM_ZEPHYR)
-    ameba_list_append(public_libraries
-        ${c_SDK_LIB_APPLICATION_DIR}/lib_${TARGET_LIB}.a
-    )
-endif()
 # Component public part, user config end
 #----------------------------------------#
 
@@ -70,10 +65,22 @@ elseif(CONFIG_WHC_NONE)
     endif()
 endif()
 
+# country table is looked up by the host when WHC uses the wifi api path
+if(CONFIG_WHC_WIFI_API_PATH)
+    ameba_list_append_if(CONFIG_WHC_HOST private_sources
+        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
+    )
+elseif(NOT CONFIG_WHC_HOST)
+    # table is on this core: reuse the host lookup flow
+    ameba_list_append(private_sources
+        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
+        ${c_CMPT_WIFI_DIR}/whc/whc_host_rtos/whc_host_regd.c
+    )
+endif()
+
 if(NOT CONFIG_WHC_HOST)
     ameba_list_append(private_sources
         ${c_CMPT_USRCFG_DIR}/ameba_wifi_power_table_usrcfg.c
-        ${c_CMPT_USRCFG_DIR}/ameba_wifi_country_code_table_usrcfg.c
     )
     ameba_list_append_if(CONFIG_WIFI_POWER_TABLE_USRCFG_1v8 private_sources
         ${c_CMPT_USRCFG_DIR}/ameba_wifi_power_table_usrcfg_1v8.c
@@ -95,33 +102,20 @@ endif()
 
 #WARNING: Select right API based on your component's release/not-release/standalone
 
-if(CONFIG_PLATFORM_ZEPHYR)
-###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-    ameba_add_external_app_library(${TARGET_LIB}
-        p_SOURCES
-            ${private_sources}
-        p_INCLUDES
-            ${private_includes}
-        p_DEFINITIONS
-            ${private_definitions}
-        p_COMPILE_OPTIONS
-            ${private_compile_options}
-    )
-else()
 ###NOTE: For open-source component, always build from source
-    ameba_add_internal_library(${TARGET_LIB}
-        p_NO_SEAL
-        p_DROP_IF_NO_SOURCES
-        p_SOURCES
-            ${private_sources}
-        p_INCLUDES
-            ${private_includes}
-        p_DEFINITIONS
-            ${private_definitions}
-        p_COMPILE_OPTIONS
-            ${private_compile_options}
-    )
-endif()
+ameba_add_internal_library(${TARGET_LIB}
+    p_NO_SEAL
+    p_DROP_IF_NO_SOURCES
+    p_SOURCES
+        ${private_sources}
+    p_INCLUDES
+        ${private_includes}
+    p_DEFINITIONS
+        ${private_definitions}
+    p_COMPILE_OPTIONS
+        ${private_compile_options}
+)
+
 
 
 

@@ -45,7 +45,7 @@ enum rtk_bt_err_group {
 	RTK_BT_ERR_HCI_GROUP        =   0x0100,    /*!< BT HCI error group, @ref rtk_bt_err_hci. */
 	RTK_BT_ERR_L2CAP_GROUP      =   0x0200,    /*!< BT L2CAP error group. Different L2CAP packets may have different subgroup errors, @ref rtk_bt_err_l2cap_subgroup. */
 	RTK_BT_ERR_ATT_GROUP        =   0x0400,    /*!< BT ATT error group, @ref rtk_bt_err_att. */
-	RTK_BT_ERR_SM_GROUP         =   0x0500,    /*!< BT SMP error group, @ref rtk_bt_err_smp. */
+	RTK_BT_ERR_SMP_GROUP        =   0x0500,    /*!< BT SMP error group, @ref rtk_bt_err_smp. */
 	RTK_BT_ERR_GATT_GROUP       =   0x0C00,    /*!< BT GATT error group, @ref rtk_bt_err_gatt. */
 };
 

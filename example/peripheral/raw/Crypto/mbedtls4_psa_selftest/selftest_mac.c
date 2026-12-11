@@ -18,7 +18,14 @@
 
 #include "psa_selftest_util.h"
 #include "ameba_sha.h"
+#if defined(CONFIG_AMEBAGREEN2)
+/* amebagreen2: HMAC SW key slot is set through the SHA driver */
+#define KM_KEY_NS_SW1 KM_HMAC_KEY_NS_SW
+#define KM_KEY_S_SW1 KM_HMAC_KEY_S_SW
+#define crypto_km_set_sw_key crypto_hmac_sha2_set_sw_key
+#else
 #include "ameba_key_management.h"
+#endif
 #include "ameba_sema_rom.h"
 
 /* --- RFC 4231 TC1 ------------------------------------------------------- */

@@ -7,9 +7,6 @@ struct whc_sdio whc_sdio_priv = {0};
 
 K_THREAD_STACK_DEFINE(whc_sdio_rx_req_stack, WIFI_STACK_SIZE_RX_REQ_TASK);
 static struct k_thread ameba_host_rx_req_thread;
-/* defined in ameba_wifi.c in zephyr sdk */
-void (*tx_read_pkt_ptr)(void *pkt_addr, void *data, size_t length);
-int (*rx_callback_ptr)(uint8_t idx, void *buffer, uint16_t len);
 
 K_THREAD_STACK_DEFINE(sdio_polling_task_stack, SDIO_POLLING_STACK_SIZE);
 struct k_thread sdio_polling_thread;

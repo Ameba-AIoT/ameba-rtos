@@ -82,4 +82,7 @@
 #define BT_LL_LE_CONTROLLER_GEN_ECC_KEY                             0
 #endif
 
+/* HW limitation */
+#define SDN_BREDR_HDR_SW_PACK
+
 #endif

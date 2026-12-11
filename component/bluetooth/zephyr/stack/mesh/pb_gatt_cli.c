@@ -83,9 +83,10 @@ static void pb_gatt_link_open(struct bt_conn *conn)
 #if ZEPHYR_RTK_PATCH
 static void pb_gatt_link_open_failed(struct bt_conn *conn)
 {
-	ARG_UNUSED(conn);
-
 	bt_mesh_pb_gatt_prov_link_abort();
+
+	/* Refused by the server: drop the connection to release the link, the link timer will not */
+	(void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 }
 #endif
 

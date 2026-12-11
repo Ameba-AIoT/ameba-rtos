@@ -86,33 +86,12 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel)
 //----------------------------------------------------------------------------//
 s32 wifi_set_countrycode(u8 *cntcode)
 {
-	int ret = 0;
-	u32 param_buf[1];
-
-	param_buf[0] = (u32)cntcode;
-
-	whc_host_api_message_send(WHC_API_WIFI_SET_COUNTRY_CODE, (u8 *)param_buf, 4, (u8 *)&ret, sizeof(ret));
-	return ret;
+	return wifi_set_regd_info_from_country_code(cntcode);
 }
 
 s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
 {
-	if (pinfo == NULL) {
-		return -1;
-	}
-	whc_host_api_message_send(WHC_API_WIFI_GET_COUNTRY_CODE, NULL, 0, (u8 *)pinfo, sizeof(struct rtw_country_code_table));
-
-	return 0;
-}
-
-int wifi_set_chplan(u8 chplan)
-{
-	int ret = 0;
-	u32 param_buf[1];
-	param_buf[0] = (u32)chplan;
-
-	whc_host_api_message_send(WHC_API_WIFI_SET_CHPLAN, (u8 *)param_buf, 4, (u8 *)&ret, sizeof(ret));
-	return ret;
+	return wifi_get_regd_info(pinfo);
 }
 
 s32 wifi_get_channel_list(struct rtw_channel_list *ch_list)

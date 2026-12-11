@@ -19,7 +19,11 @@
 /* NOTE: DMA buffer size must be a multiple of 32 bytes with D-Cache enabled */
 #define SRX_BUF_SZ			2 *(CACHE_LINE_SIZE_)
 /* NOTE: DMA buffer must be 32-byte aligned with D-Cache enabled */
+#if defined CONFIG_AMEBAPRO3
+char rx_buf[SRX_BUF_SZ]__attribute__((aligned(64))) = {0};
+#else
 char rx_buf[SRX_BUF_SZ]__attribute__((aligned(32))) = {0};
+#endif
 
 volatile uint32_t tx_busy = 0;
 volatile uint32_t rx_done = 0;
@@ -44,6 +48,7 @@ void uart_send_string(serial_t *sobj, char *pstr)
 	}
 
 	tx_busy = 1;
+
 	ret = serial_send_stream_dma(sobj, pstr, _strlen(pstr));
 	if (ret != 0) {
 		RTK_LOGE(NOTAG, "%s Error(%d)\n", __FUNCTION__, ret);

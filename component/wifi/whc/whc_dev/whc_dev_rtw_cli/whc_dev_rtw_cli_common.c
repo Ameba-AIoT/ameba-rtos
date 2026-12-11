@@ -43,6 +43,7 @@ void whc_rtw_cli_send_to_host(u8 idx, u32 cmd_category, u8 cmd_id,
  * Request: ptr = [idx][mac(6)], mac is only used for idx == SOFTAP_WLAN_INDEX.
  * Reply payload (after the cmd_id + idx header): [ret][rssi][data_rssi][beacon_rssi][snr]
  * AP mode only fills data_rssi.
+ * idx == NONE_WLAN_INDEX (common stats) replies [ret][cca_clm][edcca_clm][clm_channel][idle_noise].
  */
 void whc_dev_rtw_cli_get_phy_stats(u8 *ptr)
 {
@@ -52,6 +53,11 @@ void whc_dev_rtw_cli_get_phy_stats(u8 *ptr)
 
 	if (wifi_get_phy_stats(idx, (idx == SOFTAP_WLAN_INDEX) ? ptr + 1 : NULL, &stats) != RTK_SUCCESS) {
 		rsp[0] = 1;
+	} else if (idx == NONE_WLAN_INDEX) {
+		rsp[1] = stats.cmn.cca_clm;
+		rsp[2] = stats.cmn.edcca_clm;
+		rsp[3] = stats.cmn.clm_channel;
+		rsp[4] = (u8)stats.cmn.idle_noise;
 	} else if (idx == SOFTAP_WLAN_INDEX) {
 		rsp[2] = (u8)stats.ap.data_rssi;
 	} else {

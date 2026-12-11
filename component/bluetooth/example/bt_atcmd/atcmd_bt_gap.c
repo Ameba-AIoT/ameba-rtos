@@ -37,7 +37,7 @@ static int atcmd_bt_gap_ecfc(int argc, char **argv)
 			param.is_le = str_to_int(argv[2]) ? true : false;
 		}
 		if (argc > 3) {
-			param.data_path = str_to_int(argv[3]);
+			param.data_path = (rtk_bt_gap_ecfc_data_path_t)str_to_int(argv[3]);
 		}
 
 		if (rtk_bt_gap_ecfc_register(&param) == 0) {
@@ -74,7 +74,7 @@ static int atcmd_bt_gap_ecfc(int argc, char **argv)
 		}
 		param.conn_handle = str_to_int(argv[1]);
 		param.identity_id = str_to_int(argv[2]);
-		param.cause = str_to_int(argv[3]);
+		param.cause = (rtk_bt_gap_ecfc_conn_cfm_cause_t)str_to_int(argv[3]);
 		if (param.cause == 0 && (argc < 6 || argc != 6 + str_to_int(argv[5]) || str_to_int(argv[4]) == 0)) {
 			BT_LOGE("atcmd_bt_gap_ecfc() wrong arg num\r\n");
 			return -1;
@@ -175,7 +175,7 @@ static int atcmd_bt_gap_ecfc(int argc, char **argv)
 			return -1;
 		}
 
-		param_type = str_to_int(argv[1]);
+		param_type = (rtk_bt_gap_ecfc_param_t)str_to_int(argv[1]);
 		value = str_to_int(argv[2]);
 
 		if (rtk_bt_gap_ecfc_set_param(param_type, value) == 0) {

@@ -192,6 +192,14 @@ int whc_host_recv_dispatch(struct sk_buff *pskb)
 		bt_recv_pkts(pskb);
 		break;
 #endif
+#ifdef CONFIG_WHC_ETH
+	case WHC_ETH_EVT_RECV:	/* dev->host ethernet frame */
+		whc_host_eth_recv(pskb);
+		break;
+	case WHC_ETH_EVT_STATUS:	/* dev->host status notify */
+		whc_host_eth_status(pskb);
+		break;
+#endif
 	default:
 #if defined(CONFIG_WHC_CMD_PATH)
 		whc_host_cmd_data_process(pskb);

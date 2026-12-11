@@ -192,6 +192,38 @@ def normalize_partition_table(partition_table, legacy, logger):
     return images
 
 
+FLASH_SR_NAMES = ("SR1", "SR2", "SR3")
+# Registers read by --read-flash-status without REG
+FLASH_SR_DEFAULT_READ = ("SR1", "SR2")
+
+
+def parse_flash_sr_writes(option, items):
+    """[REG=VALUE[/MASK], ...] of --write-flash-status -> [(REG, value, mask or None)], in the given order.
+    Raises ValueError with the bad argument."""
+    writes = []
+    for item in items:
+        name, sep, text = item.partition("=")
+        reg = name.strip().upper()
+        if not sep or not reg or not text:
+            raise ValueError(f"{option}: REG=VALUE[/MASK] expected, got {item}")
+        if reg not in FLASH_SR_NAMES:
+            raise ValueError(f"{option}: unknown register {name}, expect one of {', '.join(FLASH_SR_NAMES)}")
+        parts = text.split("/")
+        if len(parts) > 2:
+            raise ValueError(f"{option} {reg}: VALUE[/MASK] expected, got {text}")
+        nums = []
+        for part in parts:
+            try:
+                num = int(part, 16)
+            except ValueError:
+                raise ValueError(f"{option} {reg}: {part} is not a hex byte")
+            if not 0 <= num <= 0xFF:
+                raise ValueError(f"{option} {reg}: {part} is out of 0x00~0xFF")
+            nums.append(num)
+        writes.append((reg, nums[0], nums[1] if len(nums) == 2 else None))
+    return writes
+
+
 def parse_padding_byte(value):
     value = value.strip()
     if value.lower().startswith("0x"):
@@ -210,7 +242,8 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
                         key_prog_specs=None,
                         sec_en_bits=None,
                         remote_server=None, remote_port=None, remote_password=None,
-                        cancel_event=None, active_handlers=None, active_handlers_lock=None):
+                        cancel_event=None, active_handlers=None, active_handlers_lock=None,
+                        flash_reg_op=None, flash_sr_force=False):
     logger = create_logger(serial_port, log_level=log_level, file=log_f)
 
     try:
@@ -356,6 +389,32 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
             sys_exit(logger, False, ret)
 
         logger.info(f'WiFiMAC: {ameba.device_info.get_wifi_mac_text()}')
+    elif flash_reg_op is not None:
+        # Flash status registers: read, or write and read back. No reset, as for read-wifimac
+        ret = ameba.prepare(show_device_info=False)
+        if ret != ErrType.OK:
+            logger.error("Prepare for flash status register access fail")
+            sys_exit(logger, False, ret)
+
+        kind, arg = flash_reg_op
+        info = ameba.device_info
+        logger.info(f"Flash: {'NAND' if info.is_boot_from_nand() else 'NOR'}, MID=0x{info.flash_mid:02X}, "
+                    f"DID=0x{info.flash_did:04X}")
+        if kind == "read":
+            names = [n for n in arg if n in ameba.flash_sr_regs()]
+            for n in arg:
+                if n not in names:
+                    logger.warning(f"{n} is not supported on {'NAND' if info.is_boot_from_nand() else 'NOR'} flash, skipped")
+            ret, values = ameba.read_flash_regs(names)
+            if ret != ErrType.OK:
+                sys_exit(logger, False, ret)
+            for n in names:
+                logger.info(f"Flash SR: {ameba.describe_flash_reg(n, values[n])}")  # customized, do not modify
+        else:
+            ret = ameba.write_flash_regs(arg, force=flash_sr_force)
+            if ret != ErrType.OK:
+                logger.error("Write flash SR fail")
+                sys_exit(logger, False, ret)
     elif (key_prog_specs is not None) or sec_en_bits:
         # Standalone OTP programming (no download in this invocation): key-prog
         # and/or the security enable bits.
@@ -545,9 +604,27 @@ def main(argc, argv):
                              'Irreversible; the device will refuse unsigned firmware afterwards. '
                              'For the reversible development path use AT+SEC=SBOOT_EN,temp instead.')
 
+    parser.add_argument('--read-flash-status', nargs='*', metavar='REG', type=str.upper,
+                        choices=FLASH_SR_NAMES,
+                        help='read the flash status registers: SR1 and SR2 by default, or the given ones '
+                             '(SR1/SR2/SR3; NAND: SR1 = protection register, SR2 = feature register)')
+    parser.add_argument('--write-flash-status', nargs='+', action='extend', metavar='REG=VALUE[/MASK]',
+                        help='write the flash status registers in the given order, each read back and verified, '
+                             'e.g. lock: --write-flash-status SR1=0x3C, unlock: --write-flash-status SR1=0x00/0x3C. '
+                             'VALUE and MASK are hex, /MASK changes only the MASK bits. Written to the '
+                             'non-volatile status bits, kept after power down')
+    parser.add_argument('--force-flash-status', action='store_true',
+                        help='with --write-flash-status: write even if it may break the quad read (SR2 QE), set '
+                             'the one time LB bits or lock the status registers for good (SRP0 + SRP1)')
+
     parser.add_argument('--remote-server', type=str, help='remote serial server IP address')
     parser.add_argument('--remote-password', type=str, help='remote serial server validation password')
     parser.add_argument('--no-reset', action='store_true', help='do not reset after flashing finished')
+    parser.add_argument('--handshake', type=str.lower, choices=RtSettings.HANDSHAKE_STATES, default=None,
+                        help='device state tried first when entering download mode, to skip the timeouts of '
+                             'the other ones: app (application), rom (empty flash), download (ROM download '
+                             'mode) or floader. If it fails, all the states are probed in turn. For this run '
+                             'only, Handshake in Settings.json by default (rom)')
     parser.add_argument('--watchdog-timeout', type=float, default=None, metavar='SECONDS',
                         help='override Settings.json WatchdogTimeoutInSeconds; 0 disables it')
 
@@ -582,6 +659,21 @@ def main(argc, argv):
     if args.sboot_en:
         sec_en_bits.append(("secure boot", OtpSbootEnPhyBit))
 
+    # Flash status register operation: None, ("read", [REG]) or ("write", [(REG, value, mask)])
+    flash_reg_op = None
+    flash_reg_error = None
+    if (args.read_flash_status is not None) and (args.write_flash_status is not None):
+        flash_reg_error = "--read-flash-status and --write-flash-status cannot be used together"
+    elif args.read_flash_status is not None:
+        flash_reg_op = ("read", list(dict.fromkeys(args.read_flash_status)) or list(FLASH_SR_DEFAULT_READ))
+    elif args.write_flash_status is not None:
+        try:
+            flash_reg_op = ("write", parse_flash_sr_writes("--write-flash-status", args.write_flash_status))
+        except ValueError as err:
+            flash_reg_error = str(err)
+    if args.force_flash_status and (args.write_flash_status is None) and flash_reg_error is None:
+        flash_reg_error = "--force-flash-status is only used with --write-flash-status"
+
     remote_server = args.remote_server
     remote_port = 58916
     remote_password = args.remote_password
@@ -610,6 +702,10 @@ def main(argc, argv):
 
     if watchdog_timeout_override is not None and watchdog_timeout_override < 0:
         logger.error("--watchdog-timeout must be greater than or equal to 0")
+        sys.exit(1)
+
+    if flash_reg_error is not None:
+        logger.error(flash_reg_error)
         sys.exit(1)
 
     if log_file is not None:
@@ -660,7 +756,8 @@ def main(argc, argv):
         sys.exit(1)
 
     if combine:
-        if download or erase or chip_erase or read_wifimac or key_prog:
+        # Same operations as the exclusive_ops check below, which --combine does not reach
+        if download or erase or chip_erase or read_wifimac or key_prog or sec_en_bits or flash_reg_op:
             logger.error("--combine cannot be used with flash operations")
             sys.exit(1)
         if image_dir is None:
@@ -735,15 +832,19 @@ def main(argc, argv):
     # --rsip-en / --sboot-en may run standalone OR follow key-prog/download in the
     # same floader session, which is what lets a device-unique key be programmed and
     # its feature enabled without a bootable firmware in between.
-    exclusive_ops = [erase, chip_erase, read_wifimac]
+    exclusive_ops = [erase, chip_erase, read_wifimac, flash_reg_op]
     if download and chip_erase:
         # Combined chip-erase + download: chip-erase is part of the download flow,
         # so don't count it as a separate exclusive operation.
-        exclusive_ops = [erase, read_wifimac]
+        exclusive_ops = [erase, read_wifimac, flash_reg_op]
     op_count = sum(1 for op in exclusive_ops if op) + (1 if (download or key_prog or sec_en_bits) else 0)
     if op_count != 1:
         logger.error("Exactly one of {download[+key-prog][+chip-erase][+rsip-en/sboot-en], erase, chip-erase, "
-                     "read-wifimac, key-prog[+rsip-en/sboot-en], rsip-en/sboot-en} should be set")
+                     "read-wifimac, read-flash-status, write-flash-status, key-prog[+rsip-en/sboot-en], "
+                     "rsip-en/sboot-en} should be set")
+        sys.exit(1)
+    if flash_reg_op is not None and memory_type == MemoryInfo.PARTITION_TYPE_RAM:
+        logger.error("Flash status registers are not accessible with -m ram")
         sys.exit(1)
 
     # key_prog_specs: list of dicts (XTS needs two keys: ECB + CTR slots).
@@ -900,7 +1001,7 @@ def main(argc, argv):
                     if key in ("StartAddress", "EndAddress"):
                         value = f"0x{value:08X}"
                     logger.info(f'> {key}: {value}')
-    elif read_wifimac:
+    elif read_wifimac or flash_reg_op:
         # profile, port, baudrate, memory-type
         pass
     elif key_prog or sec_en_bits:
@@ -953,7 +1054,7 @@ def main(argc, argv):
             memory_info.end_address = end_address
             memory_info.size_in_kbyte = size if size is not None else divide_then_round_up(end_address - start_address, 1024)
 
-    if (not read_wifimac) and (not key_prog) and (not sec_en_bits):
+    if (not read_wifimac) and (not key_prog) and (not sec_en_bits) and (not flash_reg_op):
         if chip_erase:
             logger.info(f"Chip erase: {chip_erase}")
             if memory_type == MemoryInfo.PARTITION_TYPE_RAM:
@@ -985,6 +1086,10 @@ def main(argc, argv):
         # (set by the GUI: NONE / RESET / INDICATION / BOOT).
         if no_reset:
             settings.post_process = "NONE"
+        # --handshake: likewise for this run only, Settings.json keeps its Handshake
+        if args.handshake is not None:
+            settings.handshake = args.handshake
+        logger.info(f"Handshake first: {settings.handshake}")
 
         threads_list = []
         cancel_event = threading.Event()
@@ -1005,7 +1110,7 @@ def main(argc, argv):
                 profile_info, sp, serial_baudrate, image_dir, settings, deepcopy(images_info), chip_erase,
                 memory_type, memory_info, download, log_level, log_f, read_wifimac,
                 key_prog_specs, sec_en_bits, remote_server, remote_port, remote_password,
-                cancel_event, active_handlers, active_handlers_lock)
+                cancel_event, active_handlers, active_handlers_lock, flash_reg_op, args.force_flash_status)
             port_logger = logging.getLogger(str(sp))
             if watchdog is not None:
                 watchdog.attach_logger(port_logger, sp)

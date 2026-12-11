@@ -418,8 +418,8 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 		LOG_WRN("opcode 0x%04x status 0x%02x", opcode, status);
 		net_buf_unref(buf);
 
-#if ZEPHYR_RTK_PATCH //Mask hci err code with 0x100(RTK_BT_ERR_HCI_GROUP)
-		return (0x100 | status);
+#if ZEPHYR_RTK_PATCH
+		return (BT_HCI_ERR_GROUP | status);
 #else
 		switch (status) {
 		case BT_HCI_ERR_CONN_LIMIT_EXCEEDED:
@@ -1114,7 +1114,7 @@ static int hci_le_read_remote_features(struct bt_conn *conn)
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_READ_REMOTE_FEATURES, buf, NULL);
 }
 
-static int hci_read_remote_version(struct bt_conn *conn)
+/* static */ int hci_read_remote_version(struct bt_conn *conn)
 {
 	struct bt_hci_cp_read_remote_version_info *cp;
 	struct net_buf *buf;
@@ -1123,10 +1123,12 @@ static int hci_read_remote_version(struct bt_conn *conn)
 		return -ENOTCONN;
 	}
 
+#if !ZEPHYR_RTK_PATCH
 	/* Remote version cannot change. */
 	if (atomic_test_bit(conn->flags, BT_CONN_AUTO_VERSION_INFO)) {
 		return 0;
 	}
+#endif
 
 	buf = bt_hci_cmd_create(BT_HCI_OP_READ_REMOTE_VERSION_INFO,
 				sizeof(*cp));
@@ -1337,6 +1339,8 @@ static void conn_auto_initiate(struct bt_conn *conn)
 		}
 	}
 
+/* Do not auto get remote version when connected, trigger it by calling API when needed. */
+#if !ZEPHYR_RTK_PATCH
 	if (IS_ENABLED(CONFIG_BT_REMOTE_VERSION) &&
 	    !atomic_test_bit(conn->flags, BT_CONN_AUTO_VERSION_INFO)) {
 		err = hci_read_remote_version(conn);
@@ -1344,6 +1348,7 @@ static void conn_auto_initiate(struct bt_conn *conn)
 			LOG_ERR("Failed read remote version (%d)", err);
 		}
 	}
+#endif
 
 	if (IS_ENABLED(CONFIG_BT_AUTO_PHY_UPDATE) &&
 	    BT_FEAT_LE_PHY_2M(bt_dev.le.features) &&
@@ -1739,7 +1744,7 @@ void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt)
 		bt_addr_le_copy(&conn->le.resp_addr, &peer_addr);
 
 #if ZEPHYR_RTK_PATCH //Rewrite the logic of central's init_addr copy.
-		uint8_t own_addr_type = bt_dev.create_param.own_addr_type;
+		uint8_t own_addr_type = conn->le.create_conn_own_addr_type;
 		if ((BT_ADDR_LE_PUBLIC_ID == own_addr_type ||
 			BT_ADDR_LE_RANDOM_ID == own_addr_type) &&
 			!bt_addr_eq(&evt->local_rpa, BT_ADDR_ANY)) {
@@ -2417,8 +2422,12 @@ static void hci_encrypt_change(struct net_buf *buf)
 	}
 
 	if (status) {
+#if ZEPHYR_RTK_PATCH
+		bt_conn_security_changed(conn, status, true);
+#else
 		bt_conn_security_changed(conn, status,
 					 bt_security_err_get(status));
+#endif
 		bt_conn_unref(conn);
 		return;
 	}
@@ -2470,7 +2479,11 @@ static void hci_encrypt_change(struct net_buf *buf)
 	}
 #endif /* CONFIG_BT_CLASSIC */
 
+#if ZEPHYR_RTK_PATCH
+	bt_conn_security_changed(conn, status, true);
+#else
 	bt_conn_security_changed(conn, status, bt_security_err_get(status));
+#endif
 
 	if (status) {
 		LOG_ERR("Failed to set required security level");
@@ -2498,8 +2511,12 @@ static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
 	}
 
 	if (status) {
+#if ZEPHYR_RTK_PATCH
+		bt_conn_security_changed(conn, status, true);
+#else
 		bt_conn_security_changed(conn, status,
 					 bt_security_err_get(status));
+#endif
 		bt_conn_unref(conn);
 		return;
 	}
@@ -2528,7 +2545,11 @@ static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
 	}
 #endif /* CONFIG_BT_CLASSIC */
 
+#if ZEPHYR_RTK_PATCH
+	bt_conn_security_changed(conn, status, true);
+#else
 	bt_conn_security_changed(conn, status, bt_security_err_get(status));
+#endif
 	if (status) {
 		LOG_ERR("Failed to set required security level");
 		bt_conn_disconnect(conn, status);
@@ -2544,6 +2565,9 @@ static void bt_hci_evt_read_remote_version_complete(struct net_buf *buf)
 	struct bt_hci_evt_remote_version_info *evt;
 	struct bt_conn *conn;
 	uint16_t handle;
+#if ZEPHYR_RTK_PATCH
+	struct bt_conn_remote_version rv = {0};
+#endif
 
 	evt = net_buf_pull_mem(buf, sizeof(*evt));
 	handle = sys_le16_to_cpu(evt->handle);
@@ -2554,17 +2578,27 @@ static void bt_hci_evt_read_remote_version_complete(struct net_buf *buf)
 	}
 
 	if (!evt->status) {
+#if ZEPHYR_RTK_PATCH
+		rv.version = evt->version;
+		rv.manufacturer = sys_le16_to_cpu(evt->manufacturer);
+		rv.subversion = sys_le16_to_cpu(evt->subversion);
+#else
 		conn->rv.version = evt->version;
 		conn->rv.manufacturer = sys_le16_to_cpu(evt->manufacturer);
 		conn->rv.subversion = sys_le16_to_cpu(evt->subversion);
+#endif
 	}
 
 	atomic_set_bit(conn->flags, BT_CONN_AUTO_VERSION_INFO);
 
+#if ZEPHYR_RTK_PATCH
+	notify_remote_version(conn, evt->status, &rv);
+#else
 	if (IS_ENABLED(CONFIG_BT_REMOTE_INFO)) {
 		/* Remote features is already present */
 		notify_remote_info(conn);
 	}
+#endif
 
 	bt_conn_unref(conn);
 }

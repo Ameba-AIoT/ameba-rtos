@@ -41,7 +41,7 @@ void fault_status_handle(struct bt_mesh_health_cli *cli, uint16_t addr,
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_HEALTH_CLIENT_MODEL, RTK_BT_MESH_HEALTH_CLIENT_MODEL_FAULT_STATUS,
 								sizeof(rtk_bt_mesh_health_client_status_t) + fault_count);
 	if (p_evt) {
-		rtk_bt_mesh_health_client_status_t status;
+		rtk_bt_mesh_health_client_status_t status = {};
 		status.src = addr;
 		status.test_id = test_id;
 		status.company_id = cid;
@@ -64,7 +64,7 @@ void current_status_handle(struct bt_mesh_health_cli *cli, uint16_t addr,
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_HEALTH_CLIENT_MODEL, RTK_BT_MESH_HEALTH_CLIENT_MODEL_CURT_STATUS,
 								sizeof(rtk_bt_mesh_health_client_status_t) + fault_count);
 	if (p_evt) {
-		rtk_bt_mesh_health_client_status_t status;
+		rtk_bt_mesh_health_client_status_t status = {};
 		status.src = addr;
 		status.test_id = test_id;
 		status.company_id = cid;

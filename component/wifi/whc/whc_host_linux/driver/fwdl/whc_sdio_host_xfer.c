@@ -278,7 +278,7 @@ static int whc_sdio_boot(struct whc_xfer_adapter_t *adapter)
 
 	if (priv->dev_state == WHC_XFER_FW_TYPE_ROM) {
 		/* For ROM mode, use SDIO-specific ROM boot function */
-		ret = whc_sdio_rom_boot(adapter);
+		ret = whc_sdio_fwdl_reg_boot(adapter);
 	} else {
 		/* For bootloader, use common XFER boot function */
 		ret = whc_xfer_boot(adapter);
@@ -312,7 +312,7 @@ static int whc_sdio_write(struct whc_xfer_adapter_t *adapter, u8 *buf, u32 addr,
 
 	if (priv->dev_state == WHC_XFER_FW_TYPE_ROM) {
 		/* For ROM mode, use SDIO-specific ROM write function */
-		ret = whc_sdio_rom_write(adapter, buf, addr, size, need_padding);
+		ret = whc_sdio_fwdl_reg_write(adapter, buf, addr, size, need_padding);
 	} else {
 		/* For bootloader mode, use common XFER write function */
 		ret = whc_xfer_write(adapter, buf, addr, size, need_padding);

@@ -10,6 +10,9 @@
 
 #include <whc_host_linux.h>
 
+/* in ameba_wifi_country_code_table_usrcfg.c */
+extern const struct rtw_country_code_table country_code_table[];
+
 #define CH_PLAN_VERSION "R67"
 /* sync to WS-240223-Willis-Efuse_Channel_Plan_new_define-R67.xlsx */
 #define RTL_RR_2G_01 REG_RULE(2412-10, 2462+10, 40, 0, 20, 0), REG_RULE(2467-10, 2472+10, 20, 0, 20, NL80211_RRF_NO_IR)
@@ -1346,6 +1349,9 @@ static struct chplan_regd chplan_regd_map[] = {
 	CHPLAN_REGD_ENT(0x7F, &rtl_regd_7F)     /* Word wide */
 };
 
+
+static struct rtw_country_code_table regd_table;
+
 static struct ieee80211_regdomain *_whc_host_regd_get(u8 chplan)
 {
 	struct chplan_regd *map = NULL;
@@ -1381,7 +1387,136 @@ static void _whc_host_regd_set_dfs_offload(struct wiphy *wiphy)
 	}
 }
 
-static void _whc_host_regd_set_country_code(struct wiphy *wiphy, u8 *country)
+void whc_host_save_regd_info(u8 *cc, u8 chplan, u8 pwr_lmt)
+{
+	memcpy(regd_table.char2, cc, sizeof(regd_table.char2));
+	regd_table.channel_plan = chplan;
+	regd_table.pwr_lmt = pwr_lmt;
+}
+
+int whc_host_get_regd_info(struct rtw_country_code_table *table)
+{
+	if (table == NULL) {
+		dev_err(global_idev.pwhc_dev, "%s: input is NULL.\n", __func__);
+		return -EINVAL;
+	}
+
+	memcpy(table, &regd_table, sizeof(regd_table));
+	if ((table->char2[0] == 0xff) && (table->char2[1] == 0xff)) {
+		table->char2[0] = '0';
+		table->char2[1] = '0';
+	}
+
+	return 0;
+}
+
+/* fill index_5g and channel bitmaps by channel_plan, pwr_lmt also for by_chplan */
+static void whc_host_get_chset_from_chplan(struct rtw_regd_info *info)
+{
+	const struct _RT_CHANNEL_PLAN_MAP *map;
+	const struct channel_set_bitmap_with_size *set5g;
+	int i;
+
+	if (info->channel_plan >= RT_CHANNEL_DOMAIN_MAX) {
+		/* efuse not programmed */
+		info->channel_plan = RT_CHANNEL_DOMAIN_WORLDWIDE;
+	}
+	map = &RTW_ChannelPlanMap[info->channel_plan];
+	if (info->by_chplan) {
+		info->pwr_lmt = map->PwrLmt;
+	}
+	info->index_5g = map->Index5G;
+	info->chan_bitmap[CHANNEL_GROUP_2G] = RTW_ChannelPlanBitmap2G[map->Index2G].set.chan_bitmap;
+	info->passive_bitmap[CHANNEL_GROUP_2G] = RTW_ChannelPlanBitmap2G[map->Index2G].set.passive_bitmap;
+	set5g = RTW_ChannelPlanBitmap5G[map->Index5G];
+	for (i = 0; i < 3; i++) {
+		info->chan_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.chan_bitmap;
+		info->passive_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.passive_bitmap;
+	}
+}
+
+bool whc_host_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info)
+{
+	u8 i, j;
+
+	if (!country_code || !info) {
+		return false;
+	}
+
+	for (i = 0; i < country_code_table_num; i++) {
+		if (country_code_table[i].char2[0] == country_code[0] && country_code_table[i].char2[1] == country_code[1]) {
+			info->channel_plan = country_code_table[i].channel_plan;
+			info->pwr_lmt = country_code_table[i].pwr_lmt;
+			goto found;
+		}
+	}
+
+	for (i = 0; i < country_code_table_common_num; i++) {
+		for (j = 0; j < country_code_table_common[i].num; j++) {
+			if (country_code_table_common[i].country_table[j].char2[0] == country_code[0] && country_code_table_common[i].country_table[j].char2[1] == country_code[1]) {
+				info->channel_plan = country_code_table_common[i].channel_plan;
+				info->pwr_lmt = country_code_table_common[i].pwr_lmt;
+				goto found;
+			}
+		}
+	}
+
+	return false;
+
+found:
+	info->country_code[0] = country_code[0];
+	info->country_code[1] = country_code[1];
+	info->by_chplan = 0;
+	whc_host_get_chset_from_chplan(info);
+	return true;
+}
+
+/* country table is on host: look up and send the result to device */
+int whc_host_set_regd_info_from_country_code(char *cc)
+{
+	struct rtw_regd_info info = {0};
+
+	info.country_code[0] = toupper(cc[0]);
+	info.country_code[1] = toupper(cc[1]);
+	if (!whc_host_get_regd_info_from_cc_table(info.country_code, &info)) {
+		dev_err(global_idev.pwhc_dev, "%s: country %c%c invalid\n", __func__, cc[0], cc[1]);
+		return -EINVAL;
+	}
+
+	return whc_host_set_regd(&info);
+}
+
+/* call before every wifi on, device applies it in wifi_on. Priority: user country > efuse country > efuse chplan */
+void whc_host_set_regd_info_from_config(void)
+{
+	struct rtw_efuse_regd efuse;
+	struct rtw_regd_info info = {0};
+	u8 *cc = global_idev.wifi_user_config.country_code;
+
+	if (!cc[0] || !cc[1]) {
+		memset(&efuse, 0xff, sizeof(efuse));
+		whc_host_get_efuse_regd(&efuse);
+		if ((efuse.country_code[0] == 0xff) || (efuse.country_code[1] == 0xff)) {
+			memset(info.country_code, 0xff, sizeof(info.country_code));
+			info.channel_plan = efuse.channel_plan;
+			info.by_chplan = 1;
+			whc_host_get_chset_from_chplan(&info);
+			whc_host_set_regd(&info);
+			return;
+		}
+		cc = efuse.country_code;
+	}
+
+	if (whc_host_set_country_code((char *)cc) == -EINVAL) {
+		memcpy(info.country_code, "00", sizeof(info.country_code));
+		info.channel_plan = 0x17;
+		info.pwr_lmt = TXPWR_LMT_WW;
+		whc_host_get_chset_from_chplan(&info);
+		whc_host_set_regd(&info);
+	}
+}
+
+static void whc_host_set_regd_info_and_sync_wiphy(struct wiphy *wiphy, u8 *country)
 {
 	int ret = 0;
 	struct rtw_country_code_table table;
@@ -1413,6 +1548,7 @@ int whc_host_regd_update(struct rtw_country_code_table *ptab)
 	struct ieee80211_regdomain *regd = NULL;
 	struct wiphy *wiphy = global_idev.pwiphy_global;
 
+	whc_host_save_regd_info(ptab->char2, ptab->channel_plan, ptab->pwr_lmt);
 	regd = _whc_host_regd_get(ptab->channel_plan);
 	memcpy((void *)&regd->alpha2[0], &ptab->char2[0], 2);
 	/* no DFS_OFFLOAD refresh here: this runs in the event work, and the device 802.11d country
@@ -1439,7 +1575,7 @@ void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *requ
 	case NL80211_REGDOM_SET_BY_DRIVER:
 	case NL80211_REGDOM_SET_BY_CORE:
 	case NL80211_REGDOM_SET_BY_COUNTRY_IE:
-		_whc_host_regd_set_country_code(wiphy, request->alpha2);
+		whc_host_set_regd_info_and_sync_wiphy(wiphy, request->alpha2);
 		break;
 	default:
 		/* do nothing */
@@ -1449,7 +1585,7 @@ void whc_host_regd_notifier(struct wiphy *wiphy, struct regulatory_request *requ
 	return;
 }
 
-int whc_host_regd_init(void)
+int whc_host_regd_register(void)
 {
 	struct wiphy *wiphy = global_idev.pwiphy_global;
 	struct rtw_country_code_table table;
@@ -1498,8 +1634,7 @@ int whc_host_regd_init(void)
 		dev_err(global_idev.pwhc_dev, "%s regulatory_set_wiphy_regd_sync_rtnl return %d\n", __func__, ret);
 	}
 
-	/* add reg_notifier to set channel plan by user.
-	because _whc_host_regd_set_country_code must be called after wifi on, whc_host_regd_init assignement should be moved to whc_host_regd_init */
+	/* reg_notifier calls whc_host_set_regd_info_and_sync_wiphy, which needs wifi on, so it is set here */
 	wiphy->reg_notifier = whc_host_regd_notifier;
 
 	return 0;

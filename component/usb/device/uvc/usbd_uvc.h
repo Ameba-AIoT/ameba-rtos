@@ -93,7 +93,23 @@ extern "C" {
 #endif
 
 #define USBD_UVC_IN_SLOT_CNT                 10U        /* Payload ring depth; absorbs microframe-level jitter between producer task and ISR consumer */
-#define USBD_UVC_PAYLOAD_HEADER_LEN          12U        /* UVC payload header: 2 (BFH) + 4 (PTS) + 6 (SCR: STC + SOF) */
+/* UVC payload header (UVC 1.5 2.4.3.3): the 2-byte BFH first, then the optional fields
+   in the order the spec fixes (PTS before SCR). Each optional field is announced by its
+   bit in bmHeaderInfo and bHeaderLength says how far the header extends, so the host
+   needs no descriptor change and any of these values works on the wire:
+     2  = BFH only
+     6  = BFH + PTS (4)
+     8  = BFH + SCR (6: STC + SOF)
+     12 = BFH + PTS (4) + SCR (6)
+   The encoder and the per-payload capacity reserved in the ring node both derive from
+   this macro, so the bytes written always match the room reserved for them. */
+#define USBD_UVC_PAYLOAD_HEADER_LEN          12U
+#if (USBD_UVC_PAYLOAD_HEADER_LEN != 2U) && (USBD_UVC_PAYLOAD_HEADER_LEN != 6U) && \
+	(USBD_UVC_PAYLOAD_HEADER_LEN != 8U) && (USBD_UVC_PAYLOAD_HEADER_LEN != 12U)
+#error "USBD_UVC_PAYLOAD_HEADER_LEN must be 2, 6, 8 or 12 (BFH + optional PTS/SCR)"
+#endif
+#define USBD_UVC_PAYLOAD_HAS_PTS             ((USBD_UVC_PAYLOAD_HEADER_LEN == 6U) || (USBD_UVC_PAYLOAD_HEADER_LEN == 12U))
+#define USBD_UVC_PAYLOAD_HAS_SCR             ((USBD_UVC_PAYLOAD_HEADER_LEN == 8U) || (USBD_UVC_PAYLOAD_HEADER_LEN == 12U))
 #define USBD_UVC_STALL_SOF_MAX               2U         /* SOF watchdog: an ISOC IN xfer must finish within 1 microframe; >= this many SOFs while armed => incompISOIN, recover */
 #define USBD_UVC_DUMP_INTERVAL_MS            2000U      /* Stats dump thread period in milliseconds */
 
@@ -173,15 +189,6 @@ extern "C" {
  */
 
 /**
-	* @brief UVC class configuration structure.
-	* @details Used to configure endpoint addresses at runtime.
-	*/
-typedef struct {
-	u32 iso_in_xfer_size;  /**< ISOC IN transfer buffer size (0 = use default). */
-	u8 iso_in_addr;    /**< ISOC IN endpoint address for video streaming */
-} usbd_uvc_config_t;
-
-/**
 	* @brief UVC user callback structure.
 	*/
 typedef struct {
@@ -213,6 +220,18 @@ typedef struct {
 	u32 fcc;
 	usbd_uvc_frame_info_t *frames;
 } usbd_uvc_format_info_t;
+
+/**
+	* @brief UVC class configuration structure.
+	* @details Used to configure endpoint addresses and advertised formats at runtime.
+	*/
+typedef struct {
+	u32 iso_in_xfer_size;  /**< ISOC IN transfer buffer size (0 = use default). */
+	const usbd_uvc_format_info_t *formats; /**< Formats to advertise in bFormatIndex order, each fcc once, frames ended by
+	                                            width 0, intervals ended by 0; NULL = all formats of usbd_uvc_desc. */
+	u32 nformats;      /**< Number of entries in formats, 1 to uvcd_nformats. */
+	u8 iso_in_addr;    /**< ISOC IN endpoint address for video streaming */
+} usbd_uvc_config_t;
 
 /**
 	* @brief UVC vendor-specific command structure.

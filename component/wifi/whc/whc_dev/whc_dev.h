@@ -61,6 +61,10 @@
 #include "whc_uart_dev.h"
 #endif
 
+#ifdef CONFIG_WHC_ETH
+#include "whc_dev_eth.h"
+#endif
+
 #include "whc_dev_protocal_offload.h"
 #include "whc_dev_powersave.h"
 

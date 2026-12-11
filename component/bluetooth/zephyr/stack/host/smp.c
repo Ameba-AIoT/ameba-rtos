@@ -163,6 +163,9 @@ enum {
 	SMP_FLAG_BR_CONNECTED,	/* if BR/EDR channel is connected */
 	SMP_FLAG_BR_PAIR,	/* if should start BR/EDR pairing */
 	SMP_FLAG_CT2,		/* if should use H7 for keys derivation */
+#if ZEPHYR_RTK_PATCH
+	SMP_FLAG_PAIRING_REJECT,  /* if local device rejects pairing because it is in non-pairable mode */
+#endif
 
 	/* Total number of flags - must be at the end */
 	SMP_NUM_FLAGS,
@@ -314,6 +317,7 @@ static bool legacy_oobd_present;
 static bool sc_supported;
 #if ZEPHYR_RTK_PATCH
 static bool mitm_flag;
+static bool pairable = true;
 static uint8_t min_enc_key_size_required = 0;
 static struct bt_le_oob_sc_data smp_local_sc_oob = {0};
 static struct bt_le_oob_sc_data smp_remote_sc_oob = {0};
@@ -479,6 +483,7 @@ static uint8_t get_pair_method(struct bt_smp *smp, uint8_t remote_io)
 #endif
 }
 
+__attribute__((unused))
 static enum bt_security_err security_err_get(uint8_t smp_err)
 {
 	switch (smp_err) {
@@ -533,6 +538,20 @@ static uint8_t smp_err_get(enum bt_security_err auth_err)
 		return 0;
 	}
 }
+
+#if ZEPHYR_RTK_PATCH
+static void notify_pairing_failed(struct bt_conn *conn, uint8_t reason)
+{
+	struct bt_conn_auth_info_cb *listener, *next;
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs,
+						listener, next,
+						node) {
+		if (listener->pairing_failed) {
+			listener->pairing_failed(conn, reason);
+		}
+	}
+}
+#endif
 
 static struct net_buf *smp_create_pdu(struct bt_smp *smp, uint8_t op, size_t len)
 {
@@ -813,12 +832,14 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 	keys = bt_keys_find_addr(conn->id, &addr);
 
 	if (status) {
-		struct bt_conn_auth_info_cb *listener, *next;
-
 		if (keys) {
 			bt_keys_clear(keys);
 		}
 
+#if ZEPHYR_RTK_PATCH
+		notify_pairing_failed(conn, status);
+#else
+		struct bt_conn_auth_info_cb *listener, *next;
 		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs, listener,
 						  next, node) {
 			if (listener->pairing_failed) {
@@ -826,6 +847,7 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 							 security_err_get(status));
 			}
 		}
+#endif
 	} else {
 		bool bond_flag = atomic_test_bit(smp->flags, SMP_FLAG_BOND);
 		struct bt_conn_auth_info_cb *listener, *next;
@@ -1671,6 +1693,7 @@ static void smp_reset(struct bt_smp *smp)
 	}
 }
 
+__attribute__((unused))
 static uint8_t hci_err_get(enum bt_security_err err)
 {
 	switch (err) {
@@ -1700,7 +1723,11 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 
 	LOG_DBG("got status 0x%x", status);
 
-	if (conn->le.keys == NULL) {
+	if (conn->le.keys == NULL
+#if ZEPHYR_RTK_PATCH
+		 && !atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_REJECT)
+#endif
+		) {
 		/* We can get here if the application calls `bt_unpair` in the
 		 * `security_changed` callback.
 		 */
@@ -1738,7 +1765,9 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 			}
 		}
 	} else {
+#if !ZEPHYR_RTK_PATCH
 		enum bt_security_err security_err = security_err_get(status);
+#endif
 
 		/* Clear the key pool entry in case of pairing failure if the
 		 * keys already existed before the pairing procedure or the
@@ -1752,15 +1781,25 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 		}
 
 		if (!atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR)) {
+#if ZEPHYR_RTK_PATCH
+			/* Clear SMP_FLAG_ENC_PENDING to avoid re-entering smp_pairing_complete()
+			 * from bt_smp_encrypt_change() */
+			atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+			bt_conn_security_changed(conn, status, false);
+#else
 			bt_conn_security_changed(conn,
 						 hci_err_get(security_err),
 						 security_err);
+#endif
 		}
 
 		/* Check SMP_FLAG_PAIRING as bt_conn_security_changed may
 		 * have called the pairing_failed callback already.
 		 */
 		if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+#if ZEPHYR_RTK_PATCH
+			notify_pairing_failed(conn, status);
+#else
 			struct bt_conn_auth_info_cb *listener, *next;
 
 			SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs,
@@ -1770,14 +1809,17 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 					listener->pairing_failed(conn, security_err);
 				}
 			}
+#endif
 		}
 	}
 
 	smp_reset(smp);
 
+#if !ZEPHYR_RTK_PATCH
 	if (conn->state == BT_CONN_CONNECTED && conn->sec_level != conn->required_sec_level) {
 		bt_smp_start_security(conn);
 	}
+#endif
 }
 
 static void smp_timeout(struct k_work *work)
@@ -1828,7 +1870,11 @@ static int smp_error(struct bt_smp *smp, uint8_t reason)
 
 	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
 	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
-	    atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
+	    atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)
+#if ZEPHYR_RTK_PATCH
+		|| atomic_test_bit(smp->flags, SMP_FLAG_PAIRING_REJECT)
+#endif
+		) {
 		/* reset context and report */
 		smp_pairing_complete(smp, reason);
 	}
@@ -2641,6 +2687,11 @@ void bt_set_mitm_flag(bool enable)
 	mitm_flag = enable;
 }
 
+void bt_set_pairable(bool enable)
+{
+	pairable = enable;
+}
+
 void bt_set_min_enc_key_size_required(uint8_t size)
 {
 	if (size < BT_SMP_MIN_ENC_KEY_SIZE || size > BT_SMP_MAX_ENC_KEY_SIZE) {
@@ -2855,9 +2906,18 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 		/* Notify higher level that security failed if security was
 		 * initiated by peripheral.
 		 */
+#if ZEPHYR_RTK_PATCH
+		bt_conn_security_changed(conn, BT_SMP_ERR_KEY_REJECTED, false);
+#else
 		bt_conn_security_changed(conn, BT_HCI_ERR_PIN_OR_KEY_MISSING,
 					 BT_SECURITY_ERR_PIN_OR_KEY_MISSING);
+#endif
 	}
+#if ZEPHYR_RTK_PATCH
+	else {
+		notify_pairing_failed(conn, BT_SMP_ERR_KEY_REJECTED);
+	}
+#endif
 
 	smp_reset(smp);
 	return false;
@@ -2872,6 +2932,11 @@ static int smp_send_security_req(struct bt_conn *conn)
 	int err;
 
 	LOG_DBG("");
+#if ZEPHYR_RTK_PATCH
+	if (!pairable) {
+		return -ENOTSUP;
+	}
+#endif
 	smp = smp_chan_get(conn);
 	if (!smp) {
 		return -ENOTCONN;
@@ -2942,6 +3007,13 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 		"max_key_size 0x%02X, init_key_dist 0x%02X, resp_key_dist 0x%02X",
 		req->io_capability, req->oob_flag, req->auth_req,
 		req->max_key_size, req->init_key_dist, req->resp_key_dist);
+
+#if ZEPHYR_RTK_PATCH
+	if (!pairable) {
+		atomic_set_bit(smp->flags, SMP_FLAG_PAIRING_REJECT);
+		return BT_SMP_ERR_PAIRING_NOTSUPP;
+	}
+#endif
 
 	if ((req->max_key_size > BT_SMP_MAX_ENC_KEY_SIZE) ||
 	    (req->max_key_size < BT_SMP_MIN_ENC_KEY_SIZE)) {
@@ -3112,6 +3184,12 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	struct net_buf *req_buf;
 
 	LOG_DBG("");
+
+#if ZEPHYR_RTK_PATCH
+	if (!pairable) {
+		return -ENOTSUP;
+	}
+#endif
 
 	smp = smp_chan_get(conn);
 	if (!smp) {
@@ -4194,6 +4272,12 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 
 	return 0;
 pair:
+#if ZEPHYR_RTK_PATCH
+	if (!pairable) {
+		atomic_set_bit(smp->flags, SMP_FLAG_PAIRING_REJECT);
+		return BT_SMP_ERR_PAIRING_NOTSUPP;
+	}
+#endif
 	if (smp_send_pairing_req(conn) < 0) {
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -4783,6 +4867,16 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 			atomic_set_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
 			smp_pairing_complete(smp, smp_err);
 		}
+#if ZEPHYR_RTK_PATCH
+		else {
+			/* When remote peripheral send security_request and local device start encryption
+			 * but encrypt failed, the BT_SMP_CMD_SECURITY_REQUEST bit of smp->allowed_cmds
+			 * has been cleared when security_request is received. So here we need to
+			 * call smp_reset to set BT_SMP_CMD_SECURITY_REQUEST bit again, otherwise,
+			 * it cannot handle the next security_request. */
+			smp_reset(smp);
+		}
+#endif
 
 		return;
 	}
@@ -6148,6 +6242,7 @@ int bt_smp_init(void)
 #if ZEPHYR_RTK_PATCH
 	smp_recv_keys = RECV_KEYS_DEFAULT;
 	smp_send_keys = SEND_KEYS_DEFAULT;
+	pairable = true;
 #endif
 
 	return smp_self_test();

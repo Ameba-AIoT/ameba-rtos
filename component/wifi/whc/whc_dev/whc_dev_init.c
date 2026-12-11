@@ -47,6 +47,11 @@ void whc_dev_init(void)
 	/* initialize the dev priv */
 	whc_dev_xmit_init();
 
+#ifdef CONFIG_WHC_ETH
+	/* create the eth rx task + tx sync and arm the rx buffer before frames arrive */
+	whc_dev_eth_intf_init();
+#endif
+
 #ifdef CONFIG_WHC_WIFI_API_PATH
 	whc_dev_api_init();
 #endif

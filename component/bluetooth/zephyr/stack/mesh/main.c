@@ -645,12 +645,19 @@ void bt_mesh_deinit(void)
 {
 	// Call every model deinit function for free resource
 	bt_mesh_comp_unregister(NULL);
+#if ZEPHYR_RTK_PATCH
+	// The scan callback is also registered when the node is not provisioned for the device info display
+	if (IS_ENABLED(CONFIG_BT_MESH_GATT_CLIENT)) {
+		bt_mesh_gatt_client_deinit();
+	}
+#else
 	if(bt_mesh_is_provisioned()) {
 		// Unregist the scan callback, in case of lool forever in le_adv_recv function for scan_cbs
 		if (IS_ENABLED(CONFIG_BT_MESH_GATT_CLIENT)) {
 			bt_mesh_gatt_client_deinit();
 		}
 	}
+#endif
 	bt_mesh_pb_gatt_srv_disable();
 	if (IS_ENABLED(CONFIG_BT_MESH_GATT_PROXY)) {
 		if (bt_mesh_is_provisioned()) {

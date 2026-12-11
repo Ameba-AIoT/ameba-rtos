@@ -55,27 +55,19 @@ The Ameba board downloads `ota_all.bin` from the VFS (FATFS) automatically. This
    {SDK}/component/soc/xxx/project/
    ```
 
-4. **Enable FATFS in APP Image**
+4. **Select Image Switch Strategy**
 
-   Enable FATFS within APP Image in menuconfig:
-   ```
-   CONFIG File System --->
-      [*] Enable VFS FATFS
-          [*] FATFS within APP Image
-   ```
-   Save and exit.
+   This example uses `OTA_SWITCH_BY_VALID_HEADER` (switch based on valid header), which is already set in `prj.conf` and applied automatically by the build command below.
 
-5. **Select Image Switch Strategy**
+   Refer to [Image Pattern and Version Number](https://aiot.realmcu.com/en/latest/rtos/ota/index.html#version-number) for the OTA file format and the image switch strategy.
 
-   Refer to [Image Pattern and Version Number](https://aiot.realmcu.com/zh/latest/rtos/ota/index.html#version-number) to select the appropriate image switch strategy for your application.
-
-6. **Build and Flash**
-   - Refer to the [SDK Examples](https://aiot.realmcu.com/en/latest/rtos/sdk/sdk_example/index.html) to generate images
+5. **Build and Flash**
+   - Build by command `./ameba.py build -a ota_vfs -p`
    - Download images to board using Ameba Image Tool
 
    - If the combined size of app.bin and fatfs.bin exceeds the IMG_APP_OTA1 address range, enlarge the IMG_APP_OTA1 range (refer to [Flash Layout Modification Guide](https://aiot.realmcu.com/en/latest/rtos/sdk/memory_layout/flash_layout/index.html#flash-layout-modification-guide)) to fit the image, then re-build and re-flash.
 
-7. **Start OTA Update**
+6. **Start OTA Update**
 
    Reset the board to start the download
 
@@ -88,8 +80,7 @@ After booting, a VFS download example thread will be started automatically. The 
 4. Automatically reset and boot from the new image after successful OTA
 
 **Note:** The board will boot from the new image only if:
-- The image switch strategy is set to "switch based on valid tag"
-- The new image version number is greater than the current image version number
+- The image switch strategy is set to `OTA_SWITCH_BY_VALID_HEADER` (switch based on valid header)
 
 **Success Indicators:**
 - Serial console shows successful VFS initialization

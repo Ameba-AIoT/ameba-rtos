@@ -22,7 +22,13 @@ FLASH_TOOL   = os.path.realpath(os.path.join(SCRIPT_DIR, "../ameba/Flash/AmebaFl
 # own "download + chip-erase" combined mode; it never had a standalone meaning here.
 # --key-prog is likewise excluded — it must run in the same floader session as the
 # firmware download, so --download is always injected alongside it.
-_NON_DOWNLOAD_OPS = {'--erase', '-e', '--read-wifimac'}
+# --force-flash-status only qualifies --write-flash-status, it is not an operation itself.
+_NON_DOWNLOAD_OPS = {'--erase', '-e', '--read-wifimac', '--read-flash-status', '--write-flash-status'}
+
+# Device state AmebaFlash.py handshakes with first. Flashing from the SDK, the device is usually
+# running the application, so try that first; the other states are still probed when it fails.
+# An explicit --handshake in the passthrough args overrides it.
+_DEFAULT_HANDSHAKE = 'app'
 
 
 class MemoryInfo:
@@ -158,6 +164,9 @@ def main():
         cmds += ['--image-dir', image_dir]
     else:
         cmds += ['--partition-table', _build_partition_table(args.image, mem_t, image_dir)]
+
+    if not any(a == '--handshake' or a.startswith('--handshake=') for a in passthrough):
+        cmds += ['--handshake', _DEFAULT_HANDSHAKE]
 
     # Forward all remaining args (log-level, chip-erase, no-reset, remote-server,
     # key-prog and its sub-args, …) unchanged.

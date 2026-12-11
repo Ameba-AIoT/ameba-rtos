@@ -100,13 +100,6 @@ s32 wifi_get_channel_list(struct rtw_channel_list *ch_list)
 	return RTK_FAIL;
 }
 
-int wifi_set_chplan(u8 chplan)
-{
-	UNUSED(chplan);
-	call_noused = __LINE__;
-	return RTK_FAIL;
-}
-
 s32 wifi_set_cts2self_duration_and_send(u8 wlan_idx, u16 duration)
 {
 	UNUSED(wlan_idx);

@@ -99,7 +99,7 @@ extern "C" {
 #define CONFIG_BT_PHY_UPDATE 1
 #define CONFIG_BT_USER_PHY_UPDATE 1
 #endif
-// #define CONFIG_BT_REMOTE_VERSION 1
+#define CONFIG_BT_REMOTE_VERSION 1
 
 /*--------------------------------- BT l2cap --------------------------------*/
 #define CONFIG_BT_L2CAP_TX_MTU 262
@@ -189,6 +189,11 @@ extern "C" {
 /*------------------------------- BT padv rsp -------------------------------*/
 #if defined(RTK_BLE_5_4_PAWR_ADV_SUPPORT) && RTK_BLE_5_4_PAWR_ADV_SUPPORT
 #define CONFIG_BT_PER_ADV_RSP   1
+#endif
+
+/*------------------------------- BT tx power -------------------------------*/
+#if defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
+#define CONFIG_BT_TRANSMIT_POWER_CONTROL    1
 #endif
 
 /*----------------------------- BT padv sync rsp ----------------------------*/
