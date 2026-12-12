@@ -31,11 +31,10 @@
 #define PSA_CRYPTO_DRIVER_CONFIG_RTK_H
 
 /*
- * RLE1509 and RTL8720F share the same LALU crypto engine and PKE engine,
- * so all driver paths are available on both.  Add separate guards for
- * SoCs with different hardware capabilities when porting.
+ * RLE1509, RTL8720F and amebagreen2 share the LALU crypto engine and PKE engine.
+ * amebagreen2 has no AES-GCM/CCM engine API, so AEAD stays on software there.
  */
-#if defined(CONFIG_RLE1509) || defined(CONFIG_RTL8720F)
+#if defined(CONFIG_RLE1509) || defined(CONFIG_RTL8720F) || defined(CONFIG_AMEBAGREEN2)
 
 /* Hash: hardware SHA-224/256/384/512 via crypto_sha2_* ROM API. */
 #define RTK_PSA_HASH_DRIVER
@@ -45,7 +44,9 @@
 #define RTK_PSA_CIPHER_DRIVER
 
 /* AEAD: full multipart AES-GCM and AES-CCM. */
+#if !defined(CONFIG_AMEBAGREEN2)
 #define RTK_PSA_AEAD_DRIVER
+#endif
 
 /* Asymmetric sign/verify: randomized ECDSA over SECP/Brainpool curves. */
 #define RTK_PSA_ECDSA_DRIVER
@@ -53,13 +54,12 @@
 /* Key agreement: ECDH over SECP/Brainpool curves. */
 #define RTK_PSA_ECDH_DRIVER
 
-/* HMAC: single-shot mac_compute/verify (16/24/32-byte keys only). */
-#define RTK_PSA_MAC_DRIVER
+/* HMAC: RTK_PSA_MAC_DRIVER left off, software HMAC over the HW SHA driver (HW HMAC holds the SW key slot sema in a critical section). */
 
 /* RSA modular exponentiation via pke_rsa_exp_mod (bignum-layer hook). */
 #define RTK_PKE_RSA_EXP_MOD
 
-#endif /* CONFIG_RLE1509 || CONFIG_RTL8720F */
+#endif /* CONFIG_RLE1509 || CONFIG_RTL8720F || CONFIG_AMEBAGREEN2 */
 
 /*
  * Gates the transparent-accelerator branches of the PSA cipher/AEAD wrappers.
@@ -67,8 +67,7 @@
  */
 #if defined(RTK_PSA_HASH_DRIVER) || defined(RTK_PSA_CIPHER_DRIVER)  || \
     defined(RTK_PSA_AEAD_DRIVER) || defined(RTK_PSA_ECDSA_DRIVER)   || \
-    defined(RTK_PSA_ECDH_DRIVER) || defined(RTK_PSA_MAC_DRIVER)     || \
-    defined(RTK_PKE_RSA_EXP_MOD)
+    defined(RTK_PSA_ECDH_DRIVER) || defined(RTK_PKE_RSA_EXP_MOD)
 #define PSA_CRYPTO_ACCELERATOR_DRIVER_PRESENT
 #endif
 

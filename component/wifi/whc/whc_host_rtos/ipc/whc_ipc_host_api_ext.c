@@ -16,6 +16,7 @@
   */
 
 #include "rtw_inic_common.h"
+#include "whc_host_regd.h"
 #ifndef ZEPHYR_WIFI
 #ifdef CONFIG_LWIP_LAYER
 #include <lwip_netconf.h>
@@ -108,54 +109,12 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel)
 //----------------------------------------------------------------------------//
 s32 wifi_set_countrycode(u8 *cntcode)
 {
-	int ret = 0;
-	u32 param_buf[1];
-
-	u8 *cntcode_temp = (u8 *)rtos_mem_zmalloc(2);
-	if (cntcode_temp == NULL) {
-		return -1;
-	}
-	memcpy(cntcode_temp, cntcode, 2);
-	DCache_Clean((u32)cntcode_temp, 2);
-	param_buf[0] = (u32)cntcode_temp;
-
-	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_COUNTRY_CODE, param_buf, 1);
-
-	rtos_mem_free(cntcode_temp);
-	return ret;
+	return wifi_set_regd_info_from_country_code(cntcode);
 }
 
 s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
 {
-	int ret = 0;
-	u32 param_buf[1] = {0};
-	struct rtw_country_code_table *tab = (struct rtw_country_code_table *)rtos_mem_zmalloc(sizeof(struct rtw_country_code_table));
-
-	if ((pinfo == NULL) || (tab == NULL)) {
-		return -1;
-	}
-
-	param_buf[0] = (u32)tab;
-	DCache_CleanInvalidate((u32)tab, sizeof(struct rtw_country_code_table));
-	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_GET_COUNTRY_CODE, param_buf, 1);
-	DCache_Invalidate((u32)tab, sizeof(struct rtw_country_code_table));
-	memcpy(pinfo, tab, sizeof(struct rtw_country_code_table));
-
-	if (tab) {
-		rtos_mem_free((u8 *)tab);
-	}
-
-	return ret;
-}
-
-int wifi_set_chplan(u8 chplan)
-{
-	int ret = 0;
-	u32 param_buf[1];
-	param_buf[0] = (u32)chplan;
-
-	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_CHPLAN, param_buf, 1);
-	return ret;
+	return wifi_get_regd_info(pinfo);
 }
 
 s32 wifi_get_channel_list(struct rtw_channel_list *ch_list)

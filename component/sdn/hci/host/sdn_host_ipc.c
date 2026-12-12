@@ -200,14 +200,16 @@ void sdn_disable(void)
 	sdn_host_ipc_rx_deinit();
 }
 
-void sdn_add_protocol(uint8_t protocol)
+void sdn_add_protocol(uint8_t protocol, uint8_t sub)
 {
-	sdn_h2c(SDN_INTF_CTRL, SDN_INTF_CTRL_PROTO_ADD, &protocol, sizeof(uint8_t));
+	uint8_t param[2] = {protocol, sub};
+	sdn_h2c(SDN_INTF_CTRL, SDN_INTF_CTRL_PROTO_ADD, param, 2);
 }
 
-void sdn_remove_protocol(uint8_t protocol)
+void sdn_remove_protocol(uint8_t protocol, uint8_t sub)
 {
-	sdn_h2c(SDN_INTF_CTRL, SDN_INTF_CTRL_PROTO_REMOVE, &protocol, sizeof(uint8_t));
+	uint8_t param[2] = {protocol, sub};
+	sdn_h2c(SDN_INTF_CTRL, SDN_INTF_CTRL_PROTO_REMOVE, param, 2);
 }
 
 #ifdef CONFIG_MP_INCLUDED

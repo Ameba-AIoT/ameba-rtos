@@ -707,8 +707,14 @@ uint16_t rtk_bt_le_gap_scan_info_filter(rtk_bt_le_scan_info_filter_param_t *p_sc
 		return RTK_BT_ERR_POINTER_INVALID;
 	}
 
-	if (p_scan_info->enable && p_scan_info->len && !p_scan_info->p_filter) {
-		return RTK_BT_ERR_POINTER_INVALID;
+	if (p_scan_info->enable) {
+		if ((p_scan_info->len + p_scan_info->offset) > RTK_BT_LE_MAX_ADV_DATA_LEN) {
+			return RTK_BT_ERR_PARAM_INVALID;
+		}
+
+		if (p_scan_info->len && !p_scan_info->p_filter) {
+			return RTK_BT_ERR_POINTER_INVALID;
+		}
 	}
 
 	ret = rtk_bt_send_cmd(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_ACT_SCAN_INFO_FILTER,
@@ -1661,8 +1667,7 @@ uint16_t rtk_bt_le_gap_conn_cte_rx_stop(uint16_t conn_handle)
 	rtk_bt_le_gap_conn_cte_rx_t stop = {
 		.conn_handle = conn_handle,
 		.enable = false,
-		NULL,
-		NULL
+		.p_rx_param = NULL
 	};
 
 	ret = rtk_bt_send_cmd(RTK_BT_LE_GP_GAP,

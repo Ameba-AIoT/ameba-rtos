@@ -37,8 +37,8 @@ slave's GND connect to master's GND
   - slave's `GND` connect to master's `GND`
 
 * On RTL8735C
-  - slave's `SDA (_PF_3)` connect to master's `SDA`
-  - slave's `SCL (_PF_2)` connect to master's `SCL`
+  - slave's `SDA (_PF_1)` connect to master's `SDA`
+  - slave's `SCL (_PF_0)` connect to master's `SCL`
   - slave's `GND` connect to master's `GND`
 
 # SW Configuration

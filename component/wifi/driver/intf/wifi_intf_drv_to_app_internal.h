@@ -146,6 +146,10 @@ struct rtw_crypt_info {
 	u8 device_id : 5;       /**<  tx_raw: Flag for no linked peer, and will be converted to camid when force_cam_entry = 1. */
 	u8 force_cam_entry : 1; /**<  tx_raw must set force_cam_entry = 1. Upper layer direct set specified cam entry, not dependent on 4 way or stainfo. */
 	u8 rpt_mode : 1;
+#ifdef CONFIG_80211BE_MLO
+	u8 link_valid : 1;      /**<  MLO group key (GTK / IGTK) of one link, link_id is valid. */
+	u8 link_id : 4;         /**<  MLO link id of the group key. */
+#endif
 };
 
 /**
@@ -169,6 +173,9 @@ struct wpa_sae_param_t {
 	u8					h2e;  /**< A flag indicating the use of Hash-to-Element (H2E) optimization in SAE. */
 	u8					sae_reauth_limit;
 	u8					rsn_auth_key_mgmt[4];
+#ifdef CONFIG_80211BE_MLO
+	u8					mlo;
+#endif
 };
 
 /**
@@ -441,6 +448,29 @@ enum nan_cmd_type {
 struct rtw_edcca_param_t {
 	unsigned int edcca_mode; /**< 0: normal; 1: ETSI; 2 Janpan; 9: Disable */
 	int edcca_th; /**< EDCCA threshold, unit is dBm, the scope is [-128, 127], and the minimum step is 1.*/
+};
+
+/**
+ * @brief  Country code and channel plan read from efuse.
+ */
+struct rtw_efuse_regd {
+	u8 country_code[2]; /**< Country code, 0xff 0xff if not programmed. */
+	u8 channel_plan;    /**< Channel plan code. */
+	u8 rsvd;            /**< Reserved. */
+};
+
+/**
+ * @brief  Regulatory domain to apply.
+ */
+struct rtw_regd_info {
+	u8 country_code[2];     /**< Country code, 0xff 0xff if set by channel plan. */
+	u8 channel_plan;        /**< Channel plan code. */
+	u8 pwr_lmt;             /**< Tx power limit index. */
+	u8 index_5g;            /**< 5G channel plan index. */
+	u8 by_chplan;           /**< 1: set by channel plan. */
+	u8 rsvd[2];             /**< Reserved. */
+	u16 chan_bitmap[4];     /**< Channel bitmap of 2G / 5G_LOW / 5G_MID / 5G_HIGH. */
+	u16 passive_bitmap[4];  /**< Passive scan channel bitmap, same layout as chan_bitmap. */
 };
 
 /**

@@ -61,6 +61,7 @@
 #define BT_HCI_ERROR_PACKET_TOO_LONG                            0x45
 #define BT_HCI_ERROR_TOO_LATE                                   0x46
 #define BT_HCI_ERROR_TOO_EARLY                                  0x47
+#define BT_HCI_ERROR_INSUFFICIENT_CHANNEL						0x48
 
 
 /*============================ HCI SUPPORTED COMMANDS DEFINE ===================*/
@@ -1841,6 +1842,7 @@ struct bt_hci_cp_le_set_procedure_parameters {
 	uint8_t  snr_control_reflector;
 } __attribute__((packed));
 
+
 #define BT_HCI_OP_LE_CS_PROCEDURE_ENABLE BT_OP(BT_OGF_LE, 0x0094) /* 0x2094 */
 
 #define BT_HCI_OP_LE_CS_PROCEDURES_DISABLED 0x00
@@ -2536,6 +2538,16 @@ struct bt_hci_evt_le_enhanced_connection_complete {
 	uint16_t latency;
 	uint16_t supversion_timeout;
 	uint8_t clock_accuracy;
+} __attribute__((packed));
+
+/* Core Spec 6.3, Vol 4, Part E, 7.7.65.10: v1 followed by Advertising_Handle and Sync_Handle */
+#define BT_HCI_EVT_LE_ENHANCED_CONNECTION_COMPLETE_V2   0x29
+#define BT_HCI_ADV_HANDLE_NONE                          0xFF
+#define BT_HCI_SYNC_HANDLE_NONE                         0xFFFF
+struct bt_hci_evt_le_enhanced_connection_complete_v2 {
+	struct bt_hci_evt_le_enhanced_connection_complete v1;
+	uint8_t adv_handle;
+	uint16_t sync_handle;
 } __attribute__((packed));
 
 #define BT_HCI_EVT_LE_DIRECT_ADV_REPORT         0x0B

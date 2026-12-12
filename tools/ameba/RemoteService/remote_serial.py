@@ -7,6 +7,7 @@
 import socket
 import json
 import threading
+import time
 import base64
 from typing import Optional, Dict, Any
 from serial.serialutil import SerialException, SerialTimeoutException
@@ -30,10 +31,21 @@ class RemoteSerial:
         self.port = port
         self.baudrate = baudrate
         self.source = source
+        # USB vendor ID reported by the server on open (None: not a USB port); stays
+        # unknown with an old server that does not report it
+        self.vid_known = False
+        self.vid: Optional[int] = None
 
         # Core state variables
         self.tcp_socket: Optional[socket.socket] = None
-        self.receive_buffer = b""  # Binary receive buffer
+        self.receive_buffer = bytearray()  # Binary receive buffer, guarded by rx_cond
+        # Filled by the receive thread and drained by the caller thread: the lock keeps bytes from being lost
+        # between the two, and the notify wakes read_wait() at once instead of a sleep polling
+        self.rx_cond = threading.Condition()
+        # Optional server features reported by query_version, e.g. "write_queue" (queue_write/queue_reset)
+        self.features = []
+        # Set by a serial_data the server sent when it stopped its write queue, guarded by rx_cond
+        self.queue_stopped = False
         self.receive_thread: Optional[threading.Thread] = None
         self.is_open = False  # Whether serial is open (TCP connected + serial command succeeds)
         self.response_event = threading.Event()  # Command response synchronization event
@@ -109,6 +121,8 @@ class RemoteSerial:
                 break
 
         self.is_open = False
+        with self.rx_cond:
+            self.rx_cond.notify_all()
         if self.tcp_socket:
             self.tcp_socket.close()
         self.logger.info(f"[RemoteSerial][{self.port}] Receive thread exited")
@@ -142,7 +156,11 @@ class RemoteSerial:
 
                 try:
                     raw_data = base64.b64decode(base64_data, validate=True)
-                    self.receive_buffer += raw_data
+                    with self.rx_cond:
+                        self.receive_buffer += raw_data
+                        if msg.get("queue_stopped"):
+                            self.queue_stopped = True
+                        self.rx_cond.notify_all()
                 except base64.binascii.Error as e:
                     self.logger.error(f"[RemoteSerial][{self.port}] Base64 decode failed: {str(e)}, data: {base64_data[:100]}...")
 
@@ -222,10 +240,11 @@ class RemoteSerial:
                 raise SerialException(f"[RemoteSerial][{self.port}] Remote serial query version not supported: Please update the latest from: {latest_url}")
             else:
                 report_version = resp.get("version")
-                self.logger.debug(f"[RemoteSerial][{self.port}] query version: {report_version}")
-                if not isVersionLatest(report_version, version):
+                self.features = resp.get("features") or []
+                self.logger.debug(f"[RemoteSerial][{self.port}] query version: {report_version}, features: {self.features}")
+                if not isVersionLatest(report_version, min_compatible_version):
                     self.logger.debug(f"[RemoteSerial][{self.port}] query version not matched")
-                    raise SerialException(f"[RemoteSerial][{self.port}] Remote serial query version[{report_version}] older than latest version[{version}]:  Please update the latest from: {latest_url}")
+                    raise SerialException(f"[RemoteSerial][{self.port}] Remote serial query version[{report_version}] older than minimum version[{min_compatible_version}]:  Please update the latest[{version}] from: {latest_url}")
             self.is_open = False
         except Exception as e:
             self.close()
@@ -260,6 +279,8 @@ class RemoteSerial:
 
             # set is_open and start receive thread
             self.is_open = True
+            self.vid_known = "vid" in resp
+            self.vid = resp.get("vid")
 
             self.logger.debug(f"[RemoteSerial][{self.port}] Remote serial port opened successfully (baudrate: {self.baudrate})")
         except Exception as e:
@@ -293,7 +314,9 @@ class RemoteSerial:
             self.logger.error(f"[RemoteSerial][{self.port}] Send close command exception: {str(e)}")
 
         self.is_open = False
-        self.receive_buffer = b""
+        with self.rx_cond:
+            self.receive_buffer.clear()
+            self.rx_cond.notify_all()
 
         # Close TCP socket if requested
         if close_tcp and self.tcp_socket:
@@ -333,6 +356,58 @@ class RemoteSerial:
         except Exception as e:
             raise SerialException(f"[RemoteSerial][{self.port}] Write exception: {str(e)}")
 
+    @property
+    def supports_write_queue(self) -> bool:
+        return "write_queue" in self.features
+
+    @property
+    def supports_write_queue_ack(self) -> bool:
+        """The server takes the ACK byte of a queued frame from queue_write, see queue_write(ack)"""
+        return "write_queue_ack" in self.features
+
+    def queue_write(self, data: bytes, ack: Optional[int] = None):
+        """
+        Queue a frame on the server without waiting for any reply: the server writes it once the frame
+        before is answered with its ACK byte, so the ACK does not need a round trip to this client before the
+        next frame goes out. A frame answered otherwise stops the queue, see queue_read_response()
+        :param ack: ACK byte of this frame, the floader ACK (0xB0) if None. Needs supports_write_queue_ack.
+        """
+        if not self.is_open:
+            raise SerialException(f"[RemoteSerial][{self.port}] Queue write failed: serial not open")
+        cmd = {"type": "queue_write", "port": self.port, "data": base64.b64encode(data).decode('utf-8')}
+        if ack is not None:
+            cmd["ack"] = ack
+        self.tcp_socket.sendall((json.dumps(cmd) + "\n").encode('utf-8'))
+
+    def queue_read_response(self, timeout: float):
+        """
+        Wait for the response byte of the oldest queued frame
+        :return: (byte, stopped): byte is None if none came in timeout, or if the server stopped its queue
+                 (then the frames queued after the last response were dropped and must be resent)
+        """
+        deadline = time.monotonic() + timeout
+        with self.rx_cond:
+            while self.is_open and not self.receive_buffer and not self.queue_stopped:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.rx_cond.wait(remaining)
+            if not self.is_open:
+                raise SerialException(f"[RemoteSerial][{self.port}] Read failed: serial not open")
+            if self.receive_buffer:
+                byte = self.receive_buffer[0]
+                del self.receive_buffer[:1]
+                return byte, self.queue_stopped
+            return None, self.queue_stopped
+
+    def queue_reset(self):
+        """Drop the frames queued on the server and restart its write queue"""
+        resp = self._send_command({"type": "queue_reset", "port": self.port}, timeout=5.0)
+        with self.rx_cond:
+            self.queue_stopped = False
+        if not resp.get("success", False):
+            raise SerialException(f"[RemoteSerial][{self.port}] Queue reset failed: {resp.get('message', 'Unknown error')}")
+
     def read(self, size: int = 1) -> bytes:
         """
         Read specified length of binary data from receive buffer
@@ -343,12 +418,35 @@ class RemoteSerial:
             raise SerialException(f"[RemoteSerial][{self.port}] Read failed: serial not open")
 
         # Get data from buffer
-        read_data = self.receive_buffer[:size]
-        self.receive_buffer = self.receive_buffer[size:]
+        with self.rx_cond:
+            read_data = bytes(self.receive_buffer[:size])
+            del self.receive_buffer[:size]
+            left = len(self.receive_buffer)
         self.logger.debug(
             f"[RemoteSerial][{self.port}] Read data - "
-            f"Requested: {size}B, Read: {len(read_data)}B, Buffer left: {len(self.receive_buffer)}B"
+            f"Requested: {size}B, Read: {len(read_data)}B, Buffer left: {left}B"
         )
+        return read_data
+
+    def read_wait(self, size: int, timeout: float) -> bytes:
+        """
+        Wait until size bytes are received or timeout, then read like read(): woken by the receive thread
+        as soon as data comes, unlike a read() polling with sleep (about 1.6ms or even 15ms per sleep on Windows)
+        :param size: length to read (bytes)
+        :param timeout: max wait time (seconds); on Windows a wait without data may last up to ~16ms longer
+        :return: binary data read (less than size on timeout)
+        """
+        deadline = time.monotonic() + timeout
+        with self.rx_cond:
+            while self.is_open and len(self.receive_buffer) < size:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.rx_cond.wait(remaining)
+            if not self.is_open:
+                raise SerialException(f"[RemoteSerial][{self.port}] Read failed: serial not open")
+            read_data = bytes(self.receive_buffer[:size])
+            del self.receive_buffer[:size]
         return read_data
 
     def inWaiting(self) -> int:
@@ -358,15 +456,16 @@ class RemoteSerial:
         """
         if not self.is_open:
             raise SerialException(f"[RemoteSerial][{self.port}] Read failed: serial not open")
-        waiting = len(self.receive_buffer)
-        return waiting
+        with self.rx_cond:
+            return len(self.receive_buffer)
 
     def flushInput(self):
         """
         Clear receive buffer (local only, no server interaction)
         """
-        old_len = len(self.receive_buffer)
-        self.receive_buffer = b""
+        with self.rx_cond:
+            old_len = len(self.receive_buffer)
+            self.receive_buffer.clear()
         self.logger.debug(f"[RemoteSerial][{self.port}] Cleared receive buffer - old length: {old_len}B")
 
     def flushOutput(self):

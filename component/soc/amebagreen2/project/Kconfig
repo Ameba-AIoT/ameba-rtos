@@ -254,6 +254,17 @@ menu "CONFIG WHC INTF"
               Device-side mDNS offload, hidden for now. Once the host enables it at
               runtime no RX packet reaches the host at all, so the host side must
               drive it (WHC_API_WAR_OFFLOAD_CTRL + WHC_API_WAR_SET_MDNS_PARA).
+        config WHC_ETH
+            bool "Support WHC Ethernet data path over USB"
+            depends on WHC_DEV_MENU && WHC_INTF_USB
+            default n
+            select ETHERNET
+            help
+              Tunnel Ameba EMAC frames over the WHC USB transport to the
+              Linux host, presenting as a standalone eth0 netdev on the host.
+              The frames use dedicated endpoints (EP3 BULK OUT / EP2 BULK IN).
+              Reuses the component/ethernet EMAC driver; the device does not
+              run lwIP for the bridged traffic.
         endmenu
 
         choice

@@ -9,6 +9,8 @@ class RtSettings():
     MIN_ROM_BOOT_DELAY_IN_MILLISECOND = 50
     MIN_USB_ROM_BOOT_DELAY_IN_MILLISECOND = 200
     MIN_USB_FLOADER_BOOT_DELAY_IN_MILLISECOND = 200
+    # Values of Handshake (--handshake): the device state tried first when entering download mode
+    HANDSHAKE_STATES = ("app", "rom", "download", "floader")
 
     def __init__(self, **kwargs):
         # Settings.json is split into two sections:
@@ -50,7 +52,18 @@ class RtSettings():
         self.auto_switch_to_download_mode_with_dtr_rts_file = _c("AutoSwitchToDownloadModeWithDtrRtsTimingFile", "Reburn.cfg")
         self.auto_reset_device_with_dtr_rts_file = _c("AutoResetDeviceWithDtrRtsTimingFile", "Reset.cfg")
         self.serial_initial_read_timeout_in_second = round(_c("SerialInitialReadTimeoutInMillisecond", 20) / 1000, 2)
-        self.rom_check_alive_timeout_in_second = round(_c("RomCheckAliveTimeoutMilliSeconds", 1000) / 1000, 2)
+        self.rom_check_alive_timeout_in_second = round(_c("RomCheckAliveTimeoutMilliSeconds", 200) / 1000, 2)
+        # Time to keep retrying to enter download mode (ROM handshake -> ESC + reboot uartburn ->
+        # floader SENSE, with the DTR/RTS timing on UART) after the first round fails, e.g. for a
+        # JIG pressed down after the download is started. 0 (default): no retry, as before.
+        self.enter_download_mode_retry_timeout_in_second = round(
+            max(int(_c("EnterDownloadModeRetryTimeoutInMillisecond", 0)), 0) / 1000, 3)
+        # Device state tried first when entering download mode, so that its handshake does not wait
+        # for the timeouts of the other states: app (APP shell), rom (empty flash, ESC + reboot uartburn),
+        # download (ROM download mode, NAK) or floader (SENSE). When it fails, all the states are
+        # probed in the former order. rom by default: an empty flash on the production line.
+        handshake = str(_c("Handshake", "rom")).lower()
+        self.handshake = handshake if handshake in self.HANDSHAKE_STATES else "rom"
         self.watchdog_timeout_in_second = float(_c("WatchdogTimeoutInSeconds", 1200))
 
         # PostProcess is shared: CLI writes "NONE"/"RESET", GUI uses "NONE"/"INDICATION"/"RESET"/"BOOT"
@@ -111,6 +124,8 @@ class RtSettings():
                 "WriteResponseTimeoutInMillisecond": int(self.write_response_timeout_in_second * 1000),
                 "FloaderBootDelayInMillisecond": int(self.floader_boot_delay_in_second * 1000),
                 "RomCheckAliveTimeoutMilliSeconds": int(self.rom_check_alive_timeout_in_second * 1000),
+                "EnterDownloadModeRetryTimeoutInMillisecond": int(round(self.enter_download_mode_retry_timeout_in_second * 1000)),
+                "Handshake": self.handshake,
                 "WatchdogTimeoutInSeconds": self.watchdog_timeout_in_second,
                 "AutoSwitchToDownloadModeWithDtrRts": self.auto_switch_to_download_mode_with_dtr_rts,
                 "AutoSwitchToDownloadModeWithDtrRtsFirst": self.auto_switch_to_download_mode_with_dtr_rts_first,

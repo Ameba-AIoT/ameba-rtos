@@ -125,6 +125,7 @@ if(CONFIG_WHC_HOST AND NOT CONFIG_WHC_INTF_IPC)
             whc_host_rtos/whc_host_api.c
             whc_host_rtos/whc_host_api_basic.c
             whc_host_rtos/whc_host_api_ext.c
+            whc_host_rtos/whc_host_regd.c
         )
     endif()
 endif()
@@ -144,6 +145,12 @@ if(CONFIG_WHC_DEV)
         ameba_list_append(private_sources
             whc_dev/usb/whc_usb_dev.c
         )
+        if(CONFIG_WHC_ETH)
+            ameba_list_append(private_sources
+                whc_dev/whc_dev_eth.c
+                whc_dev/usb/whc_dev_eth_usb.c
+            )
+        endif()
         set(target_name wifi_whc_usb_dev)
     elseif(CONFIG_WHC_INTF_UART)
         ameba_list_append(private_sources
@@ -190,6 +197,7 @@ elseif(CONFIG_WHC_HOST)
             whc_host_rtos/ipc/whc_ipc_host_api_basic.c
             whc_host_rtos/ipc/whc_ipc_host_api_ext.c
             whc_host_rtos/ipc/whc_ipc_host_msg_queue.c
+            whc_host_rtos/whc_host_regd.c
         )
         ameba_list_append(release_sources
             whc_host_rtos/ipc/whc_ipc_host_rom_to_flash.c

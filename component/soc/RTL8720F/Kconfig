@@ -125,8 +125,6 @@ menu "CONFIG FUNCTION TEST"
         bool "FTL_Verify_Mode"
         config ADC_VERIFY
         bool "ADC_Verify_Mode"
-        config CAPTOUCH_VERIFY
-        bool "CapTouch_Verify_Mode"
         config SDIO_DEVICE_VERIFY
         bool "SDIO_DEVICE_Verify_Mode"
         config CHIP_RST_VERIFY

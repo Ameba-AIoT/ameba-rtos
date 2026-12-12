@@ -12,6 +12,12 @@
 #define OUI_REALTEK 0x00E04C
 
 #ifdef NAN_CUSTOMER_NANDOW
+
+/* customer cmd: {u8 cmd_id; u8 cmd_type; u32 para_len; para} */
+#define NANDOW_PARA_OFS		8
+#define NANDOW_COUNTRY_CODE	32
+#define NANDOW_TYPE_SET		BIT(1)
+
 /* NAN event IDs */
 enum rtw_nan_event_id {
 	RTW_NAN_EVT_NAN_CLUSTER_CHANGED                = 1,   // NAN cluster changed

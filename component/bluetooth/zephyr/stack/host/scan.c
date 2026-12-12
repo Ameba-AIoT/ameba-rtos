@@ -31,7 +31,10 @@ LOG_MODULE_REGISTER(bt_scan);
 
 static bt_le_scan_cb_t *scan_dev_found_cb;
 static sys_slist_t scan_cbs = SYS_SLIST_STATIC_INIT(&scan_cbs);
-
+#if ZEPHYR_RTK_PATCH
+static struct bt_le_scan_info_filter scan_info_filter = {0};
+static uint8_t scan_info_filter_data[BT_LE_SCAN_INFO_FILTER_MAX_LEN];
+#endif
 #if defined(CONFIG_BT_EXT_ADV)
 /* A buffer used to reassemble advertisement data from the controller. */
 NET_BUF_SIMPLE_DEFINE(ext_scan_buf, CONFIG_BT_EXT_SCAN_BUF_SIZE);
@@ -482,7 +485,23 @@ static uint8_t get_adv_props_legacy(uint8_t evt_type)
 		return 0;
 	}
 }
+#if ZEPHYR_RTK_PATCH
+static bool bt_le_filter_adv_report_by_scan_info_filter(const struct bt_le_scan_info_filter *filter,
+							struct net_buf_simple *buf, uint16_t len)
+{
+	uint16_t avail = MIN(buf->len, len);
 
+	if (!filter->enable || !filter->len) {
+		return true;
+	}
+
+	if ((uint16_t)filter->offset + filter->len > avail) {
+		return false;
+	}
+
+	return memcmp(filter->p_filter, buf->data + filter->offset, filter->len) == 0;
+}
+#endif
 static void le_adv_recv(const bt_addr_le_t *addr, struct bt_le_scan_recv_info *info,
 			struct net_buf_simple *buf, uint16_t len)
 {
@@ -528,10 +547,8 @@ static void le_adv_recv(const bt_addr_le_t *addr, struct bt_le_scan_recv_info *i
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&scan_cbs, listener, next, node) {
 		if (listener->recv) {
 			net_buf_simple_save(buf, &state);
-
 			buf->len = len;
 			listener->recv(info, buf);
-
 			net_buf_simple_restore(buf, &state);
 		}
 	}
@@ -1512,6 +1529,11 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 		adv_info.adv_type = evt->evt_type;
 #if ZEPHYR_RTK_PATCH
 		adv_info.is_ext = false;
+		/* Drop the whole report if it does not match the scan info filter */
+		if (!bt_le_filter_adv_report_by_scan_info_filter(&scan_info_filter, &buf->b, evt->length)) {
+			net_buf_pull(buf, evt->length + sizeof(adv_info.rssi));
+			continue;
+		}
 #else
 		adv_info.adv_props = get_adv_props_legacy(evt->evt_type);
 #endif
@@ -1561,6 +1583,42 @@ static bool valid_le_scan_param(const struct bt_le_scan_param *param)
 
 	return true;
 }
+
+#if ZEPHYR_RTK_PATCH
+int bt_set_scan_info_filter(const struct bt_le_scan_info_filter *param)
+{
+	if (!param) {
+		return -EINVAL;
+	}
+
+	/* Disabling must always succeed, so the parameters are only validated when enabling */
+	if (param->enable) {
+		if ((param->len + param->offset) > BT_LE_SCAN_INFO_FILTER_MAX_LEN) {
+			return -EINVAL;
+		}
+
+		if (param->len && !param->p_filter) {
+			return -EINVAL;
+		}
+	}
+
+	/* Disable first so that the RX thread never sees a half updated filter */
+	scan_info_filter.enable = false;
+
+	if (param->enable && param->len) {
+		memcpy(scan_info_filter_data, param->p_filter, param->len);
+		scan_info_filter.p_filter = scan_info_filter_data;
+	} else {
+		scan_info_filter.p_filter = NULL;
+	}
+
+	scan_info_filter.offset = param->offset;
+	scan_info_filter.len = param->len;
+	scan_info_filter.enable = param->enable;
+
+	return 0;
+}
+#endif
 
 int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
 {

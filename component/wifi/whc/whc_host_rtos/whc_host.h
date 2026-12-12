@@ -13,6 +13,7 @@
 /* -------------------------------- Includes -------------------------------- */
 #include "rtw_inic_common.h"
 #include "whc_host_api.h"
+#include "whc_host_regd.h"
 
 #ifdef CONFIG_WHC_INTF_SPI
 #include "whc_spi_host.h"

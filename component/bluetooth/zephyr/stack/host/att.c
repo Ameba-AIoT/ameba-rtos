@@ -3635,8 +3635,13 @@ int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
 }
 
 #if defined(CONFIG_BT_EATT_AUTO_CONNECT)
+#if ZEPHYR_RTK_PATCH
+static void eatt_auto_connect(struct bt_conn *conn, bt_security_t level,
+			 					uint16_t err)
+#else
 static void eatt_auto_connect(struct bt_conn *conn, bt_security_t level,
 			      enum bt_security_err err)
+#endif
 {
 	int eatt_err;
 

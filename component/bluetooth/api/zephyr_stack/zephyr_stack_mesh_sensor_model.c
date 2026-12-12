@@ -255,7 +255,7 @@ static int sensor_status_internal(const struct bt_mesh_model *model,
 				pformat.format = 1;
 				pformat.length = pinfo->sensors[i].sensor_raw_data_len - 1;
 				pformat.property_id = pinfo->sensors[i].descriptor.property_id;
-				net_buf_simple_add_mem(&pmsg, &pformat, sizeof(sensor_formata_t));
+				net_buf_simple_add_mem(&pmsg, &pformat, sizeof(sensor_formatb_t));
 			}
 
 			p_get_data.property_id = pinfo->sensors[i].descriptor.property_id;
@@ -466,8 +466,7 @@ static int sensor_srv_column_get(const struct bt_mesh_model *model,
 {
 	uint16_t property_id = net_buf_simple_pull_le16(buf);
 	if (property_id != 0) {
-		rtk_bt_mesh_sensor_server_get_column_t p_get_data;
-		memset(&p_get_data, 0, sizeof(rtk_bt_mesh_sensor_server_get_column_t));
+		rtk_bt_mesh_sensor_server_get_column_t p_get_data = {};
 		p_get_data.property_id = property_id;
 		p_get_data.raw_value_x_len = buf->len;
 		p_get_data.raw_value_x = buf->data;
@@ -508,8 +507,7 @@ static int sensor_srv_series_get(const struct bt_mesh_model *model,
 {
 	uint16_t property_id = net_buf_simple_pull_le16(buf);
 	if (property_id != 0) {
-		rtk_bt_mesh_sensor_server_get_series_t p_get_data;
-		memset(&p_get_data, 0, sizeof(rtk_bt_mesh_sensor_server_get_series_t));
+		rtk_bt_mesh_sensor_server_get_series_t p_get_data = {};
 		p_get_data.property_id = property_id;
 		if (buf->len > 0) {
 			p_get_data.raw_value_x_len = buf->len / 2;
@@ -623,7 +621,7 @@ int sensor_status_publish(const struct bt_mesh_model *model)
 			pformat.format = 1;
 			pformat.length = pinfo->sensors[i].sensor_raw_data_len - 1;
 			pformat.property_id = pinfo->sensors[i].descriptor.property_id;
-			net_buf_simple_add_mem(&pmsg, &pformat, sizeof(sensor_formata_t));
+			net_buf_simple_add_mem(&pmsg, &pformat, sizeof(sensor_formatb_t));
 		}
 
 		p_get_data.property_id = pinfo->sensors[i].descriptor.property_id;
@@ -1084,7 +1082,7 @@ static int sensor_setup_srv_cadence_get(const struct bt_mesh_model *model,
 	// uint16_t len = LE_TO_U16(&cadence_value[0]);
 	/****dump cadence data to p_data*****/
 	/*reserve 2 bytes to store msg length for ipc and direct calling*/
-	rtk_bt_mesh_sensor_cadence_t cadence_transfer;
+	rtk_bt_mesh_sensor_cadence_t cadence_transfer = {};
 	if (LE_TO_U16(&cadence_value[0]) != 0) {
 		BT_LOGD("Get cadence len %d \r\n", LE_TO_U16(&cadence_value[0]));
 		cadence_transfer.raw_value_len = cadence_value[2];
@@ -1394,7 +1392,7 @@ static int sensor_setup_srv_setting_set(const struct bt_mesh_model *model,
 {
 	uint16_t property_id;
 	uint16_t setting_property_id;
-	if (buf->len > 4) {
+	if (buf->len >= 4) {
 		property_id = LE_TO_U16(buf->data);
 		setting_property_id = LE_TO_U16(&buf->data[2]);
 	}
@@ -1420,9 +1418,9 @@ const struct bt_mesh_model_op sensor_setup_srv_op[] = {
 	{ OP_SENSOR_CADENCE_SET,       BT_MESH_LEN_MIN(4),   sensor_setup_srv_cadence_set },
 	{ OP_SENSOR_CADENCE_SET_UNACK, BT_MESH_LEN_MIN(4),   sensor_setup_srv_cadence_set_unack },
 	{ OP_SENSOR_SETTINGS_GET,      BT_MESH_LEN_MIN(2),   sensor_setup_srv_settings_get },
-	{ OP_SENSOR_SETTING_GET,       BT_MESH_LEN_MIN(2),   sensor_setup_srv_setting_get },
-	{ OP_SENSOR_SETTING_SET,       BT_MESH_LEN_MIN(2),   sensor_setup_srv_setting_set },
-	{ OP_SENSOR_SETTING_SET_UNACK, BT_MESH_LEN_MIN(2),   sensor_setup_srv_setting_set_unack },
+	{ OP_SENSOR_SETTING_GET,       BT_MESH_LEN_EXACT(4), sensor_setup_srv_setting_get },
+	{ OP_SENSOR_SETTING_SET,       BT_MESH_LEN_MIN(4),   sensor_setup_srv_setting_set },
+	{ OP_SENSOR_SETTING_SET_UNACK, BT_MESH_LEN_MIN(4),   sensor_setup_srv_setting_set_unack },
 	BT_MESH_MODEL_OP_END,
 };
 
@@ -1571,8 +1569,11 @@ static int sensor_cli_cadence_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	rtk_bt_mesh_sensor_client_status_cadence_t status_data = {ctx->addr, 0, FALSE, NULL};
-	rtk_bt_mesh_sensor_cadence_t cadence;
+	rtk_bt_mesh_sensor_cadence_t cadence = {};
 	if (buf->len > 2) {
+		if (buf->len < 4) {
+			return -1;
+		}
 		status_data.property_id = net_buf_simple_pull_le16(buf);
 		status_data.flag = TRUE;
 		uint8_t divisor_trigger = net_buf_simple_pull_u8(buf);
@@ -1675,7 +1676,7 @@ static int sensor_cli_setting_status(const struct bt_mesh_model *model,
 	rtk_bt_mesh_sensor_client_status_setting_t status_data = {ctx->addr, 0, 0, FALSE, NULL};
 	status_data.property_id = net_buf_simple_pull_le16(buf);
 	status_data.setting_property_id = net_buf_simple_pull_le16(buf);
-	rtk_bt_mesh_sensor_setting_t setting;
+	rtk_bt_mesh_sensor_setting_t setting = {};
 	if (buf->len) {
 		status_data.flag = TRUE;
 		setting.setting_property_id = status_data.setting_property_id;
@@ -1872,7 +1873,7 @@ uint16_t bt_mesh_sensor_client_model_act_handle(rtk_bt_cmd_t *p_cmd)
 	}
 	case RTK_BT_MESH_SENSOR_CADENCE_CLIENT_MODEL_SET: {
 		rtk_bt_mesh_sensor_cadence_set_t *sensor_cad_set = (rtk_bt_mesh_sensor_cadence_set_t *)p_cmd->param;
-		rtk_bt_mesh_sensor_cadence_t cadence;
+		rtk_bt_mesh_sensor_cadence_t cadence = {};
 		cadence.fast_cadence_period_divisor = sensor_cad_set->fast_cadence_period_divisor;
 		cadence.status_trigger_type = sensor_cad_set->status_trigger_type;
 		cadence.raw_value_len = sensor_cad_set->raw_value_len;

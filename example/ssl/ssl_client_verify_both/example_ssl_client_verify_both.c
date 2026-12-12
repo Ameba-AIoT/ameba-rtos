@@ -194,7 +194,11 @@ static void example_ssl_client_verify_both_thread(void *param)
 		goto exit;
 	}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	if ((ret = mbedtls_pk_parse_key(&client_pk, (const unsigned char *) test_client_key, strlen((char const *)test_client_key) + 1, NULL, 0)) != 0) {
+#else
 	if ((ret = mbedtls_pk_parse_key(&client_pk, (const unsigned char *) test_client_key, strlen((char const *)test_client_key) + 1, NULL, 0, NULL, NULL)) != 0) {
+#endif
 		RTK_LOGS(NOTAG, RTK_LOG_ERROR, " failed\n  ! mbedtls_pk_parse_key returned %d\n\n", ret);
 		goto exit;
 	}

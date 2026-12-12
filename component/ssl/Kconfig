@@ -14,11 +14,12 @@ menu "CONFIG MbedTLS"
         default n
 
     config MBEDTLS_USE_LEGACY_API
-        bool "Use legacy crypto API instead of PSA API" if RTL8720F || AMEBAGREEN2
+        bool "Use legacy crypto API instead of PSA API" if RTL8720F || RLE1509 || AMEBAGREEN2
         default y
         help
           Upper-layer modules call mbedtls_aes/sha/ecdsa/ctr_drbg... legacy API.
           Disable it to switch those modules to PSA API (psa_crypto_init is called at boot).
+          Must match the mbedTLS version: y for 3.6.x, n for 4.x (enforced by #error in mbedtls/config.h).
 
     config MBEDTLS_SSL_IN_CONTENT_LEN_MENU
         depends on MBEDTLS_ENABLED_MENU

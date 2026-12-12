@@ -132,6 +132,7 @@ static psa_status_t rtk_aead_one_shot(const psa_key_attributes_t *attributes,
 	rtk_psa_aead_operation_t operation;
 	psa_status_t status;
 	size_t out_length = 0;
+	size_t fin_length = 0;
 	size_t tag_out_length = 0;
 
 	status = rtk_aead_setup(&operation, attributes, key_buffer, key_buffer_size,
@@ -166,8 +167,12 @@ static psa_status_t rtk_aead_one_shot(const psa_key_attributes_t *attributes,
 		}
 	}
 
-	status = rtk_transparent_aead_finish(&operation, NULL, 0, &out_length,
-										 tag, operation.tag_length, &tag_out_length);
+	/* GCM holds back a trailing partial block until finish(): give it the rest of the output buffer. */
+	status = rtk_transparent_aead_finish(&operation, output + out_length, input_length - out_length,
+										 &fin_length, tag, operation.tag_length, &tag_out_length);
+	if (status == PSA_SUCCESS && out_length + fin_length != input_length) {
+		status = PSA_ERROR_CORRUPTION_DETECTED;
+	}
 
 exit:
 	(void) rtk_transparent_aead_abort(&operation);

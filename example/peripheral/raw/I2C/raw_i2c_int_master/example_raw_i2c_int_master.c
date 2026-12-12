@@ -136,7 +136,7 @@ void i2c_int_task(void)
 	/* I2C HAL Initialization */
 	I2C_Init(i2c_intctrl.I2Cx, &i2C_master);
 
-	InterruptRegister((IRQ_FUN)I2C_ISRHandle, I2C_DEV_TABLE[I2C_MTR_ID].IrqNum, (u32)&i2c_intctrl, 5);
+	InterruptRegister((IRQ_FUN)I2C_ISRHandle, I2C_DEV_TABLE[I2C_MTR_ID].IrqNum, (u32)&i2c_intctrl, INT_PRI_MIDDLE);
 	InterruptEn(I2C_DEV_TABLE[I2C_MTR_ID].IrqNum, 5);
 
 	/* I2C Enable Module */

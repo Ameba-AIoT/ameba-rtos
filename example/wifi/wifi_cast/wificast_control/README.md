@@ -41,7 +41,7 @@ Connect a LED with this GPIO to show the status.
     ```
     wifi_user_config.fast_reconnect_en = 0;
     ```
-2. Build images by command `./build.py -a wificast_control` and download images to board by Ameba Image Tool for both controller and responser.
+2. Build images by command `./ameba.py build -a wificast_control -p` and download images to board by Ameba Image Tool for both controller and responser.
 
 ### Step 3: Run Controller and Responser
 

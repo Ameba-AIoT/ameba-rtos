@@ -45,7 +45,15 @@ int whc_host_nan_cfgvendor_cmd(uint16_t vendor_cmd, const void *data, uint32_t l
 {
 	u32 param_buf[3];
 	void *buf = NULL;
+	const u8 *cmd = (const u8 *)data;
 	int ret;
+
+	/* country table is on host: do the lookup here, no need to forward, device does nothing for this set */
+	if (vendor_cmd == WHC_NAN_VENDOR_CMD_CUSTOMER && cmd && len >= WHC_NAN_CUSTOMER_PARA_OFS + 2 &&
+		cmd[0] == WHC_NAN_CUSTOMER_COUNTRY_CODE && (cmd[1] & WHC_NAN_CUSTOMER_TYPE_SET)) {
+		wifi_set_countrycode((u8 *)&cmd[WHC_NAN_CUSTOMER_PARA_OFS]);
+		return 0;
+	}
 
 	if (data && len) {
 		buf = rtos_mem_zmalloc(len);

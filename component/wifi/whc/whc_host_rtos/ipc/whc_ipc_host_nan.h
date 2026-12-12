@@ -20,6 +20,12 @@
 
 #include <stdint.h>
 
+/* customer vendor cmd: {u8 cmd_id; u8 cmd_type; u32 para_len; para} */
+#define WHC_NAN_VENDOR_CMD_CUSTOMER		0x1905
+#define WHC_NAN_CUSTOMER_PARA_OFS		8
+#define WHC_NAN_CUSTOMER_COUNTRY_CODE	32
+#define WHC_NAN_CUSTOMER_TYPE_SET		BIT(1)
+
 #ifdef CONFIG_WIFI_NAN_HOST_APP
 
 /* forward decl: full type lives in whc_ipc.h (included via rtw_inic_common.h

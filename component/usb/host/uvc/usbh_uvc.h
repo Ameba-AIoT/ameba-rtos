@@ -306,6 +306,8 @@ typedef struct {
 	u8 err_ch0_buf1_fl;
 	u8 err_ch1_buf0_fl;
 	u8 err_ch1_buf1_fl;
+	u8 err_ch0_dma;     /**< Channel 0: CH0_BUF*_DMA_ERR interrupts (buffer overrun or bus error). */
+	u8 err_ch1_dma;     /**< Channel 1: CH1_BUF*_DMA_ERR interrupts (buffer overrun or bus error). */
 } usbh_uvc_err_t;
 #endif
 

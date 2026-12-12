@@ -176,7 +176,7 @@
   * @brief
   * @{
   */
-#define SDIO_BT_BIT_SYSTEM_CPU_RDY_IND ((u24)0x00000001 << 0) /*!< R/W 0x0  Used to indicate that CPU is ready for TRX. Default: 0 This bit is synchronized to CPU_RDY_IND(Offset: 0x87)*/
+#define SDIO_BT_BIT_SYSTEM_CPU_RDY_IND ((u8)0x00000001 << 0) /*!< R/W 0x0  Used to indicate that CPU is ready for TRX. Default: 0 This bit is synchronized to CPU_RDY_IND(Offset: 0x87)*/
 /** @} */
 
 /** @defgroup SPDIO_AHB_DMA_CTRL

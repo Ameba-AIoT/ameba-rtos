@@ -173,17 +173,14 @@ enum WHC_WIFI_H2C_API_ID {
 	WHC_API_WIFI_GET_WIRELESS_MODE				= MISC_API_BASE + 4,
 	WHC_API_WIFI_MSG_TO						= MISC_API_BASE + 5,
 	WHC_API_WIFI_SPEAKER						= MISC_API_BASE + 6,
-	WHC_API_WIFI_SET_CHPLAN					= MISC_API_BASE + 7,
 	WHC_API_WIFI_SET_EDCCA_PARAM				= MISC_API_BASE + 8,
 	WHC_API_WIFI_GET_EDCCA_MODE				= MISC_API_BASE + 9,
-	WHC_API_WIFI_SET_COUNTRY_CODE				= MISC_API_BASE + 10,
-	WHC_API_WIFI_GET_COUNTRY_CODE				= MISC_API_BASE + 11,
+	WHC_API_WIFI_SET_REGD				= MISC_API_BASE + 10,	/* struct rtw_regd_info */
 	WHC_API_WIFI_SET_TX_ADVANCED_CFG			= MISC_API_BASE + 12,
 	WHC_API_WIFI_TSF_SYNC_TO_TARGET				= MISC_API_BASE + 13,
 	WHC_API_WIFI_SET_P1_TO_P0_TSF_OFFSET			= MISC_API_BASE + 14,
 	WHC_API_WIFI_GET_DFS_MASTER					= MISC_API_BASE + 15,
-	WHC_API_WIFI_GET_EFUSE_REGD					= MISC_API_BASE + 16,
-	WHC_API_WIFI_SET_REGD						= MISC_API_BASE + 17,
+	WHC_API_WIFI_GET_EFUSE_REGD					= MISC_API_BASE + 16,	/* struct rtw_efuse_regd */
 
 	/* 0x4001~0x5000 reserved for nan API */
 	WHC_API_NAN_INIT							= NAN_API_BASE + 1,
@@ -241,8 +238,50 @@ enum WHC_WIFI_CTRL_TYPE {
 	WHC_WIFI_EVT_CMD,
 	WHC_WIFI_EVT_MAX,
 
+	/* ETH event segment (0xa5a5a520~0xa5a5a52f), between WiFi and BT, no overlap.
+	 * Must stay below WHC_BT_ID_BASE: some transports classify any event >= it as BT */
+	WHC_ETH_ID_BASE = 0xa5a5a520,
+	WHC_ETH_EVT_XMIT = WHC_ETH_ID_BASE,	/* host->dev: ethernet frame TX */
+	WHC_ETH_EVT_RECV,			/* dev->host: ethernet frame RX */
+	WHC_ETH_EVT_CTRL,			/* host->dev: control command */
+	WHC_ETH_EVT_STATUS,			/* dev->host: status notify */
+	WHC_ETH_EVT_MAX,
+
 	WHC_BT_EVT_BASE = WHC_BT_ID_BASE,
 	WHC_BT_EVT_MAX = WHC_BT_ID_BASE + 0x20
+};
+
+/* ETH data-path message header (shared by host and dev; layout differs from whc_msg_info) */
+struct whc_eth_msg_info {
+	uint32_t	event;		/* WHC_ETH_EVT_XMIT / WHC_ETH_EVT_RECV */
+	uint32_t	data_len;	/* ethernet payload length in bytes */
+	uint32_t	pad_len;	/* 4-byte alignment padding between header and payload */
+};
+
+enum WHC_ETH_CTRL_CMD {			/* host->dev control subtype */
+	WHC_ETH_CTRL_INIT = 0,		/* init EMAC, reply carries MAC + link */
+	WHC_ETH_CTRL_STOP = 1,		/* stop EMAC */
+};
+
+enum WHC_ETH_STATUS_TYPE {		/* dev->host status subtype */
+	WHC_ETH_STATUS_INIT_DONE = 0,	/* reply to CTRL_INIT, carries MAC + link */
+	WHC_ETH_STATUS_LINK_CHG = 1,	/* async link up/down notify */
+};
+
+struct whc_eth_ctrl_msg {
+	uint32_t	event;		/* WHC_ETH_EVT_CTRL */
+	uint8_t		cmd;		/* WHC_ETH_CTRL_* */
+	uint8_t		rsvd[3];
+};
+
+struct whc_eth_status_msg {
+	uint32_t	event;		/* WHC_ETH_EVT_STATUS */
+	uint8_t		type;		/* WHC_ETH_STATUS_* */
+	uint8_t		link_up;	/* 1=up 0=down */
+	uint8_t		speed;		/* 0=10M 1=100M */
+	uint8_t		duplex;		/* 0=half 1=full */
+	uint8_t		mac[6];		/* valid on INIT_DONE */
+	uint8_t		rsvd[2];
 };
 
 enum WHC_PROTO_OFFLOAD_CTRL {
@@ -335,25 +374,6 @@ struct whc_proto_offload_param {
 struct whc_ps_cmd {
 	uint8_t		type;	/* refer to WHC_TICKPS_CMD_SUBTYPE */
 	uint8_t		rsvd[3];
-};
-
-/* WHC_API_WIFI_GET_EFUSE_REGD result, read from OTP without wifi_on */
-struct whc_efuse_regd {
-	uint8_t		country_code[2];	/* 0xff 0xff: not programmed */
-	uint8_t		channel_plan;
-	uint8_t		rsvd;
-};
-
-/* WHC_API_WIFI_SET_REGD payload: regd looked up by host, sent after every WIFI_ON */
-struct whc_regd_info {
-	uint8_t		country_code[2];	/* 0xff 0xff: by channel plan */
-	uint8_t		channel_plan;
-	uint8_t		pwr_lmt;
-	uint8_t		index_5g;			/* RTW_ChannelPlanMap[].Index5G, for dfsflag lookup on device */
-	uint8_t		by_chplan;			/* 1: device does wifi_hal_pwr_lmt_regu_remapping */
-	uint8_t		rsvd[2];
-	uint16_t	chan_bitmap[4];		/* 2G / 5G_LOW / 5G_MID / 5G_HIGH */
-	uint16_t	passive_bitmap[4];
 };
 
 #define WAR_MDNS_EN	(WAR_MDNS_V4_RSP_EN |WAR_MDNS_V6_RSP_EN | WAR_MDNS_V4_WAKEUP_EN | WAR_MDNS_V6_WAKEUP_EN)

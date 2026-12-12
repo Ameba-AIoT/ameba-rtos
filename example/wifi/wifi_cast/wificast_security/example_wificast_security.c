@@ -463,7 +463,7 @@ static int compute_shared_key(u8 *pubkey, int pubkey_len)
 	psa_status_t ret;
 	psa_key_id_t key = PSA_KEY_ID_NULL;
 	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	u8 buf[MBEDTLS_ECP_MAX_PT_LEN];
+	u8 buf[PSA_KEY_EXPORT_ECC_PUBLIC_KEY_MAX_SIZE(PSA_VENDOR_ECC_MAX_CURVE_BITS)];
 	size_t olen = 0;
 
 	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
@@ -500,7 +500,7 @@ static int generate_keypair(void)
 	psa_status_t ret;
 	psa_key_id_t key = PSA_KEY_ID_NULL;
 	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	u8 buf[MBEDTLS_ECP_MAX_PT_LEN];
+	u8 buf[PSA_KEY_EXPORT_ECC_PUBLIC_KEY_MAX_SIZE(PSA_VENDOR_ECC_MAX_CURVE_BITS)];
 	size_t olen = 0;
 
 	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));

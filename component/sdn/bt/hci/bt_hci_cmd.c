@@ -224,6 +224,8 @@ static const struct bt_hci_cmd_func_hdl g_bt_hci_cmd_func_tbl[] = {
 	{BT_HCI_OP_LE_CS_CREATE_CONFIG, bt_hci_cmd_ogf_le_ocf_cs_create_config},
 	{BT_HCI_OP_LE_CS_REMOVE_CONFIG, bt_hci_cmd_ogf_le_ocf_cs_remove_config},
 	{BT_HCI_OP_LE_CS_SET_DEFAULT_SETTINGS, bt_hci_cmd_ogf_le_ocf_cs_set_default_setting},
+	{BT_HCI_OP_LE_CS_SET_PROCEDURE_PARAMETERS, bt_hci_cmd_ogf_le_ocf_set_procedure_param},
+	{BT_HCI_OP_LE_CS_PROCEDURE_ENABLE, bt_hci_cmd_ogf_le_ocf_set_procedure_enable},
 #endif
 
 	//BT_OGF_VENDOR

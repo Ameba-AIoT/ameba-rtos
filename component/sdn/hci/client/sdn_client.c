@@ -88,16 +88,14 @@ extern struct sdn_t g_sdn;
 #define TAG_SDN_COEX    "SDN_COEX"
 #endif
 
-extern int rtk_wpan_vhdlc_receive(uint8_t *buf, uint32_t length);
+extern int rtk_wpan_vhdlc_obj_receive(uint8_t type, uint8_t *buf, uint32_t length);
 extern void sdn_coex_b2w_scbd_bt_on(uint8_t bt_on, uint8_t direct_send);
 extern void sdn_loguart_init(void);
 #ifdef CONFIG_SDN_HOST
 extern void sdn_host_init(void);
 #endif
-extern int rtk_ot_start(void);
-extern int rtk_ot_loop_exit(void);
-extern int rtk_zb_start(void);
-extern int rtk_zb_loop_exit(void);
+extern int rtk_wpan_start(uint8_t wpan_stack);
+extern int rtk_wpan_stop(uint8_t wpan_stack);
 extern bool ble_ll_init(void);
 extern bool bt_ll_init(void);
 extern void ble_ll_deinit(void);
@@ -514,11 +512,11 @@ static void _sdn_ctrl_rx(struct sdn_data_buf *pdata_buf)
 		break;
 
 	case SDN_INTF_CTRL_PROTO_ADD:
-		sdn_add_protocol(pdata_buf->data[0]);
+		sdn_add_protocol(pdata_buf->data[0], pdata_buf->data[1]);
 		break;
 
 	case SDN_INTF_CTRL_PROTO_REMOVE:
-		sdn_remove_protocol(pdata_buf->data[0]);
+		sdn_remove_protocol(pdata_buf->data[0], pdata_buf->data[1]);
 		break;
 
 #ifdef CONFIG_MP_INCLUDED
@@ -584,7 +582,7 @@ static void _rx_task_hdl(void *pcontext)
 
 #if defined(CONFIG_WPAN_DRIVER_VHDLC_PLATFORM) && CONFIG_WPAN_DRIVER_VHDLC_PLATFORM
 			case SDN_INTF_154:
-				rtk_wpan_vhdlc_receive(pdata_buf->data, pdata_buf->len);
+				rtk_wpan_vhdlc_obj_receive(pdata_buf->type, pdata_buf->data, pdata_buf->len);
 				rtos_critical_enter(RTOS_CRITICAL_BT);
 				list_add_tail(&pdata_buf->list, &g_sdn_client_intf.rx.wpan_list);
 				rtos_critical_exit(RTOS_CRITICAL_BT);
@@ -872,8 +870,9 @@ bool sdn_enable(void)
 	return true;
 }
 
-void sdn_add_protocol(uint8_t protocol)
+void sdn_add_protocol(uint8_t protocol, uint8_t sub)
 {
+	(void)sub;
 	switch (protocol) {
 #ifdef CONFIG_BT_SDN
 	case SDN_INTF_BT:
@@ -884,23 +883,20 @@ void sdn_add_protocol(uint8_t protocol)
 		g_sdn_client_intf.bt_on = true;
 		break;
 #endif
-
+#if (defined(CONFIG_WPAN_THREAD_EN) && CONFIG_WPAN_THREAD_EN) \
+	|| (defined(CONFIG_WPAN_ZIGBEE_EN) && CONFIG_WPAN_ZIGBEE_EN)
 	case SDN_INTF_154:
-#if defined(CONFIG_WPAN_THREAD_EN) && CONFIG_WPAN_THREAD_EN
-		rtk_ot_start();
-#endif
-#if defined(CONFIG_WPAN_ZIGBEE_EN) && CONFIG_WPAN_ZIGBEE_EN
-		rtk_zb_start();
-#endif
+		rtk_wpan_start(sub);
 		break;
-
+#endif
 	default:
 		break;
 	}
 }
 
-void sdn_remove_protocol(uint8_t protocol)
+void sdn_remove_protocol(uint8_t protocol, uint8_t sub)
 {
+	(void)sub;
 	switch (protocol) {
 #ifdef CONFIG_BT_SDN
 	case SDN_INTF_BT:
@@ -908,16 +904,12 @@ void sdn_remove_protocol(uint8_t protocol)
 		g_sdn_client_intf.bt_on = false;
 		break;
 #endif
-
+#if (defined(CONFIG_WPAN_THREAD_EN) && CONFIG_WPAN_THREAD_EN) \
+	|| (defined(CONFIG_WPAN_ZIGBEE_EN) && CONFIG_WPAN_ZIGBEE_EN)
 	case SDN_INTF_154:
-#if defined(CONFIG_WPAN_THREAD_EN) && CONFIG_WPAN_THREAD_EN
-		rtk_ot_loop_exit();
-#endif
-#if defined(CONFIG_WPAN_ZIGBEE_EN) && CONFIG_WPAN_ZIGBEE_EN
-		rtk_zb_loop_exit();
-#endif
+		rtk_wpan_stop(sub);
 		break;
-
+#endif
 	default:
 		break;
 	}

@@ -1735,6 +1735,13 @@ int usbh_cdc_ncm_init(const usbh_cdc_ncm_cb_t *cb, const usbh_cdc_ncm_config_t *
 		return -RTK_ERR_BADARG;
 	}
 
+	/* dongle_ctrl_buf is only allocated by a successful init and freed by deinit: a second init
+	   would leak it and the sema, and register the driver twice */
+	if (cdc->dongle_ctrl_buf != NULL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Already init\n");
+		return -RTK_ERR_BADARG;
+	}
+
 	if (usb_os_sema_create(&(cdc->bulk_tx_sema)) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create bulk_tx_sema fail\n");
 		return -RTK_ERR_NOMEM;

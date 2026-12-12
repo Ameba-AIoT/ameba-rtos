@@ -11,7 +11,7 @@ FWDL_OBJS := \
 
 # SDIO interface specific files
 FWDL_OBJS-$(CONFIG_WHC_HCI_SDIO) += \
-	whc_sdio_host_rom.o \
+	whc_sdio_host_fwdl_reg.o \
 	whc_sdio_host_xfer.o \
 	whc_sdio_host_fwdl.o
 

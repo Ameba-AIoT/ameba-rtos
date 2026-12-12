@@ -37,6 +37,15 @@
 
 #define CONFIG_INIC_USB_ASYNC_SEND
 
+#ifdef CONFIG_WHC_ETH
+/* ETH is a second vendor interface: class 0xFF / subclass 0x00 / protocol 0x02
+ * (WiFi interface uses protocol 0x01). Match this triple, then claim it. */
+#define RTW_WHC_ITF_CLASS						0xFFU
+#define RTW_WHC_ITF_SUBCLASS						0x00U
+#define RTW_WHC_ETH_ITF_PROTOCOL					0x02U
+#define RTW_WHC_ETH_RXQ_NUM						0x04U
+#endif
+
 struct whc_usb {
 	struct mutex	lock; /* mutex to protect send host event_priv message */
 
@@ -62,6 +71,14 @@ struct whc_usb {
 	struct rtw_usbreq *txreqs;
 	struct sk_buff_head rxnode_list;
 
+#ifdef CONFIG_WHC_ETH
+	/* dedicated ETH endpoints (EP2 IN / EP3 OUT) on a second USB interface */
+	unsigned int eth_rx_pipe;
+	unsigned int eth_tx_pipe;
+	struct list_head eth_rx_freeq;
+	struct rtw_usbreq *eth_rxreqs;
+#endif
+
 	spinlock_t usb_qlock;
 	spinlock_t usb_rxskb_lock;
 	wait_queue_head_t txreq_wq;
@@ -84,6 +101,12 @@ struct rtw_usbreq {
 
 extern struct whc_usb whc_usb_host_priv;
 extern struct hci_ops_t whc_usb_host_intf_ops;
+
+#ifdef CONFIG_WHC_ETH
+/* whc_usb_host_eth.c; drv is the usb_driver the WiFi interface registered, used to claim/release the ETH interface */
+void whc_usb_host_eth_probe(struct whc_usb *priv, struct usb_device *usb, struct usb_driver *drv);
+void whc_usb_host_eth_disconnect(struct whc_usb *priv);
+#endif
 
 void whc_usb_host_rx_complete(struct urb *urb);
 void whc_usb_host_enqueue(struct list_head *q, struct rtw_usbreq *req, int *counter);

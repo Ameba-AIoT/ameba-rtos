@@ -19,7 +19,7 @@ static void _Init_SDIO_By_PinGrp(void)
 {
 	u8 idx;
 
-	assert_param(SDIO_Pin_Grp <= 0x6);
+	assert_param(SDIO_Pin_Grp <= 0x1);
 	RTK_LOGW(TAG, "Modify SDIO_Pin_Grp by Board...\n");
 
 	/* Pinmux function and Pad control */
@@ -189,10 +189,13 @@ void Boot_Fullmac_LoadIMGAll(void)
 
 	switch (mem_type) {
 	case MCM_TYPE_NOR_FLASH:
-		valid_img1_addr = SPI_FLASH_BASE;
-		if (!FLASH_Read_DataIsRight(valid_img1_addr)) {
-			FLASH_Erase(EraseSector, 0);
-			FLASH_TxData(0, sizeof(SPIC_CALIB_PATTERN), (u8 *)SPIC_CALIB_PATTERN);
+		/* ROM sets valid_img1_addr when booting from flash; overwriting it would lose which bootloader is running */
+		if (valid_img1_addr == 0) {
+			valid_img1_addr = SPI_FLASH_BASE;
+			if (!FLASH_Read_DataIsRight(valid_img1_addr)) {
+				FLASH_Erase(EraseSector, 0);
+				FLASH_TxData(0, sizeof(SPIC_CALIB_PATTERN), (u8 *)SPIC_CALIB_PATTERN);
+			}
 		}
 
 		flash_highspeed_setup(flash_get_readmode(Flash_ReadMode), CLK_LIMIT_SPIC);

@@ -148,10 +148,12 @@ uint8_t bt_hci_cmd_ogf_le_ocf_cs_get_local_cap_v2(void *phci_cmd_param, uint8_t 
 uint8_t bt_hci_cmd_ogf_le_ocf_read_remote_cap(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_write_cached_remote_cap(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_write_cached_remote_cap_v2(void *phci_cmd_param, uint8_t *rsp);
+uint8_t bt_hci_cmd_ogf_le_ocf_cs_sec_enable(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_set_default_setting(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_create_config(void *phci_cmd_param, uint8_t *rsp);
 uint8_t bt_hci_cmd_ogf_le_ocf_cs_remove_config(void *phci_cmd_param, uint8_t *rsp);
-uint8_t bt_hci_cmd_ogf_le_ocf_cs_sec_enable(void *phci_cmd_param, uint8_t *rsp);
+uint8_t bt_hci_cmd_ogf_le_ocf_set_procedure_param(void *phci_cmd_param, uint8_t *rsp);
+uint8_t bt_hci_cmd_ogf_le_ocf_set_procedure_enable(void *phci_cmd_param, uint8_t *rsp);
 
 //OGF:BT_OGF_VENDOR
 uint8_t bt_hci_cmd_ogf_vendor_ocf_read_rtk_chip_id(void *phci_cmd_param, uint8_t *rsp);
@@ -185,7 +187,7 @@ void bt_hci_evt_le_ext_adv_report(void *pri_pkt, void *sec_pkt,
 								  uint8_t chain_num, uint8_t prim_phy, uint8_t scan_rsp_valid);
 void bt_hci_evt_le_ext_adv_legacy_report(void *pkt);
 void bt_hci_evt_le_connection_complete(uint8_t status, uint16_t conn_handle, uint8_t role, struct bt_le_addr_t *peer_addr,
-									   uint8_t *local_rpa, uint8_t *peer_rpa, void *conn_param);
+									   uint8_t *local_rpa, uint8_t *peer_rpa, void *conn_param, uint8_t adv_handle, uint16_t sync_handle);
 void bt_hci_evt_le_conn_update_complete(uint16_t conn_handle, uint8_t status, void *connparam);
 void bt_hci_evt_le_conn_param_req(uint16_t conn_handle, uint16_t interval_min, uint16_t interval_max, uint16_t latency, uint16_t timeout);
 void bt_hci_evt_le_data_len_change(uint16_t conn_handle, uint16_t max_tx_octets, uint16_t max_tx_time,

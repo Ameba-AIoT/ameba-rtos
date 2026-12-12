@@ -53,6 +53,11 @@ extern "C" {
 #define USBH_HW_UVC_CH1_BUF0_FRM_LEN    BIT10 /**< Channel 1 buffer 0: frame done reported a size past the buffer. */
 #define USBH_HW_UVC_CH1_BUF1_FRM_LEN    BIT11 /**< Channel 1 buffer 1: frame done reported a size past the buffer. */
 
+/* The combined CH*_BUF*_DMA_ERR interrupt of a channel (buf_overrun | bus_err, RLE1509 only),
+ * reported through err_cb; the per-slot causes stay readable in UVC_BUF_STS. */
+#define USBH_HW_UVC_CH0_DMA_ERR         BIT12 /**< Channel 0: buffer overrun or AHB (bus) error behind the decoder. */
+#define USBH_HW_UVC_CH1_DMA_ERR         BIT13 /**< Channel 1: buffer overrun or AHB (bus) error behind the decoder. */
+
 /** @} End of Host_HW_UVC_Constants group */
 /** @} End of USB_Host_Constants group */
 
@@ -86,6 +91,7 @@ typedef struct {
 	__IO u32 frame_done_size;  /**< Byte size of the last completed frame. */
 	__IO u32 frame_rx_cnt;     /**< Total frames the HW decoder completed (produced). */
 	__IO u32 frame_drop_cnt;   /**< Frames dropped: no free buffer to hand off, or larger than their buffer. */
+	__IO u32 frame_ovr_cnt;    /**< Frames dropped because the HW had taken their buffer before SW released it. */
 	__IO u32 frame_oversize_cnt;   /**< Frames dropped because the HW reported a size past their buffer. */
 	__IO u32 frame_oversize_size;  /**< Size the HW reported for the last such frame, in bytes. */
 
@@ -94,6 +100,7 @@ typedef struct {
 
 	usbh_hw_uvc_decode_buf_t buf[USBH_HW_UVC_MAX_BUF_NUM];  /**< Frame buffer slots rotated by the decoder. */
 	__IO u8  buf_locked[USBH_HW_UVC_MAX_BUF_NUM]; /**< 1: buffer held by the app between get_frame() and put_frame(); ISR must not recycle it. */
+	__IO u8  slot_ovr[UVC_MAX_BUF_NUM];   /**< 1: the HW took this slot before SW released it; consumed by its next frame done. Indexed by HW slot (2). */
 	u8 dev_addr;               /**< Address of the device being decoded. */
 	u8 ch;                     /**< Hardware decoder channel index. */
 	__IO u8 is_active;         /**< 1 while the channel is streaming; gates the ISR. */

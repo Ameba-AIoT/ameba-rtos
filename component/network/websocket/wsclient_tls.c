@@ -121,7 +121,11 @@ int wss_tls_set_cert_and_key(wsclient_context *wsclient, char *client_cert, char
 			goto exit;
 		}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+		if ((ret = mbedtls_pk_parse_key(&tls->key, (const unsigned char *) client_key, strlen(client_key) + 1, NULL, 0)) != 0) {
+#else
 		if ((ret = mbedtls_pk_parse_key(&tls->key, (const unsigned char *) client_key, strlen(client_key) + 1, NULL, 0, NULL, NULL)) != 0) {
+#endif
 			WSCLIENT_ERROR("ERROR: mbedtls_pk_parse_key %d\n", ret);
 			ret = -1;
 			goto exit;
