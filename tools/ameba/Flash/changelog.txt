@@ -73,3 +73,9 @@ ChangeLog:
                   (6) Skip RAM erase when RAM memset is not enabled, and log the memset value
                   (7) Update check device profile version rule
                   (8) Remove flash block protection without prompt and restore it after operation
+20261126  v1.1.12 (1) Support device profile v1.2.0 with partition type RAM/FLASH
+20261204  v1.1.13 (1) Optimize the download flow: faster download mode entry, floader boot and remote download
+                  (2) Added a configurable timeout for waiting until the device is ready for firmware flashing
+                  (3) Fixed an issue on Linux where the device could unexpectedly exit download mode
+                  (4) Support reading and writing the flash status registers
+                  (5) Support selecting the device state to handshake first with --handshake or Handshake in Settings.json

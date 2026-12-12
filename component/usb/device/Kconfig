@@ -101,6 +101,11 @@ config USBD_MSC_MENU
                 help
                   The RAM disk is exposed as FATFS: leave "File system on RAM disk" at FATFS under CONFIG File System.
                   Selecting LittleFS or REALFS fails the build.
+            config USBD_MSC_USER_DISK
+                bool "User disk ops"
+                help
+                  The application supplies the media through usbd_msc_config_t::disk_ops, and the
+                  class depends on no VFS backend. For a platform without the SDK VFS, e.g. Zephyr.
         endchoice
     endif
 
