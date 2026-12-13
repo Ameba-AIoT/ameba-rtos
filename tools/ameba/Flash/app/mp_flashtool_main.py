@@ -16,10 +16,15 @@ from PySide6.QtWidgets import (
 
 from base.json_utils import JsonUtils
 from base.device_profile import RtkDeviceProfile
+from base.memory_info import MemoryInfo
+from base.version import Version
 from base.rt_settings import RtSettings
 from app.port_progress_widget import PortProgressWidget
 from app.download_worker import DownloadWorker
 from app.detect_layout_worker import DetectLayoutWorker
+
+# Oldest device profile version supported, profiles older than 1.2.0 are converted on load
+MinSupportedDeviceProfileVersion = (1, 1, 0)
 
 
 class MPFlashToolMain(QMainWindow):
@@ -146,7 +151,7 @@ class MPFlashToolMain(QMainWindow):
         self.profile_image_table = QTableWidget()
         self.profile_image_table.setColumnCount(6)
         self.profile_image_table.setHorizontalHeaderLabels(
-            ["", "Image Name", "Start Addr (Hex)", "End Addr (Hex)", "Memory Type", "Full Erase"]
+            ["", "Image Name", "Start Addr (Hex)", "End Addr (Hex)", "Partition Type", "Full Erase"]
         )
         self.profile_image_table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.ResizeToContents
@@ -169,7 +174,7 @@ class MPFlashToolMain(QMainWindow):
         self.profile_image_table.verticalHeader().setVisible(False)
         self.profile_image_table.verticalHeader().setDefaultSectionSize(28)
         # The Layout table is editable: users may tweak Image Name / Address /
-        # Memory Type and toggle the Mandatory / Full Erase checkboxes. The edits
+        # Partition Type and toggle the Mandatory / Full Erase checkboxes. The edits
         # are synced back into self.profile_info before flashing (so the run uses
         # them) and written back to the profile file on close. Factory Mode locks
         # editing (see _apply_factory_mode).
@@ -997,32 +1002,34 @@ class MPFlashToolMain(QMainWindow):
         self.image_line_edit.clear()
         self.len_hex_edit.setText("0x0")
 
+    # Device profile partition types (MemoryInfo.PARTITION_TYPE_*): the profile does not
+    # tell NOR from NAND, a FLASH partition is downloaded to the flash type of the device
+    _PARTITION_TYPE_NAMES = {
+        MemoryInfo.PARTITION_TYPE_RAM: "RAM",
+        MemoryInfo.PARTITION_TYPE_FLASH: "FLASH",
+        MemoryInfo.PARTITION_TYPE_SECOND_FLASH: "SECOND FLASH",
+    }
+
     @staticmethod
     def _memory_type_str(memory_type):
-        mapping = {
-            0: "RAM",
-            1: "NOR",
-            2: "NAND",
-            3: "VENDOR",
-            4: "HYBRID",
-        }
-        return mapping.get(memory_type, str(memory_type))
+        return MPFlashToolMain._PARTITION_TYPE_NAMES.get(memory_type, str(memory_type))
 
     @staticmethod
     def _memory_type_from_str(text):
-        """Parse a Memory Type cell back to its int code.
+        """Parse a Partition Type cell back to its int code.
 
-        Accepts a name ("NOR", case-insensitive) or a numeric string; returns
-        None when the value cannot be understood.
+        Accepts a name ("FLASH", case-insensitive, also "SECOND_FLASH") or a
+        numeric string; returns None when the value cannot be understood.
         """
-        names = {"RAM": 0, "NOR": 1, "NAND": 2, "VENDOR": 3, "HYBRID": 4}
-        t = (text or "").strip().upper()
+        names = {name: code for code, name in MPFlashToolMain._PARTITION_TYPE_NAMES.items()}
+        t = " ".join((text or "").strip().upper().replace("_", " ").split())
         if t in names:
             return names[t]
         try:
-            return int(t, 0)
+            value = int(t, 0)
         except (TypeError, ValueError):
             return None
+        return value if value in MPFlashToolMain._PARTITION_TYPE_NAMES else None
 
     @staticmethod
     def _parse_address(text):
@@ -1067,7 +1074,7 @@ class MPFlashToolMain(QMainWindow):
             if mtype_item is not None:
                 mtype = self._memory_type_from_str(mtype_item.text())
                 if mtype is None:
-                    errors.append(f"Row {i + 1}: invalid Memory Type '{mtype_item.text()}'")
+                    errors.append(f"Row {i + 1}: invalid Partition Type '{mtype_item.text()}'")
                 else:
                     image.memory_type = mtype
 
@@ -1088,6 +1095,13 @@ class MPFlashToolMain(QMainWindow):
                 or self._profile_json is None):
             return
         try:
+            # A profile older than 1.2.0 was converted on load (partition types, NAND
+            # addresses based at 0x08000000): save it as 1.2.0, or it would be converted
+            # again on the next load
+            if self.profile_info.upgraded:
+                self._profile_json["Version"] = self.profile_info.version
+                self._profile_json["FlashStartAddress"] = self.profile_info.flash_start_address
+                self._profile_json.pop("MemoryType", None)
             images = self._profile_json.get("Images", [])
             for i, image in enumerate(self.profile_info.images):
                 if i >= len(images):
@@ -1144,7 +1158,7 @@ class MPFlashToolMain(QMainWindow):
             ("固件名", "Image Name"),
             ("起始地址 (Hex)", "Start Addr (Hex)"),
             ("结束地址 (Hex)", "End Addr (Hex)"),
-            ("存储类型", "Memory Type"),
+            ("分区类型", "Partition Type"),
             ("全片擦除", "Full Erase"),
         ]
         for col, (cn, en) in enumerate(table_headers):
@@ -1228,6 +1242,9 @@ class MPFlashToolMain(QMainWindow):
             profile_json = JsonUtils.load_from_file(file_path)
             if profile_json is None:
                 return "Failed to load profile file"
+            version = Version(profile_json.get("Version") or "1.0.0")
+            if version.to_tuple() < MinSupportedDeviceProfileVersion:
+                return f"Unsupported device profile version {version.__repr__()}"
             self.profile_info = RtkDeviceProfile(**profile_json)
         except Exception as e:
             return str(e)

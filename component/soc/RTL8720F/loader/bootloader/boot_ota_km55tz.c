@@ -554,19 +554,12 @@ u8 BOOT_OTA_IMG(void)
 		FIH_CALL(BOOT_OTA_LoadIMGAll, fih_rc, ImgIndex);
 		if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
 			RTK_LOGE(TAG, "OTA %u Load image fail, try OTA %u \n", ImgIndex + 1, ((ImgIndex + 1) % 2) + 1);
-			ImgIndex = (ImgIndex + 1) % 2;
-			continue;
-		}
-
-		/* step3.3: try another ver from cert if valid ver exist */
-		if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
 			/* OTA1 and OTA2 share one MMU virtual address. when image header of one OTA is error, will cause another OTA fail, here invalid all D-cache to avoid corner case. */
 			DCache_CleanInvalidate(0xFFFFFFFF, 0xFFFFFFFF);
 			ImgIndex = (ImgIndex + 1) % 2;
 			continue;
-		} else {
-			break;
 		}
+		break;
 	}
 
 	/* step4: check if boot pass */

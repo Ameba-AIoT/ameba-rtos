@@ -236,24 +236,31 @@ static int usbh_uvc_parse_vc(usbh_itf_t *itf_data)
 /**
   * @brief  Map a frame-based VS Format descriptor to its H.264/H.265 selector
   * @param  desc: pointer to the VS_FORMAT_FRAME_BASED descriptor
-  * @note   H.264 GUID {34363248-...} and H.265 GUID {35363248-...} differ only
-  *         at byte 8 ('4' vs '5'). Unknown GUID keeps the raw subtype.
+  * @note   The guidFormat FourCC "H264", "H265" or "HEVC" is followed by the standard
+  *         tail 00 00 10 00 80 00 00 AA 00 38 9B 71. Unknown GUID keeps the raw subtype.
   * @retval USBH_UVC_FORMAT_H264 / USBH_UVC_FORMAT_H265 / desc[2]
   */
 static u8 usbh_uvc_frame_based_fmt_type(const u8 *desc)
 {
 	u8 fmt = desc[2]; /* default: keep raw frame-based subtype */
 
-	if ((desc[5] == 0x48U) && (desc[6] == 0x32U) && (desc[7] == 0x36U) &&
+	if ((desc[5] == 0x48U) &&
 		(desc[9] == 0x00U) && (desc[10] == 0x00U) && (desc[11] == 0x10U) &&
 		(desc[12] == 0x00U) && (desc[13] == 0x80U) && (desc[14] == 0x00U) &&
 		(desc[15] == 0x00U) && (desc[16] == 0xAAU) && (desc[17] == 0x00U) &&
 		(desc[18] == 0x38U) && (desc[19] == 0x9BU) && (desc[20] == 0x71U)) {
-		if (desc[8] == USBH_UVC_PARSE_FOURCC_H264) {
-			fmt = USBH_UVC_FORMAT_H264;
-		}
-		if (desc[8] == USBH_UVC_PARSE_FOURCC_H265) {
+		if ((desc[6] == 0x32U) && (desc[7] == 0x36U)) {                            /* "H26x" */
+			if (desc[8] == USBH_UVC_PARSE_FOURCC_H264) {
+				fmt = USBH_UVC_FORMAT_H264;
+			} else if (desc[8] == USBH_UVC_PARSE_FOURCC_H265) {
+				fmt = USBH_UVC_FORMAT_H265;
+			} else {
+				/* Other H26x FourCC: keep the raw subtype */
+			}
+		} else if ((desc[6] == 0x45U) && (desc[7] == 0x56U) && (desc[8] == 0x43U)) { /* "HEVC" */
 			fmt = USBH_UVC_FORMAT_H265;
+		} else {
+			/* Other FourCC: keep the raw subtype */
 		}
 	}
 

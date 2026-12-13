@@ -212,6 +212,12 @@ u32 OSC131K_Calibration(u32 ppm_limit)
 		assert_param(0);
 	}
 
+	/* RCAL changed, SDM ratio learned with the old 131K is invalid: do always cal once with the new RCAL (XTAL is on here),
+	   otherwise 32K is off by about one RCAL step until the first timer cal (1min). internal signal sync takes tens of us */
+	SDM_DEV->SDM_CTRL0 |= SDM_BIT_ALWAYS_CAL_EN;
+	DelayUs(250);
+	SDM_DEV->SDM_CTRL0 &= ~SDM_BIT_ALWAYS_CAL_EN;
+
 	return TRUE;
 }
 
