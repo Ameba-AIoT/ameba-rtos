@@ -48,7 +48,7 @@ The built-in python HTTP server locates in [tools\DownloadServer(HTTP)](tools/Do
     ```
     python http_server.py
     ```
-> Note: The `ota_all.bin` should be prepared first by running `./build.py` under the project directory.
+> Note: The `ota_all.bin` should be prepared first by running `./ameba.py build` under the project directory.
 
 ### Step 3: Build & Flash
 
@@ -66,14 +66,14 @@ The built-in python HTTP server locates in [tools\DownloadServer(HTTP)](tools/Do
         ```
         static u8 ota_role = WIFI_CAST_OTA_SENDER;
         ```
-    * Build by command `./build.py -a wificast_ota` and download images to sender's board by Ameba Image Tool.
+    * Build by command `./ameba.py build -a wificast_ota -p` and download images to sender's board by Ameba Image Tool.
 
 3. Choose another board as receiver:
     * Change the role to receiver:
         ```
         static u8 ota_role = WIFI_CAST_OTA_RECEIVER;
         ```
-    * Build by command `./build.py -a wificast_ota` and download images to receiver's board by Ameba Image Tool.
+    * Build by command `./ameba.py build -a wificast_ota -p` and download images to receiver's board by Ameba Image Tool.
 
 ### Step 4: Run Sender and Receiver
 

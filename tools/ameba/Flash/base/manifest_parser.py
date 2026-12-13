@@ -70,6 +70,9 @@ MANIFEST_SIZE     = 0x1000   # Manifest_TypeDef binary is 4 KB
 CERT_SIZE_STD     = 0x1000   # Standard Certificate_TypeDef is 4 KB
 CERT_SIZE_EXT     = 0x2000   # Extended Certificate_TypeDef is 8 KB
 IMAGE_HEADER_LEN  = 0x20     # 32-byte prepend header per sub-bin
+# Image head that _detect_partition_type() and _parse_manifest() read at most (extended cert + manifest):
+# the whole image is only read when RSIP is enabled, for the sub-bin scan
+IMAGE_HEAD_LEN    = CERT_SIZE_EXT + MANIFEST_SIZE
 
 # Offsets within Manifest_TypeDef (relative to manifest section start)
 _RSIP_KEY_GRP_OFFSET = 14
@@ -391,6 +394,19 @@ def _pack_region(r: dict, enc_mode: int, rsip_iv: bytes) -> bytes:
     return bytes(desc)
 
 
+def _may_enable_rsip(head: bytes, enc_mode_hint: int) -> bool:
+    """False only if build_rsip_meta() is known to return ENC_MODE_NONE from the image head alone:
+    a recognised partition whose manifest RsipCfg is 0xFF, or an image3 without enc_mode_hint."""
+    try:
+        partition_type, manifest_start, _ = _detect_partition_type(head)
+    except ValueError:
+        # Unrecognised from the head: let the whole image decide, as before
+        return True
+    if manifest_start is None:
+        return enc_mode_hint != ENC_MODE_NONE
+    return head[manifest_start + _RSIP_CFG_OFFSET] != 0xFF
+
+
 def build_rsip_meta(image_path: str,
                     enc_mode_hint: int = ENC_MODE_NONE,
                     rsip_iv_hint: bytes = None) -> tuple:
@@ -409,7 +425,10 @@ def build_rsip_meta(image_path: str,
         return ENC_MODE_NONE, None, None, []
 
     with open(image_path, 'rb') as f:
-        image_data = f.read()
+        image_data = f.read(IMAGE_HEAD_LEN)
+        # RSIP disabled: the head is enough, skip reading the rest (~1ms per MB, at each call)
+        if len(image_data) == IMAGE_HEAD_LEN and _may_enable_rsip(image_data, enc_mode_hint):
+            image_data += f.read()
 
     try:
         partition_type, manifest_start, image_data_start = \

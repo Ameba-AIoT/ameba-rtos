@@ -154,3 +154,8 @@ ChangeLog:
                   (6) Update check device profile version rule
                   (7) Fix GUI fails to start when Address or Length in Settings.json is a hex string
                   (8) Remove flash block protection without prompt and restore it after operation
+20261126  v3.0.4  (1) Support device profile v1.2.0 with partition type RAM/FLASH
+20261204  v3.0.5  (1) Optimize the download flow: faster download mode entry and floader boot
+                  (2) Added a configurable timeout for waiting until the device is ready for firmware flashing
+                  (3) Fixed an issue on Linux where the device could unexpectedly exit download mode
+                  (4) Support selecting the device state to handshake first with Handshake in Settings.json
