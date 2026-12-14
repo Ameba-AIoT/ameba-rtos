@@ -1,7 +1,9 @@
 
 /**
  *******************************************************************************
- * Copyright(c) 2025, Realtek Semiconductor Corporation. All rights reserved.
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************
  * @file ameba_dp_bt40_fw_asic_rom_patch_20250122_170009_0x00B9_1A59_MP.c
  * @date 2025-01-22 17:00
