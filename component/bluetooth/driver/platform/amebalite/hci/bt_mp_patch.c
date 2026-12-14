@@ -1,7 +1,9 @@
 
 /**
  *******************************************************************************
- * Copyright(c) 2026, Realtek Semiconductor Corporation. All rights reserved.
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************
  * @file ameba_lite_bt_fw_asic_rom_patch_20261008_153930_0x0cb4_2f9a_git_b42f9a64_MP.c
  * @date 2026-10-08 15:39
