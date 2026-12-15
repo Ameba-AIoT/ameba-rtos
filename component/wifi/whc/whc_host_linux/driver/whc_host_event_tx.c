@@ -1080,15 +1080,10 @@ int whc_host_set_regd(struct rtw_regd_info *info)
 
 	whc_host_send_event(WHC_API_WIFI_SET_REGD, (u8 *)info, sizeof(struct rtw_regd_info), (u8 *)&ret, sizeof(int));
 	if (ret == 0) {
-		whc_host_save_regd_info(info->country_code, info->channel_plan, info->pwr_lmt);
+		whc_host_save_regd_info(info);
 	}
 
 	return ret;
-}
-
-int whc_host_get_country_code(struct rtw_country_code_table *table)
-{
-	return whc_host_get_regd_info(table);
 }
 
 

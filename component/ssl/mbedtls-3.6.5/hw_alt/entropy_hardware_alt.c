@@ -17,7 +17,6 @@
 
 #include "entropy_poll.h"
 #include "mbedtls/entropy.h"
-#include "ameba_soc.h"
 
 int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen)
 {

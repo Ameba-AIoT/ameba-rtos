@@ -9,14 +9,12 @@
 #include <platform_autoconf.h>
 #include "platform_stdlib.h"
 #include "os_wrapper.h"
-#include "wifi_api.h"
-#include "lwip_netconf.h"
-#include "lwip/tcpip.h"
 #include "usbh_cdc_acm.h"
 #include "usbh_cdc_ecm.h"
 #include "atcmd_service.h"
 #include "usb_app.h"
 #include "usb_eth_adapter.h"
+#include "usb_eth_itf.h"
 #include "example_usbh_composite_cdc_acm_ecm.h"
 
 /* Private defines -----------------------------------------------------------*/
@@ -189,7 +187,7 @@ static int composite_set_vbus(usb_host_t *host, u8 on);
 
 static const char *const TAG = "COMP";
 
-/* TX of the lwIP USB netif, registered with the adapter while the app runs */
+/* TX of the USB network interface, registered with the adapter while the app runs */
 static const usb_eth_func_ops_t composite_eth_ops = {
 	.transmit = composite_eth_transmit,
 };
@@ -336,8 +334,6 @@ static u8 composite_stack_up = 0;
    same lock usb_app_ctx_claim_stop() sets quit with, so the teardown owner either sees it or
    the link thread sees quit. */
 static volatile u8 composite_net_busy = 0;
-/* 1: pnetif_usb_eth got an address since start, the teardown has to clear it */
-static volatile u8 composite_net_ran = 0;
 /* 1: an AT+USBHACMECM=send command is inside the class API, entered like composite_net_busy */
 static volatile u8 composite_at_busy = 0;
 
@@ -431,7 +427,7 @@ static void composite_dongle_set_netinfo(u8 *pbuf, u8 *pdst, const char *name)
 	   USBH_COMP_PBUF_MAX_LEN-1 while the destination is a fixed
 	   USBH_COMP_NETWORK_INFO_MAX_STR array. A dotted-quad address never exceeds
 	   15 chars, so an over-long token is a malformed response: drop it rather than store
-	   a truncated value that inet_aton() would silently misread. */
+	   a truncated value that composite_parse_ipv4() would silently misread. */
 	if (len >= USBH_COMP_NETWORK_INFO_MAX_STR) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Type(%s) len %u too long\n", name, len);
 		pdst[0] = 0;
@@ -439,7 +435,7 @@ static void composite_dongle_set_netinfo(u8 *pbuf, u8 *pdst, const char *name)
 	}
 
 	memcpy((void *)pdst, (const void *)pbuf, len);
-	pdst[len] = 0;  /* keep the field a valid C string for inet_aton() */
+	pdst[len] = 0;  /* keep the field a valid C string for composite_parse_ipv4() */
 }
 
 /**
@@ -1724,41 +1720,74 @@ static u8 composite_simcom_ctrl(void)
 	return 1;
 }
 
+/**
+  * @brief  Parse a dotted-decimal IPv4 address, no network stack needed
+  * @param  str: "a.b.c.d", each part 0..255
+  * @param  addr: Address as CONCAT_TO_UINT32(a, b, c, d), the form of usb_eth_itf_set_ip()
+  * @retval RTK_SUCCESS, -RTK_ERR_BADARG for a malformed string
+  */
+static int composite_parse_ipv4(const u8 *str, u32 *addr)
+{
+	u32 value = 0U;
+	u32 part;
+	u8 digits;
+	u8 i;
+
+	for (i = 0U; i < 4U; i++) {
+		part = 0U;
+		digits = 0U;
+		while ((*str >= '0') && (*str <= '9') && (digits < 3U)) {
+			part = (part * 10U) + (u32)(*str - '0');
+			str++;
+			digits++;
+		}
+		if ((digits == 0U) || (part > 255U)) {
+			return -RTK_ERR_BADARG;
+		}
+		value = (value << 8) | part;
+		if (i < 3U) {
+			if (*str != '.') {
+				return -RTK_ERR_BADARG;
+			}
+			str++;
+		}
+	}
+	if (*str != '\0') {
+		return -RTK_ERR_BADARG;
+	}
+
+	*addr = value;
+	return RTK_SUCCESS;
+}
+
 static int composite_dongle_netif_init(void)
 {
 	network_info_t *net = &dongle_ctx.quectel.network;
-	ip4_addr_t ipaddr, gw, netmask, dnsserver;
+	u32 ip;
+	u32 netmask;
+	u32 gw;
+	u32 dns;
 
-	if (inet_aton((char *)net->ip, &ipaddr) == 0) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Inet_aton ip fail\n");
+	/* Parse all four before touching the interface, so a bad field leaves it as it was */
+	if (composite_parse_ipv4(net->ip, &ip) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Parse ip fail\n");
 		return -1;
 	}
-	/* App thread: the address setters are core calls, see LOCK_TCPIP_CORE() */
-	LOCK_TCPIP_CORE();
-	netif_set_ipaddr(pnetif_usb_eth, &ipaddr);
-	UNLOCK_TCPIP_CORE();
-
-	if (inet_aton((char *)net->mask, &netmask) == 0) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Inet_aton netmask fail\n");
+	if (composite_parse_ipv4(net->mask, &netmask) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Parse netmask fail\n");
 		return -1;
 	}
-	LOCK_TCPIP_CORE();
-	netif_set_netmask(pnetif_usb_eth, &netmask);
-	UNLOCK_TCPIP_CORE();
-
-	if (inet_aton((char *)net->gw, &gw) == 0) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Inet_aton gw fail\n");
+	if (composite_parse_ipv4(net->gw, &gw) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Parse gw fail\n");
 		return -1;
 	}
-	LOCK_TCPIP_CORE();
-	netif_set_gw(pnetif_usb_eth, &gw);
-	UNLOCK_TCPIP_CORE();
-
-	if (inet_aton((char *)net->dns, &dnsserver) == 0) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Inet_aton dns fail\n");
+	if (composite_parse_ipv4(net->dns, &dns) != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Parse dns fail\n");
 		return -1;
 	}
-	dns_setserver(0, &dnsserver);
+
+	usb_eth_itf_set_ip(ip, netmask, gw);
+	usb_eth_itf_set_dns(dns);
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Run %s ok\n", __func__);
 	return 0;
 }
@@ -2110,7 +2139,6 @@ static u8 composite_net_enter(void)
 	rtos_critical_enter(RTOS_CRITICAL_USB);
 	if (composite_app.quit == 0U) {
 		composite_net_busy = 1U;
-		composite_net_ran = 1U;
 		enter = 1U;
 	}
 	rtos_critical_exit(RTOS_CRITICAL_USB);
@@ -2119,7 +2147,7 @@ static u8 composite_net_enter(void)
 }
 
 /**
-  * @brief  Take pnetif_usb_eth down so lwIP stops sending to this app
+  * @brief  Take the USB network interface down so the network stack stops sending to this app
   * @note   Called by the stop owner, quit is already set
   * @retval None
   */
@@ -2127,22 +2155,17 @@ static void composite_net_down(void)
 {
 	u32 waited = 0U;
 
-	/* The link thread may be inside lwip_request_ip(): stop the DHCP client until it
-	   leaves, a dhcp_stop() that lands before its dhcp_start() would be undone by it */
+	/* The link thread may be inside usb_eth_itf_dhcpc_request(): stop the DHCP client until it
+	   leaves, a stop that lands before the client starts would be undone by it */
 	while ((composite_net_busy != 0U) && (waited < USB_APP_JOIN_TIMEOUT_MS)) {
-		lwip_dhcp_stop(NETIF_USB_ETH_INDEX);
+		usb_eth_itf_dhcpc_stop();
 		rtos_time_delay_ms(10);
 		waited += 10U;
 	}
-	if (composite_net_ran != 0U) {
-		/* Also clears the static address of the EG915 */
-		lwip_dhcp_stop(NETIF_USB_ETH_INDEX);
-		composite_net_ran = 0U;
-	}
-	netifapi_netif_set_link_down(pnetif_usb_eth);
-	netifapi_netif_set_down(pnetif_usb_eth);
-	if (netif_default == pnetif_usb_eth) {
-		netifapi_netif_set_default(pnetif_sta);
+	/* Also clears the address, leased or the static one of the EG915 */
+	usb_eth_itf_set_down();
+	if (usb_eth_itf_is_default()) {
+		usb_eth_itf_set_default(false);
 	}
 }
 
@@ -2259,8 +2282,8 @@ static void example_usbh_composite_link_change_thread(void *param)
 			if (ethernet_unplug >= ETH_STATUS_INIT) {
 				/* The dongle left while linked: hand the default route back to the STA, as in
 				   the link -> unlink branch below, which is not reached once in_detach is set */
-				netifapi_netif_set_default(pnetif_sta);
-				netifapi_netif_set_link_down(pnetif_usb_eth);
+				usb_eth_itf_set_default(false);
+				usb_eth_itf_set_link_down();
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink (detach)\n");
 			}
 			ethernet_unplug = ETH_STATUS_IDLE;
@@ -2304,24 +2327,21 @@ static void example_usbh_composite_link_change_thread(void *param)
 				break;
 			}
 			RTK_LOGS(TAG, RTK_LOG_INFO, "%s\n", (use_static != 0U) ? "Set static IP" : "Do DHCP");
-			/* hwaddr is read by the tcpip thread, written under its core lock */
-			LOCK_TCPIP_CORE();
-			memcpy((void *)pnetif_usb_eth->hwaddr, (const void *)mac, 6);
-			UNLOCK_TCPIP_CORE();
+			usb_eth_itf_set_mac(mac);
 			RTK_LOGS(TAG, RTK_LOG_INFO, "MAC[%02x %02x %02x %02x %02x %02x]\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
 			if (use_static != 0U) {
 				ok = (composite_dongle_netif_init() == 0) ? 1U : 0U;
 				if (ok != 0U) {
-					netifapi_netif_set_up(pnetif_usb_eth);
-					netifapi_netif_set_link_up(pnetif_usb_eth);
+					usb_eth_itf_set_up();
+					usb_eth_itf_set_link_up();
 				}
 			} else {
-				netifapi_netif_set_link_up(pnetif_usb_eth);
-				ok = ((DHCP_ADDRESS_ASSIGNED == lwip_request_ip(NETIF_USB_ETH_INDEX)) && (composite_app.quit == 0U)) ? 1U : 0U;
+				usb_eth_itf_set_link_up();
+				ok = ((usb_eth_itf_dhcpc_request() == USB_ETH_ITF_DHCPC_ADDRESS_ASSIGNED) && (composite_app.quit == 0U)) ? 1U : 0U;
 			}
 			if (ok != 0U) {
-				netifapi_netif_set_default(pnetif_usb_eth);  /* Set default gw to ether netif */
+				usb_eth_itf_set_default(true);  /* Set default gw to ether netif */
 				/* Only once the IP is set: on failure the state stays below INIT and the next round asks again */
 				ethernet_unplug = ETH_STATUS_INIT;
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to link\n");
@@ -2334,8 +2354,8 @@ static void example_usbh_composite_link_change_thread(void *param)
 			}
 		} else if ((supported != 0U) && !link_is_up && (ethernet_unplug >= ETH_STATUS_INIT)) {  /* link -> unlink */
 			ethernet_unplug = ETH_STATUS_DEINIT;
-			netifapi_netif_set_default(pnetif_sta);
-			netifapi_netif_set_link_down(pnetif_usb_eth);
+			usb_eth_itf_set_default(false);
+			usb_eth_itf_set_link_down();
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink\n");
 		} else {
 			if (!link_is_up && (++link_down_log_cnt % 10 == 1)) {
@@ -2463,7 +2483,7 @@ static void example_usbh_composite_hotplug_thread(void *param)
 }
 #endif
 
-#if defined(CONFIG_LWIP_USB_ETHERNET) && CONFIG_LWIP_USB_ETHERNET
+#if defined(CONFIG_USB_ETH_ITF)
 
 /* Exported functions --------------------------------------------------------*/
 
@@ -2496,7 +2516,6 @@ static int composite_start(void)
 
 	composite_stack_ready = 0U;
 	composite_net_busy = 0U;
-	composite_net_ran = 0U;
 	composite_workers = 0U;
 	memset((void *)&dongle_ctx, 0, sizeof(dongle_ctx));
 	dongle_ctx.in_detach = 1;
@@ -2531,7 +2550,14 @@ static int composite_start(void)
 		}
 	}
 
-	/* The lwIP USB netif sends through this app from here on, refused while another network app runs */
+	/* The network interface of the app: the frames reach it once the app registers its TX below */
+	ret = usb_eth_itf_init(NULL);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth itf init fail %d\n", ret);
+		goto exit_stop;
+	}
+
+	/* The interface sends through this app from here on, refused while another network app runs */
 	ret = usb_eth_func_register(&composite_eth_ops);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
@@ -2653,7 +2679,7 @@ int example_usbh_composite_cdc_acm_ecm_start(void)
 
 /**
   * @brief  Stop the ACM + ECM composite host and release everything it owns
-  * @note   Task context only. Safe to call when not running. pnetif_usb_eth is taken down first.
+  * @note   Task context only. Safe to call when not running. The USB network interface is taken down first.
   * @retval RTK_SUCCESS once idle, -RTK_ERR_TIMEOUT if a worker did not leave in time
   */
 int example_usbh_composite_cdc_acm_ecm_stop(void)
@@ -2692,5 +2718,5 @@ void example_usbh_composite_cdc_acm_ecm(void)
 }
 
 #else
-#error "No Lwip USB Ethernet Configuration"
+#error "USB Ethernet interface not enabled (CONFIG_USB_ETH_ITF)"
 #endif

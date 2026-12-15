@@ -139,7 +139,8 @@ class Certificate_TypeDef_Ext(Structure):
         ('PQCSignature',c_uint8 * SIGN_MAX_LEN_EXT)] # PQC signature (up to 4096 bytes)
 
 class SB_HEADER(Structure):
-    _fields_=[('reserved', c_uint32*12),
+    _fields_=[('reserved', c_uint32*4),
+              ('img_hash', c_uint8*32),     # amebad IMG2: SHA256 of image body, including the first IMAGE_HEADER
               ('sb_sig', c_uint8*64)]
 
 class ManifestImageConfig:
@@ -939,7 +940,15 @@ class ManifestManager(ABC):
 
             sbHdr = SB_HEADER()
             memset(addressof(sbHdr), 0xFF, sizeof(sbHdr))
-            sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, new_content[0x20:], padded_size - 0x20, sbHdr.sb_sig)
+            if image_type == ImageType.IMAGE2:
+                # IMG2 is verified by bootloader: sign SHA256(whole image) instead of the image itself.
+                # The first IMAGE_HEADER is included so image_size/sb_header(patched above) are authenticated too.
+                img_hash = hashlib.sha256(new_content[:padded_size]).digest()
+                memmove(sbHdr.img_hash, img_hash, len(img_hash))
+                sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, img_hash, len(img_hash), sbHdr.sb_sig)
+            else:
+                # IMG1 is verified by ROM: keep signing the whole image
+                sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, new_content[0x20:], padded_size - 0x20, sbHdr.sb_sig)
 
             with open(output_file, 'wb') as f:
                 f.write(new_content)

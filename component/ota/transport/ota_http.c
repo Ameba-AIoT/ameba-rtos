@@ -61,110 +61,74 @@ static int ota_http_send_request(ota_context_t *ctx)
 }
 
 /**
-  * @brief  parse http response.
-  * @param  response: the http response got from server
-  * @param  response_len: The length of http response
+  * @brief  parse a complete http response header.
+  * @param  response: the response buffer, NUL-terminated, header ends with "\r\n\r\n"
   * @param  result: The struct that store the useful info from the http response
-  * @retval  1:only got status code;3:got status code and content length,but not get the full header;4: got all info;-1:failed
+  * @retval  OTA_OK: got status 200 and Content-Length; OTA_ERR: failed or redirected
   */
-static int ota_http_parse_response(ota_context_t *ctx, u8 *response, u32 response_len, ota_http_response_t *result)
+static int ota_http_parse_response(ota_context_t *ctx, u8 *response, ota_http_response_t *result)
 {
 	ota_http_redirect_t *redirect = ctx->redirect;
-	char *ptr_body_end;
+	char *tmp_ptr;
 
 	redirect->port = 0;
 	//Get status code
-	if (0 == result->parse_status) { //didn't get the http response
-		char *crlf_ptr = strstr((char *)response, "\r\n");
-		if (crlf_ptr == NULL) { //didn't get the status code
-			return OTA_ERR;
-		}
-		result->status_code = atoi((char const *)response + 9); //get the status code
-		if (result->status_code == 200) {
-			result->parse_status = 1;
-		} else if (result->status_code == 302) {
-			char *tmp = NULL;
-			const char *location1 = "LOCATION";
-			const char *location2 = "Location";
-			RTK_LOGI(OTA_TAG, "[HTTP] Response 302:%s \r\n", response);
+	result->status_code = atoi((char const *)response + 9);
+	if (result->status_code == 302) {
+		char *tmp = NULL;
+		const char *location1 = "LOCATION";
+		const char *location2 = "Location";
+		RTK_LOGI(OTA_TAG, "[HTTP] Response 302:%s \r\n", response);
 
-			if ((tmp = strstr((char *)response, location1)) || (tmp = strstr((char *)response, location2))) {
-				redirect->len = strlen(tmp + 10);
-				RTK_LOGI(OTA_TAG, "[HTTP] Location len = %d\r\n", redirect->len);
-				if (redirect->url == NULL) {
-					redirect->url = (char *)rtos_mem_malloc(redirect->len);
-					if (redirect->url == NULL) {
-						return OTA_ERR;
-					}
-				}
-				_memset(redirect->url, 0, redirect->len);
-				_memcpy(redirect->url, tmp + 10, strlen(tmp + 10));
-			}
-			rtos_mem_free(ctx->host);
-			ctx->host = (char *)rtos_mem_zmalloc(redirect->len);
-			if (ctx->host == NULL) {
-				return OTA_ERR;
-			}
-			rtos_mem_free(ctx->resource);
-			ctx->resource = (char *)rtos_mem_zmalloc(redirect->len);
-			if (ctx->resource == NULL) {
-				return OTA_ERR;
-			}
+		if ((tmp = strstr((char *)response, location1)) || (tmp = strstr((char *)response, location2))) {
+			/* The value ends at the end of its header line, and must stay inside the header */
+			char *value = tmp + 10;
+			char *header_end = (char *)response + result->header_len;
+			char *line_end = value;
 
-			parser_url(redirect->url, ctx->host, &redirect->port, ctx->resource, redirect->len);
+			while (line_end < header_end && *line_end != '\r' && *line_end != '\n') {
+				line_end++;
+			}
+			redirect->len = line_end > value ? line_end - value : 0;
+			RTK_LOGI(OTA_TAG, "[HTTP] Location len = %d\r\n", redirect->len);
 			rtos_mem_free(redirect->url);
+			redirect->url = (char *)rtos_mem_zmalloc(redirect->len + 1);
+			if (redirect->url == NULL) {
+				return OTA_ERR;
+			}
+			_memcpy(redirect->url, value, redirect->len);
+		}
+		rtos_mem_free(ctx->host);
+		ctx->host = (char *)rtos_mem_zmalloc(redirect->len + 1);
+		if (ctx->host == NULL) {
 			return OTA_ERR;
-		} else {
-			RTK_LOGI(OTA_TAG, "[HTTP] Response status code: %lu\n", result->status_code);
+		}
+		rtos_mem_free(ctx->resource);
+		ctx->resource = (char *)rtos_mem_zmalloc(redirect->len + 1);
+		if (ctx->resource == NULL) {
 			return OTA_ERR;
 		}
-	}
 
-	//if didn't receive the full http header
-	if (3 == result->parse_status) { //didn't get the http response
-		if (NULL != (ptr_body_end = strstr((char *)response, "\r\n\r\n"))) {
-			result->parse_status = 4;
-			result->header_len = (u32)ptr_body_end - (u32)response + 4;
-			result->body = response + result->header_len;
-		}
-
-		if (3 == result->parse_status) {//Still didn't receive the full header
-			_memcpy(result->header_bak, response + response_len - OTA_HEADER_BAK_LEN, OTA_HEADER_BAK_LEN);
-		}
+		parser_url(redirect->url, ctx->host, &redirect->port, ctx->resource, redirect->len + 1);
+		rtos_mem_free(redirect->url);
+		redirect->url = NULL;
+		return OTA_ERR;
+	} else if (result->status_code != 200) {
+		RTK_LOGI(OTA_TAG, "[HTTP] Response status code: %lu\n", result->status_code);
+		return OTA_ERR;
 	}
 
 	RTK_LOGI(OTA_TAG, "[HTTP] Response: %s\n", response);
 
 	//Get Content-Length
-	if (1 == result->parse_status) { //didn't get the content length
-		char *tmp_ptr;
-
-		/* parse response_content_len */
-		if (NULL != (tmp_ptr = strstr((char *)response, "Content-Length")) ||
-			NULL != (tmp_ptr = strstr((char *)response, "CONTENT-LENGTH"))) {
-			result->body_len = atoi(tmp_ptr + strlen("Content-Length: "));
-			result->parse_status = 2;
-		}
-		if (NULL != (ptr_body_end = strstr((char *)response, "\r\n\r\n"))) {
-			if (result->parse_status == 2) { //get the full header and the content length
-				result->parse_status = 4;
-				result->header_len = (u32)ptr_body_end - (u32)response + 4;
-				result->body = response + result->header_len;
-			} else { //there are no content length in header
-				RTK_LOGI(OTA_TAG, "[HTTP] No Content-Length in header\n");
-				return OTA_ERR;
-			}
-		}
-
-		if (1 == result->parse_status) {//didn't get the content length and the full header
-			_memcpy(result->header_bak, response + response_len - OTA_HEADER_BAK_LEN, OTA_HEADER_BAK_LEN);
-		} else if (2 == result->parse_status) { //didn't get the full header but get the content length
-			result->parse_status = 3;
-			_memcpy(result->header_bak, response + response_len - OTA_HEADER_BAK_LEN, OTA_HEADER_BAK_LEN);
-		}
+	if (NULL != (tmp_ptr = strstr((char *)response, "Content-Length")) ||
+		NULL != (tmp_ptr = strstr((char *)response, "CONTENT-LENGTH"))) {
+		result->body_len = atoi(tmp_ptr + strlen("Content-Length: "));
+		return OTA_OK;
 	}
 
-	return result->parse_status;
+	RTK_LOGI(OTA_TAG, "[HTTP] No Content-Length in header\n");
+	return OTA_ERR;
 }
 
 static int ota_http_recv_response(ota_context_t *ctx)
@@ -172,43 +136,42 @@ static int ota_http_recv_response(ota_context_t *ctx)
 	int read_bytes = 0;
 	int remain_len = -1;
 	ota_http_response_t rsp_result = {0};
-	u32 idx = 0;
+	u32 total = 0;
 	u8 *buf = NULL;
+	char *header_end = NULL;
 
+	/* One byte is kept as NUL so the header can be handled as a string */
 	buf = (u8 *)rtos_mem_zmalloc(OTA_BUF_SIZE);
-	rsp_result.header_bak = rtos_mem_zmalloc(OTA_HEADER_BAK_LEN + 1);
-
-	if (!buf || !rsp_result.header_bak) {
+	if (!buf) {
 		RTK_LOGE(OTA_TAG, "[HTTP] Malloc failed\n");
 		goto exit;
 	}
 
-	while (3 >= rsp_result.parse_status) { //still read header
-		if (0 == rsp_result.parse_status) { //didn't get the http response
-			_memset(buf, 0, OTA_BUF_SIZE);
-			read_bytes = ota_http_read(ctx, buf, OTA_BUF_SIZE);
-			if (read_bytes <= 0) {
-				RTK_LOGE(OTA_TAG, "[HTTP]  Read socket failed\n");
-				goto exit;
-			}
-			idx = read_bytes;
-			_memset(&rsp_result, 0, sizeof(rsp_result));
-			if (ota_http_parse_response(ctx, buf, idx, &rsp_result) == OTA_ERR) {
-				goto exit;
-			}
-		} else if ((1 == rsp_result.parse_status) || (3 == rsp_result.parse_status)) { //just get the status code
-			_memset(buf, 0, OTA_BUF_SIZE);
-			_memcpy(buf, rsp_result.header_bak, OTA_HEADER_BAK_LEN);
-			read_bytes = ota_http_read(ctx, buf + OTA_HEADER_BAK_LEN, (OTA_BUF_SIZE - OTA_HEADER_BAK_LEN));
-			if (read_bytes <= 0) {
-				RTK_LOGE(OTA_TAG, "[HTTP]  Read socket failed\n");
-				goto exit;
-			}
-			idx = read_bytes + OTA_HEADER_BAK_LEN;
-			if (ota_http_parse_response(ctx, buf, read_bytes + OTA_HEADER_BAK_LEN, &rsp_result) == -1) {
-				goto exit;
-			}
+	/* The header may arrive in any number of pieces, keep reading until the blank line */
+	while (header_end == NULL) {
+		u32 scan_from = total > 3 ? total - 3 : 0;
+
+		if (total >= OTA_BUF_SIZE - 1) {
+			RTK_LOGE(OTA_TAG, "[HTTP] Header too long\n");
+			goto exit;
 		}
+		read_bytes = ota_http_read(ctx, buf + total, OTA_BUF_SIZE - 1 - total);
+		if (read_bytes <= 0) {
+			RTK_LOGE(OTA_TAG, "[HTTP]  Read socket failed\n");
+			goto exit;
+		}
+		total += read_bytes;
+		header_end = strstr((char *)buf + scan_from, "\r\n\r\n");
+	}
+	rsp_result.header_len = (u32)header_end - (u32)buf + 4;
+
+	/* Body bytes read together with the header must not be scanned as header fields */
+	u8 body_first = buf[rsp_result.header_len];
+	buf[rsp_result.header_len] = '\0';
+	int parse_ret = ota_http_parse_response(ctx, buf, &rsp_result);
+	buf[rsp_result.header_len] = body_first;
+	if (parse_ret == OTA_ERR) {
+		goto exit;
 	}
 
 	if (0 == rsp_result.body_len) {
@@ -218,9 +181,9 @@ static int ota_http_recv_response(ota_context_t *ctx)
 		RTK_LOGI(OTA_TAG, "[HTTP] Download new firmware begin, total size : %lu\n", rsp_result.body_len);
 	}
 
-	RTK_LOGI(OTA_TAG, "[HTTP] idx = %lu, rsp_result.header_len = %lu\n", idx, rsp_result.header_len);
+	RTK_LOGI(OTA_TAG, "[HTTP] idx = %lu, rsp_result.header_len = %lu\n", total, rsp_result.header_len);
 
-	remain_len = idx - rsp_result.header_len;
+	remain_len = total - rsp_result.header_len;
 	/* Store body bytes received together with the HTTP header; Core layer
 	 * will inject them into the download pipeline before the read loop. */
 	if (remain_len > 0) {
@@ -237,9 +200,6 @@ static int ota_http_recv_response(ota_context_t *ctx)
 exit:
 	if (buf) {
 		rtos_mem_free(buf);
-	}
-	if (rsp_result.header_bak) {
-		rtos_mem_free(rsp_result.header_bak);
 	}
 	return remain_len;
 }
