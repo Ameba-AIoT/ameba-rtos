@@ -24,16 +24,16 @@ ameba-rtos 是瑞昱官方推出的物联网开发框架，基于 FreeRTOS，同
 
 ## 🔌 支持的芯片
 
-| 芯片      |         master           |     release/v1.2         |     release/v1.1         |     release/v1.0         |
-|:--------- |:------------------------:|:------------------------:|:------------------------:|:------------------------:|
-| RTL8730E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8726E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8721Dx | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8710E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8721F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] |
-| RTL8720E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8713E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8720F  | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] | ![alt text][not-support] |
+| 芯片      |         master           |     release/v1.3         |     release/v1.2         |     release/v1.1         |     release/v1.0         |
+|:--------- |:------------------------:|:------------------------:|:------------------------:|:------------------------:|:------------------------:|
+| RTL8730E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8726E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8721Dx | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8710E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8721F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] |
+| RTL8720E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8713E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8720F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] | ![alt text][not-support] |
 
 [supported]: https://img.shields.io/badge/-%E6%94%AF%E6%8C%81-green "supported"
 [not-support]: https://img.shields.io/badge/-%E4%B8%8D%E6%94%AF%E6%8C%81-red "not support"
@@ -55,7 +55,7 @@ ameba-rtos/
 │   ├── usb/                    #   USB Device 与 Host 驱动
 │   ├── ethernet/               #   以太网驱动及示例
 │   ├── at_cmd/                 #   AT 指令框架（UART / SPI / SDIO / USB）
-│   ├── dynamic_app/            #   动态应用加载框架
+│   ├── sensing_algo/           #   感知算法库                          [submodule]
 │   ├── application/speechmind/ #   SpeechMind 应用                    [submodule]
 │   ├── os/                     #   FreeRTOS 内核与 OS 封装层
 │   ├── ota/                    #   OTA 空中升级框架
@@ -97,9 +97,9 @@ ameba-rtos/
 - **音频** — 音频框架及 Codec 驱动 *(XDK)*
 - **AI 语音** — AI 语音处理框架 *(XDK)*
 - **TFLite Micro** — TensorFlow Lite Micro 端侧推理 *(XDK)*
+- **感知算法** — 感知算法库集成 *(XDK)*
 - **SpeechMind** — SpeechMind 应用集成 *(XDK)*
 - **UI** — LVGL 图形库集成 *(XDK)*
-- **动态应用加载** — 支持运行时加载应用模块
 
 ## 📚 相关文档
 

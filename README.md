@@ -24,16 +24,16 @@ ameba-rtos is the official IoT development framework for Realtek Ameba series So
 
 ## 🔌 Supported Chips
 
-| Chip      |          master          |     release/v1.2         |     release/v1.1         |     release/v1.0         |
-|:--------- |:------------------------:|:------------------------:|:------------------------:|:------------------------:|
-| RTL8730E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8726E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8721Dx | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8710E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8721F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] |
-| RTL8720E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8713E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
-| RTL8720F  | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] | ![alt text][not-support] |
+| Chip      |          master          |     release/v1.3         |     release/v1.2         |     release/v1.1         |     release/v1.0         |
+|:--------- |:------------------------:|:------------------------:|:------------------------:|:------------------------:|:------------------------:|
+| RTL8730E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8726E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8721Dx | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8710E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8721F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] |
+| RTL8720E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8713E  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   | ![alt text][supported]   |
+| RTL8720F  | ![alt text][supported]   | ![alt text][supported]   | ![alt text][not-support] | ![alt text][not-support] | ![alt text][not-support] |
 
 [supported]: https://img.shields.io/badge/-supported-green "supported"
 [not-support]: https://img.shields.io/badge/-not%20support-red "not support"
@@ -55,7 +55,7 @@ ameba-rtos/
 │   ├── usb/                    #   USB device and host drivers
 │   ├── ethernet/               #   Ethernet driver and examples
 │   ├── at_cmd/                 #   AT command framework (UART / SPI / SDIO / USB)
-│   ├── dynamic_app/            #   Dynamic application loading framework
+│   ├── sensing_algo/           #   Sensing algorithms                 [submodule]
 │   ├── application/speechmind/ #   SpeechMind application             [submodule]
 │   ├── os/                     #   FreeRTOS kernel and OS wrapper
 │   ├── ota/                    #   Over-the-air update framework
@@ -97,9 +97,9 @@ ameba-rtos/
 - **Audio** — audio framework with codec drivers *(XDK)*
 - **AI Voice** — AI voice processing framework *(XDK)*
 - **TFLite Micro** — TensorFlow Lite Micro for on-device inference *(XDK)*
+- **Sensing Algorithms** — sensing algorithm library integration *(XDK)*
 - **SpeechMind** — SpeechMind application integration *(XDK)*
 - **UI** — LVGL graphics library integration *(XDK)*
-- **Dynamic App** — runtime dynamic application loading
 
 ## 📚 Documentation
 
