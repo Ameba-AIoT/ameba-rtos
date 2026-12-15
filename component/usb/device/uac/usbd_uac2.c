@@ -57,25 +57,25 @@
 /* len of each Audio stream interface/altsetting (one EP) */
 #define USBD_UAC_AS_EIF_LEN                        (USB_LEN_IF_DESC + USB_UAC2_LEN_AS_IF_ALT_SET_DESC + USB_UAC2_LEN_AS_FRT_TYPE_ALT_SET_DESC \
                                                    + USB_LEN_EP_DESC + USB_UAC2_LEN_DATA_EP_DESC)
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /* Ref UAC 2.0 4.10.1.1 and USB 2.0 5.12.4.2: an asynchronous data EP with an explicit feedback EP */
-#define USBD_UAC_PLAY_AS_EP_COUNT                   2U
-#define USBD_UAC_PLAY_EP_ATTR                       0x05U   /* Isochronous, asynchronous, data */
-#define USBD_UAC_PLAY_FEEDBACK_EP_ATTR              0x11U   /* Isochronous, no synchronization, feedback */
-#define USBD_UAC_PLAY_FEEDBACK_FS_MPS               3U      /* 10.14 frames per frame at Full Speed */
-#define USBD_UAC_PLAY_FEEDBACK_HS_MPS               4U      /* 16.16 frames per microframe at High Speed */
+#define USBD_UAC_PLAYBACK_AS_EP_COUNT                   2U
+#define USBD_UAC_PLAYBACK_EP_ATTR                       0x05U   /* Isochronous, asynchronous, data */
+#define USBD_UAC_PLAYBACK_FEEDBACK_EP_ATTR              0x11U   /* Isochronous, no synchronization, feedback */
+#define USBD_UAC_PLAYBACK_FEEDBACK_FS_MPS               3U      /* 10.14 frames per frame at Full Speed */
+#define USBD_UAC_PLAYBACK_FEEDBACK_HS_MPS               4U      /* 16.16 frames per microframe at High Speed */
 /* One feedback per ms: 2^(4-1) microframes at High Speed */
-#define USBD_UAC_PLAY_FEEDBACK_HS_BINTERVAL         4U
-#define USBD_UAC_PLAY_FEEDBACK_EP_LEN               USB_LEN_EP_DESC
+#define USBD_UAC_PLAYBACK_FEEDBACK_HS_BINTERVAL         4U
+#define USBD_UAC_PLAYBACK_FEEDBACK_EP_LEN               USB_LEN_EP_DESC
 #else
-#define USBD_UAC_PLAY_AS_EP_COUNT                   1U
-#define USBD_UAC_PLAY_EP_ATTR                       0x09U   /* Isochronous, adaptive, data */
-#define USBD_UAC_PLAY_FEEDBACK_EP_LEN               0U
+#define USBD_UAC_PLAYBACK_AS_EP_COUNT                   1U
+#define USBD_UAC_PLAYBACK_EP_ATTR                       0x09U   /* Isochronous, adaptive, data */
+#define USBD_UAC_PLAYBACK_FEEDBACK_EP_LEN               0U
 #endif
 /* len of each headphone Audio stream altsetting: the data EP, plus the feedback EP */
-#define USBD_UAC_AS_PLAY_EIF_LEN                    (USBD_UAC_AS_EIF_LEN + USBD_UAC_PLAY_FEEDBACK_EP_LEN)
+#define USBD_UAC_AS_PLAYBACK_EIF_LEN                    (USBD_UAC_AS_EIF_LEN + USBD_UAC_PLAYBACK_FEEDBACK_EP_LEN)
 /* headphone AS alt setting num: alt 0 plus one alt per channel count from 2 up to the max */
-#define USBD_UAC_AS_ALT_SETTING_NUM                 ((USBD_UAC_PLAY_MAX_CHANNEL_COUNT / 2U) + 1U)
+#define USBD_UAC_AS_ALT_SETTING_NUM                 ((USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT / 2U) + 1U)
 
 /* Private types -------------------------------------------------------------*/
 
@@ -97,20 +97,20 @@
 /* len of total Audio stream interface */
 #define USBD_UAC_AS_TIF_LEN(alt_num)               (USBD_UAC_AS_EIF_LEN * (alt_num - 1) + USB_LEN_IF_DESC)
 /* len of the headphone Audio stream interface */
-#define USBD_UAC_AS_PLAY_TIF_LEN(alt_num)          (USBD_UAC_AS_PLAY_EIF_LEN * (alt_num - 1) + USB_LEN_IF_DESC)
+#define USBD_UAC_AS_PLAYBACK_TIF_LEN(alt_num)          (USBD_UAC_AS_PLAYBACK_EIF_LEN * (alt_num - 1) + USB_LEN_IF_DESC)
 
 /* Standard AS isochronous feedback endpoint descriptor of a headphone alt setting, ref UAC 2.0 4.10.2.1 */
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-#define USBD_UAC_PLAY_FEEDBACK_EP_DESC \
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+#define USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC \
 	USB_LEN_EP_DESC,                            /* bLength */ \
 	USB_DESC_TYPE_ENDPOINT,                     /* bDescriptorType */ \
 	USB_D2H,                                    /* bEndpointAddress: dir IN (placeholder) */ \
-	USBD_UAC_PLAY_FEEDBACK_EP_ATTR,             /* bmAttributes */ \
-	USBD_UAC_PLAY_FEEDBACK_HS_MPS,              /* wMaxPacketSize: patched for the speed */ \
+	USBD_UAC_PLAYBACK_FEEDBACK_EP_ATTR,             /* bmAttributes */ \
+	USBD_UAC_PLAYBACK_FEEDBACK_HS_MPS,              /* wMaxPacketSize: patched for the speed */ \
 	0x00, \
-	USBD_UAC_PLAY_FEEDBACK_HS_BINTERVAL,        /* bInterval: patched for the speed */
+	USBD_UAC_PLAYBACK_FEEDBACK_HS_BINTERVAL,        /* bInterval: patched for the speed */
 #else
-#define USBD_UAC_PLAY_FEEDBACK_EP_DESC
+#define USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC
 #endif
 
 /**
@@ -125,7 +125,7 @@
 /* Ref UAC 2.0 5.2.5.1: the headphone clock RANGE is shared by every alt setting, so a rate is
    declared at High Speed only if the widest alt setting carries it, refer to the checks below */
 #define USBD_UAC_HS_RATE_DECLARED(freq) \
-    ((((freq) <= USBD_UAC_PLAY_MAX_SAMPLING_FREQ) && USBD_UAC_IS_HS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, freq)) ? 1U : 0U)
+    ((((freq) <= USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ) && USBD_UAC_IS_HS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, freq)) ? 1U : 0U)
 /* number of rates of usbd_uac_sampling_rates[] declared at High Speed */
 #define USBD_UAC_HS_SAMPLING_FREQ_COUNT \
     (USBD_UAC_HS_RATE_DECLARED(USBD_UAC_SAMPLING_FREQ_44K) + USBD_UAC_HS_RATE_DECLARED(USBD_UAC_SAMPLING_FREQ_48K) + \
@@ -153,7 +153,7 @@
     ((USBD_UAC_CALC_FS_MPS(channel_count, byte_width, sampling_freq_hz)) <= USBD_UAC_FS_ISOC_MPS)
 /* A rate is declared at Full Speed only if the widest alt setting carries it, as for High Speed */
 #define USBD_UAC_FS_RATE_DECLARED(freq) \
-    ((((freq) <= USBD_UAC_PLAY_MAX_SAMPLING_FREQ) && USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, freq)) ? 1U : 0U)
+    ((((freq) <= USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ) && USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, freq)) ? 1U : 0U)
 /* number of rates of usbd_uac_sampling_rates[] declared at Full Speed */
 #define USBD_UAC_FS_SAMPLING_FREQ_COUNT \
     (USBD_UAC_FS_RATE_DECLARED(USBD_UAC_SAMPLING_FREQ_44K) + USBD_UAC_FS_RATE_DECLARED(USBD_UAC_SAMPLING_FREQ_48K) + \
@@ -167,24 +167,24 @@
 
 /* len of total configuration descriptor buf, the same at both speeds */
 #define USBD_UAC_CFG_DESC_BUF_LEN(channel_count) \
-    (USB_LEN_CFG_DESC + USB_LEN_IAD_DESC  + USBD_UAC_AC_IF_LEN(channel_count) + USBD_UAC_AS_PLAY_TIF_LEN(USBD_UAC_AS_ALT_SETTING_NUM) \
+    (USB_LEN_CFG_DESC + USB_LEN_IAD_DESC  + USBD_UAC_AC_IF_LEN(channel_count) + USBD_UAC_AS_PLAYBACK_TIF_LEN(USBD_UAC_AS_ALT_SETTING_NUM) \
 	+ USBD_UAC_AS_MIC_TIF_LEN)
 
 /* Build-time checks of the descriptor templates compiled into the image. The connection speed
    is only known at run time, e.g. an HS device behind an FS hub uses the FS template, so every
    template must be valid on its own. Ref USB 2.0 5.6.3: ISOC packet <= 1023 bytes at Full Speed,
    <= 1024 bytes per microframe at High Speed. */
-#if !USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, USBD_UAC_SAMPLING_FREQ_48K)
+#if !USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, USBD_UAC_SAMPLING_FREQ_48K)
 #error "UAC2: channels x bytes per sample shall be <= 20 to fit FS 48kHz (1023B). Lower 'Playback max channels' or 'Playback bit width'"
 #endif
-#if defined(CONFIG_SUPPORT_USB_FS_ONLY) && !USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, USBD_UAC_PLAY_MAX_SAMPLING_FREQ)
-#if USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, USBD_UAC_SAMPLING_FREQ_96K)
+#if defined(CONFIG_SUPPORT_USB_FS_ONLY) && !USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ)
+#if USBD_UAC_IS_FS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, USBD_UAC_SAMPLING_FREQ_96K)
 #error "UAC2: FS-only SoC, 'Playback max sampling rate' exceeds FS ISOC 1023B. Set it to 96 kHz, or lower channels or bit width"
 #else
 #error "UAC2: FS-only SoC, 'Playback max sampling rate' exceeds FS ISOC 1023B. Set it to 48 kHz, or lower channels or bit width"
 #endif
 #endif
-#if !defined(CONFIG_SUPPORT_USB_FS_ONLY) && !USBD_UAC_IS_HS_MPS_VALID(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH, USBD_UAC_PLAY_MAX_SAMPLING_FREQ)
+#if !defined(CONFIG_SUPPORT_USB_FS_ONLY) && !USBD_UAC_IS_HS_MPS_VALID(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH, USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ)
 #error "UAC2: 'Playback max sampling rate' exceeds HS ISOC 1024B. Lower it, or lower 'Playback max channels' or 'Playback bit width'"
 #endif
 
@@ -306,8 +306,8 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_LOW_BYTE(0x0200),                                                 /* bcdUSB */
 	USB_HIGH_BYTE(0x0200),
 	USB_UAC2_FUNC_CATEGORY_CODE_DESKTOP_SPEAKER,                          /* DESKTOP_SPEAKER(0x01) : Indicating the primary use of this audio function   */
-	USB_LOW_BYTE(USBD_UAC_AC_IF_HEAD_DESC_LEN(USBD_UAC_PLAY_MAX_CHANNEL_COUNT)),
-	USB_HIGH_BYTE(USBD_UAC_AC_IF_HEAD_DESC_LEN(USBD_UAC_PLAY_MAX_CHANNEL_COUNT)), /* Total number of byte_width returned for the class-specific AudioControl interface descriptor. Includes
+	USB_LOW_BYTE(USBD_UAC_AC_IF_HEAD_DESC_LEN(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT)),
+	USB_HIGH_BYTE(USBD_UAC_AC_IF_HEAD_DESC_LEN(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT)), /* Total number of byte_width returned for the class-specific AudioControl interface descriptor. Includes
                                                                            the combined length of this descriptor header and all Unit and Terminal descriptors.   */
 	0x00,                                                                 /* D1..0: Latency Control  */
 
@@ -337,9 +337,9 @@ static const u8 usbd_uac_config_desc[] = {
                                                                 AudioStreaming interface descriptor points to the associated Terminal through the bTerminalLink field. */
 	0x00,                                                    /* This Input Terminal has no association   */
 	USBD_UAC_CTRL_ENTITYID_CLOCK_HEADSET_HEADPHONES,         /* ID of the Clock Entity to which this Input Terminal is connected.  */
-	USBD_UAC_PLAY_MAX_CHANNEL_COUNT,                                 /* This Terminal's output audio channel cluster has 4 logical output channels   */
-	USBD_UAC_CH_CONFIG_TYPE_LOW(USBD_UAC_PLAY_MAX_CHANNEL_COUNT),
-	USBD_UAC_CH_CONFIG_TYPE_HIGH(USBD_UAC_PLAY_MAX_CHANNEL_COUNT),
+	USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT,                                 /* This Terminal's output audio channel cluster has 4 logical output channels   */
+	USBD_UAC_CH_CONFIG_TYPE_LOW(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT),
+	USBD_UAC_CH_CONFIG_TYPE_HIGH(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT),
 	0x00,
 	0x00,                                                    /* Describes the spatial location of the logical channels:: Mono, no spatial location */
 	0x00,                                                    /* Index of a string descriptor, describing the name of the first logical channel.  */
@@ -354,7 +354,7 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,                                                    /* Index of a string descriptor, describing the Input Terminal.  */
 
 	/* FEATURE_UNIT descriptor subtype */
-	USBD_UAC_AC_FU_HEAD_DESC_LEN(USBD_UAC_PLAY_MAX_CHANNEL_COUNT),   /* Size of the descriptor, in byte_width  : 6 + (4 + 1) * 4 */
+	USBD_UAC_AC_FU_HEAD_DESC_LEN(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT),   /* Size of the descriptor, in byte_width  : 6 + (4 + 1) * 4 */
 	USB_UAC_CS_INTERFACE,                   /* CS_INTERFACE Descriptor Type   */
 	USB_UAC_AC_FEATURE_UNIT,                /* FEATURE_UNIT descriptor subtype   */
 	USBD_UAC_CTRL_ENTITYID_OUTPUTTERMINAL_FEATUREUNIT,       /* Constant uniquely identifying the Unit within the audio function. This
@@ -380,7 +380,7 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,
 	0x00,
 	0x00,
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	0x00,                                                    /*  bmaControls[3](0x00000000)*/
 	0x00,
 	0x00,
@@ -390,7 +390,7 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,
 	0x00,
 #endif
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	0x00,                                                    /*  bmaControls[5](0x00000000)*/
 	0x00,
 	0x00,
@@ -400,7 +400,7 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,
 	0x00,
 #endif
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	0x00,                                                    /*  bmaControls[7](0x00000000)*/
 	0x00,
 	0x00,
@@ -418,8 +418,8 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_UAC_AC_OUTPUT_TERMINAL,              /* OUTPUT_TERMINAL descriptor subtype   */
 	USBD_UAC_CTRL_ENTITYID_OUTPUTTERMINAL_HEADSET_HEADPHONES, /* Constant uniquely identifying the Terminal within the audio
                                                                  function. This value is used in all requests to address this Terminal.   */
-	USBD_UAC_OT_DESC_TYPE_LOW(USBD_UAC_PLAY_MAX_CHANNEL_COUNT),
-	USBD_UAC_OT_DESC_TYPE_HIGH(USBD_UAC_PLAY_MAX_CHANNEL_COUNT),      /* A Terminal dealing with a signal carried over an endpoint in an AudioStreaming interface. The
+	USBD_UAC_OT_DESC_TYPE_LOW(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT),
+	USBD_UAC_OT_DESC_TYPE_HIGH(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT),      /* A Terminal dealing with a signal carried over an endpoint in an AudioStreaming interface. The
                                                                  AudioStreaming interface descriptor points to the associated Terminal through the bTerminalLink field.  */
 	0x00,                                                     /* This Output Terminal has no association  */
 	USBD_UAC_CTRL_ENTITYID_OUTPUTTERMINAL_FEATUREUNIT,        /* ID of the Unit or Terminal to which this Terminal is connected.  */
@@ -526,7 +526,7 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_DESC_TYPE_INTERFACE,                                  /* INTERFACE Descriptor Type   */
 	0x01,                                                      /* The number of this interface is 1.   */
 	0x01,                                                     /* The value used to select the alternate setting for this interface is 0 */
-	USBD_UAC_PLAY_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
+	USBD_UAC_PLAYBACK_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
 	USB_UAC_IF_CLASS_AUDIO,                                  /* The interface implements the Audio Interface class   */
 	USB_UAC_SUBCLASS_AUDIOSTREAMING,                         /* The interface implements the AUDIOSTREAMING Subclass   */
 	USB_UAC_IP_VERSION_2,                                   /* The Protocol code is 32   */
@@ -559,17 +559,17 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_UAC_CS_INTERFACE,                   /* CS_INTERFACE Descriptor Type   */
 	USB_UAC_AS_FORMAT_TYPE,                 /* FORMAT_TYPE descriptor subtype   */
 	0x01,                                                    /* The format type AudioStreaming interfae using is FORMAT_TYPE_I (0x01)   */
-	USBD_UAC_PLAY_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
-	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAY_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
+	USBD_UAC_PLAYBACK_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
+	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAYBACK_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
 
 	/* 4.10.1.1 Standard AS Isochronous Audio Data Endpoint Descriptor */
 	/* Headphone Audio Streaming ISO OUT Endpoint Descriptor */
 	USB_LEN_EP_DESC,                                         /* Descriptor size is 7 byte_width */
 	USB_DESC_TYPE_ENDPOINT,                                  /* ENDPOINT Descriptor Type*/
 	USB_H2D,                                                  /* bEndpointAddress: dir OUT (placeholder) */
-	USBD_UAC_PLAY_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
-	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_2, USBD_UAC_PLAY_BYTE_WIDTH)),   /* wMaxPacketSize (patched at runtime) */
-	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_2, USBD_UAC_PLAY_BYTE_WIDTH)),
+	USBD_UAC_PLAYBACK_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
+	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_2, USBD_UAC_PLAYBACK_BYTE_WIDTH)),   /* wMaxPacketSize (patched at runtime) */
+	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_2, USBD_UAC_PLAYBACK_BYTE_WIDTH)),
 	0x01,                                                    /* bInterval */
 
 	/* 4.10.1.2 Class-Specific AS Isochronous Audio Data Endpoint Descriptor */
@@ -582,16 +582,16 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,                                                    /* Undefined lock delay units */
 	0x00,                                                    /* Time it takes this endpoint to lock its */
 	0x00,                                                    /* internal clock recovery circuitry */
-	USBD_UAC_PLAY_FEEDBACK_EP_DESC
+	USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC
 
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	/* 4.9.1 Standard AS Interface Descriptor 1/2*/
 	/* Interface1 Descriptor alt setting 0 streaming */
 	USB_LEN_IF_DESC,                                          /* Descriptor size is 9 byte_width   */
 	USB_DESC_TYPE_INTERFACE,                                  /* INTERFACE Descriptor Type   */
 	0x01,                                                     /* The number of this interface is 1.   */
 	0x02,                                                     /* The value used to select the alternate setting for this interface is 0 */
-	USBD_UAC_PLAY_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
+	USBD_UAC_PLAYBACK_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
 	USB_UAC_IF_CLASS_AUDIO,                                  /* The interface implements the Audio Interface class   */
 	USB_UAC_SUBCLASS_AUDIOSTREAMING,                         /* The interface implements the AUDIOSTREAMING Subclass   */
 	USB_UAC_IP_VERSION_2,                                   /* The Protocol code is 32   */
@@ -624,17 +624,17 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_UAC_CS_INTERFACE,                   /* CS_INTERFACE Descriptor Type   */
 	USB_UAC_AS_FORMAT_TYPE,                 /* FORMAT_TYPE descriptor subtype   */
 	0x01,                                                    /* The format type AudioStreaming interfae using is FORMAT_TYPE_I (0x01)   */
-	USBD_UAC_PLAY_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
-	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAY_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
+	USBD_UAC_PLAYBACK_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
+	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAYBACK_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
 
 	/* 4.10.1.1 Standard AS Isochronous Audio Data Endpoint Descriptor */
 	/* Headphone Audio Streaming ISO OUT Endpoint Descriptor */
 	USB_LEN_EP_DESC,                                         /* Descriptor size is 7 byte_width */
 	USB_DESC_TYPE_ENDPOINT,                                  /* ENDPOINT Descriptor Type*/
 	USB_H2D,                                                  /* bEndpointAddress: dir OUT (placeholder) */
-	USBD_UAC_PLAY_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
-	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_4, USBD_UAC_PLAY_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
-	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_4, USBD_UAC_PLAY_BYTE_WIDTH)),
+	USBD_UAC_PLAYBACK_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
+	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_4, USBD_UAC_PLAYBACK_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
+	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_4, USBD_UAC_PLAYBACK_BYTE_WIDTH)),
 	0x01,                                                    /* bInterval */
 
 	/* 4.10.1.2 Class-Specific AS Isochronous Audio Data Endpoint Descriptor */
@@ -647,17 +647,17 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,                                                    /* Undefined lock delay units */
 	0x00,                                                    /* Time it takes this endpoint to lock its */
 	0x00,                                                    /* internal clock recovery circuitry */
-	USBD_UAC_PLAY_FEEDBACK_EP_DESC
+	USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC
 #endif
 
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	/* 4.9.1 Standard AS Interface Descriptor 1/3*/
 	/* Interface1 Descriptor alt setting 0 streaming */
 	USB_LEN_IF_DESC,                                          /* Descriptor size is 9 byte_width   */
 	USB_DESC_TYPE_INTERFACE,                                  /* INTERFACE Descriptor Type   */
 	0x01,                                                     /* The number of this interface is 1.   */
 	0x03,                                                     /* The value used to select the alternate setting for this interface is 0 */
-	USBD_UAC_PLAY_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
+	USBD_UAC_PLAYBACK_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
 	USB_UAC_IF_CLASS_AUDIO,                                  /* The interface implements the Audio Interface class   */
 	USB_UAC_SUBCLASS_AUDIOSTREAMING,                         /* The interface implements the AUDIOSTREAMING Subclass   */
 	USB_UAC_IP_VERSION_2,                                   /* The Protocol code is 32   */
@@ -690,17 +690,17 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_UAC_CS_INTERFACE,                   /* CS_INTERFACE Descriptor Type   */
 	USB_UAC_AS_FORMAT_TYPE,                 /* FORMAT_TYPE descriptor subtype   */
 	0x01,                                                    /* The format type AudioStreaming interfae using is FORMAT_TYPE_I (0x01)   */
-	USBD_UAC_PLAY_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
-	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAY_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
+	USBD_UAC_PLAYBACK_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
+	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAYBACK_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
 
 	/* 4.10.1.1 Standard AS Isochronous Audio Data Endpoint Descriptor */
 	/* Headphone Audio Streaming ISO OUT Endpoint Descriptor */
 	USB_LEN_EP_DESC,                                         /* Descriptor size is 7 byte_width */
 	USB_DESC_TYPE_ENDPOINT,                                  /* ENDPOINT Descriptor Type*/
 	USB_H2D,                                                  /* bEndpointAddress: dir OUT (placeholder) */
-	USBD_UAC_PLAY_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
-	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_6, USBD_UAC_PLAY_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
-	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_6, USBD_UAC_PLAY_BYTE_WIDTH)),
+	USBD_UAC_PLAYBACK_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
+	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_6, USBD_UAC_PLAYBACK_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
+	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_6, USBD_UAC_PLAYBACK_BYTE_WIDTH)),
 	0x01,                                                    /* bInterval */
 
 	/* 4.10.1.2 Class-Specific AS Isochronous Audio Data Endpoint Descriptor */
@@ -713,17 +713,17 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,                                                    /* Undefined lock delay units */
 	0x00,                                                    /* Time it takes this endpoint to lock its */
 	0x00,                                                    /* internal clock recovery circuitry */
-	USBD_UAC_PLAY_FEEDBACK_EP_DESC
+	USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC
 #endif
 
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 	/* 4.9.1 Standard AS Interface Descriptor 1/4*/
 	/* Interface1 Descriptor alt setting 0 streaming */
 	USB_LEN_IF_DESC,                                          /* Descriptor size is 9 byte_width   */
 	USB_DESC_TYPE_INTERFACE,                                  /* INTERFACE Descriptor Type   */
 	0x01,                                                     /* The number of this interface is 1.   */
 	0x04,                                                     /* The value used to select the alternate setting for this interface is 0 */
-	USBD_UAC_PLAY_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
+	USBD_UAC_PLAYBACK_AS_EP_COUNT,                                /* bNumEndpoints: the data EP, plus the feedback EP */
 	USB_UAC_IF_CLASS_AUDIO,                                  /* The interface implements the Audio Interface class   */
 	USB_UAC_SUBCLASS_AUDIOSTREAMING,                         /* The interface implements the AUDIOSTREAMING Subclass   */
 	USB_UAC_IP_VERSION_2,                                   /* The Protocol code is 32   */
@@ -756,17 +756,17 @@ static const u8 usbd_uac_config_desc[] = {
 	USB_UAC_CS_INTERFACE,                   /* CS_INTERFACE Descriptor Type   */
 	USB_UAC_AS_FORMAT_TYPE,                 /* FORMAT_TYPE descriptor subtype   */
 	0x01,                                                    /* The format type AudioStreaming interfae using is FORMAT_TYPE_I (0x01)   */
-	USBD_UAC_PLAY_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
-	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAY_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
+	USBD_UAC_PLAYBACK_BYTE_WIDTH,                             /* The number of byte_width occupied by one audio subslot. Can be 1, 2, 3 or 4.   */
+	USBD_UAC_BIT_WIDTH(USBD_UAC_PLAYBACK_BYTE_WIDTH),         /* The number of effectively used bits from the available bits in an audio subslot   */
 
 	/* 4.10.1.1 Standard AS Isochronous Audio Data Endpoint Descriptor */
 	/* Headphone Audio Streaming ISO OUT Endpoint Descriptor */
 	USB_LEN_EP_DESC,                                         /* Descriptor size is 7 byte_width */
 	USB_DESC_TYPE_ENDPOINT,                                  /* ENDPOINT Descriptor Type*/
 	USB_H2D,                                                  /* bEndpointAddress: dir OUT (placeholder) */
-	USBD_UAC_PLAY_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
-	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_8, USBD_UAC_PLAY_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
-	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_8, USBD_UAC_PLAY_BYTE_WIDTH)),
+	USBD_UAC_PLAYBACK_EP_ATTR,                                   /* bmAttributes: isochronous data, adaptive or asynchronous */
+	USB_LOW_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_8, USBD_UAC_PLAYBACK_BYTE_WIDTH)),    /* wMaxPacketSize (patched at runtime) */
+	USB_HIGH_BYTE(USBD_UAC_GET_HS_MPS(USBD_UAC_CHANNEL_COUNT_8, USBD_UAC_PLAYBACK_BYTE_WIDTH)),
 	0x01,                                                    /* bInterval */
 
 	/* 4.10.1.2 Class-Specific AS Isochronous Audio Data Endpoint Descriptor */
@@ -779,7 +779,7 @@ static const u8 usbd_uac_config_desc[] = {
 	0x00,                                                    /* Undefined lock delay units */
 	0x00,                                                    /* Time it takes this endpoint to lock its */
 	0x00,                                                    /* internal clock recovery circuitry */
-	USBD_UAC_PLAY_FEEDBACK_EP_DESC
+	USBD_UAC_PLAYBACK_FEEDBACK_EP_DESC
 #endif
 
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -865,7 +865,7 @@ static const u8 usbd_uac_config_desc[] = {
 };
 /* The length is computed by USBD_UAC_CFG_DESC_BUF_LEN() from the channel count and the template is trimmed by
    #if on the same count: a mismatch would leave zero padding counted in wTotalLength */
-_Static_assert(sizeof(usbd_uac_config_desc) == USBD_UAC_CFG_DESC_BUF_LEN(USBD_UAC_PLAY_MAX_CHANNEL_COUNT), "UAC cfg desc len");
+_Static_assert(sizeof(usbd_uac_config_desc) == USBD_UAC_CFG_DESC_BUF_LEN(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT), "UAC cfg desc len");
 
 /* Exported variables --------------------------------------------------------*/
 
@@ -876,7 +876,7 @@ const usbd_class_driver_t usbd_uac_driver = {
 	.clear_config = usbd_uac_clear_config,
 	.setup = usbd_uac_setup,
 	.ep0_data_out = usbd_uac_handle_ep0_data_out,
-#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAY_FEEDBACK)
+#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK)
 	.ep_data_in = usbd_uac_handle_ep_data_in,
 #endif
 	.ep_data_out = usbd_uac_handle_ep_data_out,
@@ -1019,19 +1019,19 @@ static int usbd_uac_set_config(usb_dev_t *dev, u8 config)
 
 	cdev->dev = dev;
 	/* The speed is only known once enumerated, the EPs are opened later */
-	cdev->play_ep.info.binterval = usbd_uac_get_binterval(dev->dev_speed);
+	cdev->playback_ep.info.binterval = usbd_uac_get_binterval(dev->dev_speed);
 	cdev->record_ep.info.binterval = usbd_uac_get_binterval(dev->dev_speed);
 
-	cdev->play_alt_setting = 0U;
+	cdev->playback_alt_setting = 0U;
 	cdev->record_alt_setting = 0U;
 
 	/* Invalidate the cached stream format on each SET_CONFIGURATION so the first
 	 * SET_INTERFACE(alt=1) of the new session re-fires format_changed(). Without
-	 * this, a hotplug re-enumeration leaves play_channel_count/play_byte_width matching the
+	 * this, a hotplug re-enumeration leaves playback_channel_count/playback_byte_width matching the
 	 * host's selection, the "!=" guard drops format_changed(), and apps that gate
-	 * playback on it never restart. play_sampling_freq keeps its private_init default. */
-	cdev->play_channel_count = 0U;
-	cdev->play_byte_width = 0U;
+	 * playback on it never restart. playback_sampling_freq keeps its private_init default. */
+	cdev->playback_channel_count = 0U;
+	cdev->playback_byte_width = 0U;
 
 	/* Ref USB 2.0 9.4.7: the status stage of SET_CONFIGURATION tells the host the device is
 	   configured, so a failure of the app is reported and the core stalls the request */
@@ -1043,7 +1043,7 @@ static int usbd_uac_set_config(usb_dev_t *dev, u8 config)
 	}
 
 	if (ret == RTK_SUCCESS) {
-		/* Published under the lock clear_config() resets it with, refer to usbd_uac_play_ep_arm() */
+		/* Published under the lock clear_config() resets it with, refer to usbd_uac_playback_ep_arm() */
 		usb_os_enter_critical();
 		cdev->is_configured = 1U;
 		usb_os_exit_critical();
@@ -1066,7 +1066,7 @@ static void usbd_uac_clear_config(usb_dev_t *dev, u8 config)
 #ifdef CONFIG_USBD_UAC_RECORD
 	usbd_ep_t *record_ep = &cdev->record_ep;
 #endif
-	usbd_ep_t *play_ep = &cdev->play_ep;
+	usbd_ep_t *playback_ep = &cdev->playback_ep;
 
 	UNUSED(config);
 
@@ -1076,13 +1076,13 @@ static void usbd_uac_clear_config(usb_dev_t *dev, u8 config)
 	   stream resumes on its own once the host selects the streaming setting again. */
 	usb_os_enter_critical();
 
-	/* Closes the EP arm path of the task APIs before the EPs go, refer to usbd_uac_play_ep_arm() */
+	/* Closes the EP arm path of the task APIs before the EPs go, refer to usbd_uac_playback_ep_arm() */
 	cdev->is_configured = 0U;
-	cdev->play_alt_setting = 0U;
+	cdev->playback_alt_setting = 0U;
 	cdev->record_alt_setting = 0U;
-	cdev->play_stream.last_packet_len = 0U;
-	cdev->play_stream.sof_count = 0U;
-	cdev->play_stream.data_count = 0U;
+	cdev->playback_stream.last_packet_len = 0U;
+	cdev->playback_stream.sof_count = 0U;
+	cdev->playback_stream.data_count = 0U;
 	cdev->sof_count = 0U;
 	/* A control transfer cut by the reset never gets its data stage */
 	cdev->ctrl_req_pending = 0U;
@@ -1096,9 +1096,9 @@ static void usbd_uac_clear_config(usb_dev_t *dev, u8 config)
 #endif
 
 	/* DeInit ISOC OUT EP */
-	usbd_ep_deinit(dev, play_ep);
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	usbd_uac_play_feedback_close(dev);
+	usbd_ep_deinit(dev, playback_ep);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	usbd_uac_playback_feedback_close(dev);
 #endif
 
 	usb_os_exit_critical();
@@ -1177,39 +1177,39 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 					/* Ref USB 2.0 9.4.5: alt setting 0 is the zero-bandwidth setting, it stops the
 					   stream and leaves the negotiated format untouched */
 					if (alt_setting == 0U) {
-						cdev->play_alt_setting = 0U;
+						cdev->playback_alt_setting = 0U;
 						/* Ref UAC 2.0 3.16.2: no data is sent on the zero-bandwidth setting. Disarm the
 						   SOF underrun filler until the next real packet, else it keeps feeding the
 						   reader synthetic nodes after the host stopped. The OUT EP stays armed so
 						   that the next alt>0 streams at once, ISOC EPs have no halt or toggle state. */
-						cdev->play_stream.last_packet_len = 0U;
-						cdev->play_stream.sof_count = 0U;
-						cdev->play_stream.data_count = 0U;
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+						cdev->playback_stream.last_packet_len = 0U;
+						cdev->playback_stream.sof_count = 0U;
+						cdev->playback_stream.data_count = 0U;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 						/* Ref USB 2.0 9.4.10: the feedback EP belongs to the streaming settings only */
-						usbd_uac_play_feedback_close(dev);
+						usbd_uac_playback_feedback_close(dev);
 #endif
-					} else if (alt_setting != cdev->play_alt_setting) {
+					} else if (alt_setting != cdev->playback_alt_setting) {
 						switch (alt_setting) {
 						case 1:
-							byte_width = USBD_UAC_PLAY_BYTE_WIDTH;
+							byte_width = USBD_UAC_PLAYBACK_BYTE_WIDTH;
 							channel_count = 2;
 							break;
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_4 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 						case 2:
-							byte_width = USBD_UAC_PLAY_BYTE_WIDTH;
+							byte_width = USBD_UAC_PLAYBACK_BYTE_WIDTH;
 							channel_count = 4;
 							break;
 #endif
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_6 || USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 						case 3:
-							byte_width = USBD_UAC_PLAY_BYTE_WIDTH;
+							byte_width = USBD_UAC_PLAYBACK_BYTE_WIDTH;
 							channel_count = 6;
 							break;
 #endif
-#if USBD_UAC_PLAY_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
+#if USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT == USBD_UAC_CHANNEL_COUNT_8
 						case 4:
-							byte_width = USBD_UAC_PLAY_BYTE_WIDTH;
+							byte_width = USBD_UAC_PLAYBACK_BYTE_WIDTH;
 							channel_count = 8;
 							break;
 #endif
@@ -1220,26 +1220,26 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 							break;
 						}
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 						/* Open the feedback EP on entering the streaming settings only, a switch between
 						   two of them must not abort the feedback in flight */
-						if ((ret == RTK_SUCCESS) && (cdev->play_alt_setting == 0U)) {
-							ret = usbd_uac_play_feedback_open(dev);
+						if ((ret == RTK_SUCCESS) && (cdev->playback_alt_setting == 0U)) {
+							ret = usbd_uac_playback_feedback_open(dev);
 						}
 #endif
 						if (ret == RTK_SUCCESS) {
-							cdev->play_alt_setting = alt_setting;
-							if ((cdev->play_byte_width != byte_width) && byte_width) {
-								cdev->play_byte_width = byte_width;
+							cdev->playback_alt_setting = alt_setting;
+							if ((cdev->playback_byte_width != byte_width) && byte_width) {
+								cdev->playback_byte_width = byte_width;
 								format_updated = 1;
 							}
-							if ((cdev->play_channel_count != channel_count) && channel_count) {
-								cdev->play_channel_count = channel_count;
+							if ((cdev->playback_channel_count != channel_count) && channel_count) {
+								cdev->playback_channel_count = channel_count;
 								format_updated = 1;
 							}
 							if (format_updated != 0) {
 								if ((cb != NULL) && (cb->format_changed != NULL)) {
-									cb->format_changed(cdev->play_sampling_freq, cdev->play_channel_count, cdev->play_byte_width);
+									cb->format_changed(cdev->playback_sampling_freq, cdev->playback_channel_count, cdev->playback_byte_width);
 								}
 							}
 						}
@@ -1280,7 +1280,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 				if (req->wIndex == USB_UAC2_IF_IDX_AC_HEADSET) {
 					ep0_in->xfer_buf[0] = 0U;
 				} else if (req->wIndex == USB_UAC2_IF_IDX_AS_HEADSET_HEADPHONES) {
-					ep0_in->xfer_buf[0] = cdev->play_alt_setting;
+					ep0_in->xfer_buf[0] = cdev->playback_alt_setting;
 #ifdef CONFIG_USBD_UAC_RECORD
 				} else if (req->wIndex == USB_UAC2_IF_IDX_AS_HEADSET_MICROPHONE) {
 					ep0_in->xfer_buf[0] = cdev->record_alt_setting;
@@ -1379,7 +1379,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 			case USBD_UAC_CTRL_ENTITYID_CLOCK_HEADSET_HEADPHONES:
 				if (control_selector == USB_UAC_CS_SAM_FREQ_CONTROL) {
 					if (req->bRequest == USB_UAC_REQ_CUR) {
-						ret = usbd_uac_current_sampling_freq_request(dev, cdev->play_sampling_freq);
+						ret = usbd_uac_current_sampling_freq_request(dev, cdev->playback_sampling_freq);
 					} else if (req->bRequest == USB_UAC_REQ_RANGE) {
 						ret = usbd_uac_sampling_freq_ctrl_range_request(dev, req->wLength);
 					} else {
@@ -1402,7 +1402,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 			case USBD_UAC_CTRL_ENTITYID_OUTPUTTERMINAL_FEATUREUNIT:
 				if (control_selector == USB_UAC_FU_MUTE) {
 					if (req->bRequest == USB_UAC_REQ_CUR) {
-						ep0_in->xfer_buf[0] = cdev->play_mute;
+						ep0_in->xfer_buf[0] = cdev->playback_mute;
 						ep0_in->xfer_len = 1U;
 						ret = usbd_ep_transmit(dev, ep0_in);
 					} else {
@@ -1411,7 +1411,7 @@ static int usbd_uac_setup(usb_dev_t *dev, usb_setup_req_t *req)
 					}
 				} else if (control_selector == USB_UAC_FU_VOLUME) {
 					if (req->bRequest == USB_UAC_REQ_CUR) {
-						usb_os_memcpy((void *)ep0_in->xfer_buf, (const void *) & (cdev->play_volume), 2);
+						usb_os_memcpy((void *)ep0_in->xfer_buf, (const void *) & (cdev->playback_volume), 2);
 						ep0_in->xfer_len = MIN(2U, (u32)req->wLength);
 						ret = usbd_ep_transmit(dev, ep0_in);
 					} else if (req->bRequest == USB_UAC_REQ_RANGE) {
@@ -1618,9 +1618,9 @@ static void usbd_uac_handle_sof(usb_dev_t *dev)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 	const usbd_uac_cb_t *cb = cdev->cb;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 
-#if !defined(CONFIG_USBD_UAC_RECORD) && !defined(CONFIG_USBD_UAC_PLAY_FEEDBACK)
+#if !defined(CONFIG_USBD_UAC_RECORD) && !defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK)
 	UNUSED(dev);
 #endif
 
@@ -1628,7 +1628,7 @@ static void usbd_uac_handle_sof(usb_dev_t *dev)
 		stream->sof_count ++;
 
 		if ((stream->sof_count > stream->data_count) &&
-			((stream->sof_count - stream->data_count) >= USBD_UAC_PLAY_FILLER_THRESHOLD)) {
+			((stream->sof_count - stream->data_count) >= USBD_UAC_PLAYBACK_FILLER_THRESHOLD)) {
 			stream->data_count = stream->sof_count;
 			usbd_uac_append_filler(stream);
 		}
@@ -1639,16 +1639,16 @@ static void usbd_uac_handle_sof(usb_dev_t *dev)
 		usbd_uac_isoc_in_transmit_next(dev);
 	}
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 	/* One feedback per ms while the host streams playback: every 8th microframe at High Speed */
 	if (dev->dev_speed == USB_SPEED_HIGH) {
 		cdev->sof_count++;
 		if (cdev->sof_count >= USBD_UAC_HS_SOF_COUNT_PER_MS) {
 			cdev->sof_count = 0U;
-			usbd_uac_play_feedback_transmit(dev);
+			usbd_uac_playback_feedback_transmit(dev);
 		}
 	} else {
-		usbd_uac_play_feedback_transmit(dev);
+		usbd_uac_playback_feedback_transmit(dev);
 	}
 #endif
 
@@ -1691,22 +1691,22 @@ static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev)
 		if (USB_HIGH_BYTE(ctrl_req->wIndex) == USBD_UAC_CTRL_ENTITYID_OUTPUTTERMINAL_FEATUREUNIT) {
 			if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_MUTE) && (ctrl_req->wLength == 0x01)) {
 				/* Ref UAC 2.0 5.2.5.7.1: GET_CUR reports bCUR back, cache it whether or not the app listens */
-				cdev->play_mute = (ep0_out->xfer_buf[0] != 0U) ? 1U : 0U;
+				cdev->playback_mute = (ep0_out->xfer_buf[0] != 0U) ? 1U : 0U;
 				if (cb->mute_changed != NULL) {
-					cb->mute_changed(cdev->play_mute);
+					cb->mute_changed(cdev->playback_mute);
 				}
 			} else if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_VOLUME) && (ctrl_req->wLength == 0x02)) {
 				volume_value = usbd_uac_le16_to_s16(ep0_out->xfer_buf);
 				/* Ref UAC 2.0 5.2.5.7.2: GET_CUR reports wCUR back, cache it whether or not the app
 				   listens. A value outside the reported RANGE is set to the nearest limit, 0x8000 (-inf dB)
 				   is kept and silences the stream; GET_CUR then reports the wCUR actually in use. */
-				cdev->play_volume = usbd_uac_volume_clamp(volume_value);
+				cdev->playback_volume = usbd_uac_volume_clamp(volume_value);
 				if (cb->volume_changed != NULL) {
-					cb->volume_changed(usbd_uac_volume_to_percent(cdev->play_volume));
+					cb->volume_changed(usbd_uac_volume_to_percent(cdev->playback_volume));
 				}
 			}
 		} else if (USB_HIGH_BYTE(ctrl_req->wIndex) == USBD_UAC_CTRL_ENTITYID_INPUTTERMINAL_FEATUREUNIT) {
-			/* Mic Feature Unit: cached for GET_CUR, applied to the record data by usbd_uac_write() */
+			/* Mic Feature Unit: cached for GET_CUR, applied to the record data by usbd_uac_record_queue() */
 			if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_MUTE) && (ctrl_req->wLength == 0x01)) {
 				cdev->record_mute = (ep0_out->xfer_buf[0]) ? 1 : 0;
 			} else if ((USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_FU_VOLUME) && (ctrl_req->wLength == 0x02)) {
@@ -1735,14 +1735,14 @@ static int usbd_uac_handle_ep0_data_out(usb_dev_t *dev)
 			&& (USB_HIGH_BYTE(ctrl_req->wValue) == USB_UAC_CS_SAM_FREQ_CONTROL) && (ctrl_req->wLength == 0x04)) {
 			freq = ((u32)ep0_out->xfer_buf[3] << 24) | ((u32)ep0_out->xfer_buf[2] << 16) | ((u32)ep0_out->xfer_buf[1] << 8) | (u32)ep0_out->xfer_buf[0];
 			if (usbd_uac_is_sampling_freq_supported(freq, dev->dev_speed)) {
-				if (cdev->play_sampling_freq != freq) {
+				if (cdev->playback_sampling_freq != freq) {
 					/* The OUT EP and the ring are sized for the widest declared format, refer to
-					   usbd_uac_get_play_max_packet_size(), so a packet at the new rate already fits: the stream
+					   usbd_uac_get_playback_max_packet_size(), so a packet at the new rate already fits: the stream
 					   is left running and the application restarts it with the new format. */
-					cdev->play_sampling_freq = freq;
+					cdev->playback_sampling_freq = freq;
 
 					if (cb->format_changed != NULL) {
-						cb->format_changed(cdev->play_sampling_freq, cdev->play_channel_count, cdev->play_byte_width);
+						cb->format_changed(cdev->playback_sampling_freq, cdev->playback_channel_count, cdev->playback_byte_width);
 					}
 				}
 			} else {
@@ -1788,7 +1788,7 @@ static void usbd_uac_patch_desc(u8 *desc, u16 len, u8 speed)
 	u8 itf_num = 0xFFU;
 	u8 itf_subclass = 0U;
 	/* Channels of the headphone alt setting being walked, from its AS_GENERAL descriptor */
-	u8 play_channel_count = 0U;
+	u8 playback_channel_count = 0U;
 
 	for (i = 0; i < len;) {
 		u8 desc_len;
@@ -1806,12 +1806,12 @@ static void usbd_uac_patch_desc(u8 *desc, u16 len, u8 speed)
 			u8 addr = desc[i + 2];
 			u8 dir = addr & USB_REQ_DIR_MASK;
 			u8 type = desc[i + 3] & 0x03;
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 			/* Ref UAC 2.0 4.10.2.1: the feedback EP follows the data EP in the same alt setting */
-			if ((dir == USB_D2H) && (desc[i + 3] == USBD_UAC_PLAY_FEEDBACK_EP_ATTR)) {
-				desc[i + 2] = cfg->play_feedback_ep_addr;
-				desc[i + 4] = (speed == USB_SPEED_HIGH) ? USBD_UAC_PLAY_FEEDBACK_HS_MPS : USBD_UAC_PLAY_FEEDBACK_FS_MPS;   /* wMaxPacketSize */
-				desc[i + 6] = usbd_uac_get_play_feedback_binterval(speed);   /* bInterval */
+			if ((dir == USB_D2H) && (desc[i + 3] == USBD_UAC_PLAYBACK_FEEDBACK_EP_ATTR)) {
+				desc[i + 2] = cfg->playback_feedback_ep_addr;
+				desc[i + 4] = (speed == USB_SPEED_HIGH) ? USBD_UAC_PLAYBACK_FEEDBACK_HS_MPS : USBD_UAC_PLAYBACK_FEEDBACK_FS_MPS;   /* wMaxPacketSize */
+				desc[i + 6] = usbd_uac_get_playback_feedback_binterval(speed);   /* bInterval */
 			} else
 #endif
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -1824,11 +1824,11 @@ static void usbd_uac_patch_desc(u8 *desc, u16 len, u8 speed)
 					if ((dir == USB_H2D) && (type == USB_CH_EP_TYPE_ISOC)) {
 						/* Ref UAC 2.0 3.16.2: each alt setting is sized for its own channel count at
 						   the highest rate declared at the speed described */
-						u16 play_mps = (speed == USB_SPEED_HIGH) ? (u16)USBD_UAC_GET_HS_MPS(play_channel_count, USBD_UAC_PLAY_BYTE_WIDTH) :
-									   (u16)USBD_UAC_GET_FS_MPS(play_channel_count, USBD_UAC_PLAY_BYTE_WIDTH);
-						desc[i + 2] = cfg->play_ep_addr;
-						desc[i + 4] = USB_LOW_BYTE(play_mps);         /* wMaxPacketSize */
-						desc[i + 5] = USB_HIGH_BYTE(play_mps);
+						u16 playback_mps = (speed == USB_SPEED_HIGH) ? (u16)USBD_UAC_GET_HS_MPS(playback_channel_count, USBD_UAC_PLAYBACK_BYTE_WIDTH) :
+										   (u16)USBD_UAC_GET_FS_MPS(playback_channel_count, USBD_UAC_PLAYBACK_BYTE_WIDTH);
+						desc[i + 2] = cfg->playback_ep_addr;
+						desc[i + 4] = USB_LOW_BYTE(playback_mps);         /* wMaxPacketSize */
+						desc[i + 5] = USB_HIGH_BYTE(playback_mps);
 					}
 		} else if ((desc_type == USB_DESC_TYPE_INTERFACE) && (desc_len >= USB_LEN_IF_DESC)) {
 			itf_num = desc[i + 2];
@@ -1839,7 +1839,7 @@ static void usbd_uac_patch_desc(u8 *desc, u16 len, u8 speed)
 			}
 		} else if ((desc_type == USB_UAC_CS_INTERFACE) && (desc_len >= USB_UAC2_LEN_AS_IF_ALT_SET_DESC) && (desc[i + 2] == USB_UAC_AS_GENERAL) &&
 				   (itf_subclass == USB_UAC_SUBCLASS_AUDIOSTREAMING) && (itf_num == USB_UAC2_IF_IDX_AS_HEADSET_HEADPHONES)) {
-			play_channel_count = desc[i + 10];              /* bNrChannels, Ref UAC 2.0 4.9.2 */
+			playback_channel_count = desc[i + 10];              /* bNrChannels, Ref UAC 2.0 4.9.2 */
 		}
 		i += desc_len;
 	}
@@ -1878,7 +1878,7 @@ static u16 usbd_uac_get_desc(usb_dev_t *dev, usb_setup_req_t *req, u8 *buf, u16 
 		break;
 
 	case USB_DESC_TYPE_CONFIGURATION:
-		/* Built from the const template only: max_packet_size is sized once by usbd_uac_start_playback(),
+		/* Built from the const template only: max_packet_size is sized once by usbd_uac_playback_start(),
 		   rewriting it here would race the ISRs that arm the EPs with it */
 		desc = usbd_uac_config_desc;
 		len = sizeof(usbd_uac_config_desc);
@@ -1981,15 +1981,15 @@ u8 usbd_uac_get_binterval(u8 speed)
 	return (speed == USB_SPEED_HIGH) ? USBD_UAC_HS_DEFAULT_BINTERVAL : USBD_UAC_FS_DEFAULT_BINTERVAL;
 }
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
   * @brief  Get the bInterval of the feedback EP, one feedback per ms
   * @param  speed: USB connection speed
   * @retval bInterval
   */
-u8 usbd_uac_get_play_feedback_binterval(u8 speed)
+u8 usbd_uac_get_playback_feedback_binterval(u8 speed)
 {
-	return (speed == USB_SPEED_HIGH) ? USBD_UAC_PLAY_FEEDBACK_HS_BINTERVAL : USBD_UAC_FS_DEFAULT_BINTERVAL;
+	return (speed == USB_SPEED_HIGH) ? USBD_UAC_PLAYBACK_FEEDBACK_HS_BINTERVAL : USBD_UAC_FS_DEFAULT_BINTERVAL;
 }
 #endif
 
@@ -2003,9 +2003,9 @@ int usbd_uac_version_init(const usbd_uac_config_t *cfg)
 #ifndef CONFIG_SUPPORT_USB_FS_ONLY
 	/* The ring node count is a u8 and high speed needs 8 nodes per ms, refer to
 	   usbd_uac_get_packets_per_second(): reject a depth that can not be served at either speed */
-	if ((((cfg->play_buf_count != 0U) ? (u32)cfg->play_buf_count : (u32)USBD_UAC_DEFAULT_PLAY_BUF_COUNT) > USBD_UAC_BUFFER_COUNT_MAX) ||
+	if ((((cfg->playback_buf_count != 0U) ? (u32)cfg->playback_buf_count : (u32)USBD_UAC_DEFAULT_PLAYBACK_BUF_COUNT) > USBD_UAC_BUFFER_COUNT_MAX) ||
 		(((cfg->record_buf_count != 0U) ? (u32)cfg->record_buf_count : (u32)USBD_UAC_DEFAULT_RECORD_BUF_COUNT) > USBD_UAC_BUFFER_COUNT_MAX)) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Buf cnt %u/%u err\n", cfg->play_buf_count, cfg->record_buf_count);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Buf cnt %u/%u err\n", cfg->playback_buf_count, cfg->record_buf_count);
 		return -RTK_ERR_BADARG;
 	}
 #else
@@ -2042,13 +2042,13 @@ u16 usbd_uac_get_record_max_packet_size(u8 speed)
   * @param  speed: USB connection speed
   * @retval Node size in bytes
   */
-u16 usbd_uac_get_play_max_packet_size(u8 speed)
+u16 usbd_uac_get_playback_max_packet_size(u8 speed)
 {
 	if (speed == USB_SPEED_HIGH) {
-		return (u16)USBD_UAC_GET_HS_MPS(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH);
+		return (u16)USBD_UAC_GET_HS_MPS(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH);
 	}
 
-	return (u16)USBD_UAC_GET_FS_MPS(USBD_UAC_PLAY_MAX_CHANNEL_COUNT, USBD_UAC_PLAY_BYTE_WIDTH);
+	return (u16)USBD_UAC_GET_FS_MPS(USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT, USBD_UAC_PLAYBACK_BYTE_WIDTH);
 }
 
 /**
@@ -2056,12 +2056,12 @@ u16 usbd_uac_get_play_max_packet_size(u8 speed)
   * @param  void
   * @retval Status
   */
-int usbd_uac_play_ep_arm(void)
+int usbd_uac_playback_ep_arm(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 	usb_dev_t *dev = cdev->dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
-	usbd_ep_t *play_ep = &cdev->play_ep;
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
+	usbd_ep_t *playback_ep = &cdev->playback_ep;
 	int ret = RTK_SUCCESS;
 
 	if (dev == NULL) {
@@ -2086,16 +2086,16 @@ int usbd_uac_play_ep_arm(void)
 		stream->streaming = 1;
 		/* Arm the ISOC OUT EP here, its only ep_init path: the MPS is the ring node size,
 		 * which fits every declared format. deinit+init is idempotent. */
-		play_ep->info.mps = stream->max_packet_size;
-		usbd_ep_deinit(dev, play_ep);
-		ret = usbd_ep_init(dev, play_ep);
+		playback_ep->info.mps = stream->max_packet_size;
+		usbd_ep_deinit(dev, playback_ep);
+		ret = usbd_ep_init(dev, playback_ep);
 		if (ret == RTK_SUCCESS) {
-			play_ep->xfer_buf = stream->dma_buf;
-			play_ep->xfer_len = stream->max_packet_size;
-			ret = usbd_ep_receive(dev, play_ep);
+			playback_ep->xfer_buf = stream->dma_buf;
+			playback_ep->xfer_len = stream->max_packet_size;
+			ret = usbd_ep_receive(dev, playback_ep);
 		}
 	} else {
-		/* Nothing armed, the stream did not start: let usbd_uac_start_playback() fail so that the
+		/* Nothing armed, the stream did not start: let usbd_uac_playback_start() fail so that the
 		   caller retries instead of reading a stream that never comes */
 		ret = -RTK_ERR_IO;
 	}

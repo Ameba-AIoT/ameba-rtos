@@ -43,7 +43,7 @@ None
 
 	To keep a change permanently, add its `CONFIG_XXX=y` lines to `prj.conf` instead and build with `-p`.
 
-	Asynchronous playback with a feedback endpoint is off by default. Add `CONFIG_USBD_UAC_PLAY_FEEDBACK=y` to `prj.conf` (menuconfig `UAC ---> Enable playback feedback endpoint (asynchronous)`) to declare the playback endpoint asynchronous with an explicit feedback ISOC IN endpoint (Ref USB 2.0 5.12.4.2, UAC 1.0 and UAC 2.0 alike): once per ms the device reports the rate it consumes, and the host adjusts the playback rate to the device clock instead of its own, so the playback buffer neither overruns nor underruns over a long stream. The example reports the nominal rate corrected by the fill level of the playback ring (kept half full, within 0.1% of the nominal rate), see `composite_uac_cb_get_play_feedback()`. The feedback, like the microphone, is an ISOC IN endpoint, so the SoC limits apply:
+	Asynchronous playback with a feedback endpoint is off by default. Add `CONFIG_USBD_UAC_PLAYBACK_FEEDBACK=y` to `prj.conf` (menuconfig `UAC ---> Enable playback feedback endpoint (asynchronous)`) to declare the playback endpoint asynchronous with an explicit feedback ISOC IN endpoint (Ref USB 2.0 5.12.4.2, UAC 1.0 and UAC 2.0 alike): once per ms the device reports the rate it consumes, and the host adjusts the playback rate to the device clock instead of its own, so the playback buffer neither overruns nor underruns over a long stream. The example reports the nominal rate corrected by the fill level of the playback ring (kept half full, within 0.1% of the nominal rate), see `composite_uac_cb_get_playback_feedback()`. The feedback, like the microphone, is an ISOC IN endpoint, so the SoC limits apply:
 
 	| SoC | IN endpoints | ISOC IN | Record + feedback | Endpoints of this example |
 	| --- | --- | --- | --- | --- |
@@ -108,12 +108,11 @@ None
 	[COMP-I] Audio track demo begin
 	[COMP-I] Audio ch:2,rate:48000,bits=16
 	[COMP-I] Track buf size:<value>
-	[COMP-I] Track buf size:<value>
 	[COMP-I] UAC stop 0
 	```
-	The reported channel count, sample rate and bit width shall match the format selected on the host side. `Track buf size` is printed twice, once when the size is computed and once after the track is initialized; if the audio framework reports no minimum size, the first line reads `Track buf resize to <value>` instead. The board plays 2 channels: a stereo stream is played as is, and with `COMP_UAC_DEMUX_CH_DEBUG` set to 1 in `example_usbd_composite_cdc_acm_uac.c` (default) a stream of 4 or more channels is cut down to its front left and right channels; set it to 0 to hand every channel to the audio framework. On the RTL8730E EVB (EV730EL0) the left channel of the 3.5 mm earphone jack is routed through jumper J6: short pins 2-3 (PB3 to AOUT_LPE), otherwise only the right ear plays. The playback data path itself prints no log. The lines above are printed again every time the host switches the format.
+	The reported channel count, sample rate and bit width shall match the format selected on the host side. `Track buf size` is printed once the local playback stream is started; if the audio framework reports no minimum size, `Track buf resize to <value>` is printed before it. The board plays 2 channels: a stereo stream is played as is, and with `COMP_UAC_DEMUX_CH_DEBUG` set to 1 in `example_usbd_composite_cdc_acm_uac.c` (default) a stream of 4 or more channels is cut down to its front left and right channels; set it to 0 to hand every channel to the audio framework. On the RTL8730E EVB (EV730EL0) the left channel of the 3.5 mm earphone jack is routed through jumper J6: short pins 2-3 (PB3 to AOUT_LPE), otherwise only the right ear plays. The playback data path itself prints no log. The lines above are printed again every time the host switches the format.
 
-	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F) the audio track is not created: only `[COMP-I] Audio track demo begin` is printed, then a `[COMP-I] Audio track get <len> <total>` line every 10 s, `<total>` shall keep growing while the host plays.
+	On SoCs without `SUPPORT_AUDIO_FOR_USB` (RTL8721F), or without the audio framework (`CONFIG_AUDIO_FWK`) built on the core running the example, no local playback stream is opened: `[COMP-W] No local playback, count only` is printed in place of `Track buf size`, then a `[COMP-I] Audio track get <len> <total>` line every 10 s, `<total>` shall keep growing while the host plays.
 
 7. With the record option built, the microphone streams 16 kHz, 2 channels, 16-bit. The following guide demonstrates how to capture and verify the recording data path using Windows 11 and Audacity as the test environment.
 	```

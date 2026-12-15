@@ -1628,9 +1628,3 @@ int usbd_rndis_set_link_status(u8 link_up)
 
 	return RTK_SUCCESS;
 }
-
-__attribute__((weak))
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbd_rndis_transmit(buf, len, block);
-}

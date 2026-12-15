@@ -107,4 +107,16 @@ menu "CONFIG USB"
         bool
     config USBH_DFU
         bool
+
+    # Application layer interfaces of common/app, same names as the nuwa Kconfig: the shared class.cmake builds them
+    # and the shared examples test them, refer to PLATFORM_FILES.rst of nuwa
+    config USB_ETH_ADAPTER
+        bool
+        default y if USBD_CDC_ECM || USBD_CDC_NCM || USBD_RNDIS || USBH_CDC_ECM || USBH_CDC_NCM || USBH_RNDIS
+    config USB_ETH_ITF
+        bool
+        default y if USB_ETH_ADAPTER && LWIP_USB_ETHERNET
+    config USB_AUDIO_ADAPTER
+        bool
+        default y if USBD_UAC || USBH_UAC
 endmenu

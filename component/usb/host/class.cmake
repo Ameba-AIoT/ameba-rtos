@@ -15,6 +15,20 @@ if(CONFIG_USBH_HID OR CONFIG_USBH_UAC)
     )
 endif()
 
+# Application layer interfaces of common/app, built with the classes, each by the Kconfig symbol of its name:
+# usb_eth_adapter.c links the Ethernet-carrying classes with the network stack, usb_audio_adapter.c is the local
+# audio of the UAC applications. usb_eth_itf.c is built by the network stack. The paths are spelled from
+# c_CMPT_USB_DIR on both sides, so a DRD build that includes device and host class.cmake drops the duplicates
+ameba_list_append(private_includes
+    ${c_CMPT_USB_DIR}/common/app
+)
+ameba_list_append_if(CONFIG_USB_ETH_ADAPTER private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_eth_adapter.c
+)
+ameba_list_append_if(CONFIG_USB_AUDIO_ADAPTER private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_audio_adapter.c
+)
+
 # Helpers shared by the Ethernet-carrying CDC classes, and the Realtek dongle requests of ECM and NCM
 if(CONFIG_USBH_CDC_ECM OR CONFIG_USBH_CDC_NCM OR CONFIG_USBH_RNDIS)
     ameba_list_append(private_includes

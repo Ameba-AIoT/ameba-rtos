@@ -14,8 +14,8 @@
 extern "C" {
 #endif
 
-void usb_eth_init(void);
-void usb_eth_register_link_cb(void (*cb)(int link_up));
+void rnat_usb_eth_init(void);
+void rnat_usb_eth_register_link_cb(void (*cb)(int link_up));
 
 #ifdef __cplusplus
 }

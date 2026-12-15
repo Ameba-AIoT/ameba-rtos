@@ -71,7 +71,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 * Video: the camera shall advertise H264 at 1920x1080@30fps (`USBH_UVC_STREAM_WIDTH`/`HEIGHT`/`FRAMERATE` in the example); otherwise `UVC setparam fail` is printed and no frame is received. A camera without UAC function is supported, video only.
 * Microphone: a mono 48 kHz format is preferred; when the camera has none, `[COMP-W] Rec: 1ch/48000Hz not found, using fmt[0]` is printed and the first listed format is used.
 * Speaker (if any): a 2 channel 48 kHz format is preferred, otherwise `[COMP-W] Play: 2ch/48000Hz not found, using fmt[0]` is printed; silence is played.
-* Rendering the captured audio through the audio output of the board needs `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E); on the other SoCs the data is read and dropped.
+* Rendering the captured audio through the audio output of the board needs `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) and the audio framework (`CONFIG_AUDIO_FWK`) built on the core running the example; otherwise the data is read and dropped.
 
 # Expect result
 
@@ -107,12 +107,15 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	[COMP-I] Rec fmt list:
 	[COMP-I] [0] CH=1 BW=16 FREQ=8000-8000
 	[COMP-I] [5] CH=1 BW=16 FREQ=48000-48000
-	[COMP-I] UAC rec started
+	[COMP-I] Record on
+	[COMP-I] Rec init ch=1 rate=48000 bits=16
+	[COMP-I] Rec track buf <n>
+	[COMP-I] Rec track started
 	[COMP-I] Rec data start, frame=<n>
 	[COMP-I] Rec loop=940 bytes=960000
 	[COMP-I] Rec loop=1880 bytes=1920000
 	```
-	Each line prints `FREQ=<min>-<max>`: a discrete rate shows the same value twice, a continuous rate range (`bSamFreqType` 0) its bounds; the preferred rate is selected anywhere within a range.
+	Each line prints `FREQ=<min>-<max>`: a discrete rate shows the same value twice, a continuous rate range (`bSamFreqType` 0) its bounds; the preferred rate is selected anywhere within a range. `Rec fmt list` is printed at setup, before `record,1`. On SoCs without `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8721F), or without the audio framework (`CONFIG_AUDIO_FWK`) built on the core running the example, `[COMP-W] Rec track fail, drain without output` is printed in place of `Rec track started`, the captured data is read and dropped.
 	`[COMP-W] Rec loop=<n> no data`, printed as soon as a second passes without audio, means the stream runs but no audio is received.
 	If the device has no speaker output (ISOC OUT not supported), the following message is printed; the play thread then waits for the next device setup, it does not exit:
 	```
@@ -148,12 +151,12 @@ Type the AT commands on the LOGUART console. Parameters are comma separated; the
 | --- | --- | --- | --- |
 | `AT+USBHUVCUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback, the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
 | `AT+USBHUVCUAC=record,<0\|1\|on\|off>` | bool | off after attach | `1` starts capture, `0` stops it. A device without microphone returns `Not support`. Prints `Record on` / `Record off`. |
-| `AT+USBHUVCUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | 50 after attach | `up` / `down` step by 10 from the last accepted value. The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
+| `AT+USBHUVCUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | The device volume | `up` / `down` step by 10 from the volume the device reports, read before each step (a device keeps its own volume across an attach, e.g. 0 dB). The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
 | `AT+USBHUVCUAC=mute[,<0\|1\|on\|off>][,<play\|record>]` | bool | off after attach | Without a value the mute is toggled: the device state is read (`GET_CUR`), inverted and written; if it can not be read, the last accepted value is used with a `[COMP-W]` log. The mute of every channel is read back (`Verify mute(<dir>) ...` lines), then `Play mute on\|off` / `Record mute on\|off` is printed. With both arguments the order is fixed: `mute,<bool>,<dir>`. |
 | `AT+USBHUVCUAC=status` | - | - | Prints `attached`, `play`, `record`, `play mute`, `play vol`, `record mute`, `record vol`, one `key: value` per line. Works without a device. |
 | `AT+USBHUVCUAC=help` or `AT+USBHUVCUAC=?` | - | - | Print the usage. |
 
-The step and the start volume come from `USBH_UAC_VOL_STEP` and `USBH_UAC_VOL_INIT` in `example_usbh_composite_uvc_uac.c`.
+The step comes from `USBH_UAC_VOL_STEP` in `example_usbh_composite_uvc_uac.c`; `USBH_UAC_VOL_INIT` is only the start value while the device volume can not be read. `status` reads the volume and mute from the device.
 
 ```
 AT+USBHUVCUAC=status

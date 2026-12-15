@@ -11,6 +11,7 @@
 #include "lwip_netconf.h"
 #include "usbh_cdc_acm.h"
 #include "usbh_cdc_ecm.h"
+#include "usb_eth_adapter.h"
 
 #ifndef TAG
 #define TAG "USB-4G"
@@ -142,8 +143,6 @@ typedef struct {
 /*               Forward declarations (only for struct initializers)          */
 /* ========================================================================== */
 
-extern void netif_adapter_usb_eth_recv(u8 *buf, u32 len);
-
 static void usbh_comp_detached(void);
 static void usbh_comp_ecm_received(u8 *buf, u32 len);
 static void usbh_comp_acm_received(u8 *buf, u32 len, int status);
@@ -151,12 +150,18 @@ static void usbh_comp_acm_transmitted(int status);
 static void usbh_comp_acm_rx_thread(void *param);
 static void usbh_comp_cb_process(usb_host_t *host, u8 msg);
 static int usbh_comp_cb_device_check(usb_host_t *host, u8 cfg_max);
+static int usbh_comp_eth_transmit(const u8 *buf, u32 len, u8 block);
 
 /* ========================================================================== */
 /*                              Variables                                     */
 /* ========================================================================== */
 
 static rtos_sema_t usbh_comp_detach_sema;
+
+/* TX of the lwIP USB netif. R-NAT owns the netif for the whole run: registered once, never dropped */
+static const usb_eth_func_ops_t usbh_comp_eth_ops = {
+	.transmit = usbh_comp_eth_transmit,
+};
 static rtos_task_t usbh_comp_link_check_task;
 static rtos_task_t usbh_comp_ecm_init_task;
 static rtos_task_t usbh_comp_acm_rx_task;
@@ -343,7 +348,7 @@ static void usbh_comp_detached(void)
 
 static void usbh_comp_ecm_received(u8 *buf, u32 len)
 {
-	netif_adapter_usb_eth_recv(buf, len);
+	usb_eth_receive(buf, len);
 }
 
 static void usbh_comp_acm_transmitted(int status)
@@ -1603,12 +1608,12 @@ static void usb_4g_link_thread(void *param)
 /*                              Public API                                    */
 /* ========================================================================== */
 
-void usb_eth_register_link_cb(void (*cb)(int link_up))
+void rnat_usb_eth_register_link_cb(void (*cb)(int link_up))
 {
 	g_usb_eth_link_cb = cb;
 }
 
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
+static int usbh_comp_eth_transmit(const u8 *buf, u32 len, u8 block)
 {
 	int ret;
 
@@ -1621,12 +1626,10 @@ int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
 	return ret;
 }
 
-void usb_eth_init(void)
+void rnat_usb_eth_init(void)
 {
 	int ret;
 	rtos_task_t hotplug_task;
-
-	rltk_usb_eth_init();
 
 	/* Created before the stack comes up and never deleted, see the declarations */
 	if (usbh_comp_acm_mutex == NULL) {
@@ -1642,6 +1645,13 @@ void usb_eth_init(void)
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create ecm mutex fail\n");
 			return;
 		}
+	}
+
+	/* Its transmit takes usbh_comp_ecm_mutex, created above */
+	ret = usb_eth_func_register(&usbh_comp_eth_ops);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
+		return;
 	}
 
 	ret = rtos_sema_create(&usbh_comp_acm_rx_done_sema, 0U, 1U);

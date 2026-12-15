@@ -3048,17 +3048,3 @@ int usbd_cdc_ncm_set_link_status(u8 link_up)
 
 	return RTK_SUCCESS;
 }
-
-/**
- * @brief Weak default usb_ethernet_transmit for compatibility.
- *        Upper layer (lwIP) calls this to send an ethernet frame.
- * @param buf: Ethernet frame buffer
- * @param len: Frame length
- * @param block: Blocking flag
- * @retval Status
- */
-__attribute__((weak))
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbd_cdc_ncm_transmit(buf, len, block);
-}
