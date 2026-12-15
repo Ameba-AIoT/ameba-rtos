@@ -137,7 +137,7 @@ int usbd_uac_version_init(const usbd_uac_config_t *cfg);
   * @brief  Version hook: arm the ISOC OUT endpoint and start the playback stream
   * @retval Status
   */
-int usbd_uac_play_ep_arm(void);
+int usbd_uac_playback_ep_arm(void);
 
 /**
   * @brief  Version hook: ISOC packets per second, the packet period being one bInterval
@@ -167,7 +167,7 @@ u16 usbd_uac_get_record_max_packet_size(u8 speed);
   * @param  speed: USB connection speed
   * @retval Node size in bytes
   */
-u16 usbd_uac_get_play_max_packet_size(u8 speed);
+u16 usbd_uac_get_playback_max_packet_size(u8 speed);
 
 /* Common functions, implemented by usbd_uac_common.c -----------------------*/
 
@@ -214,13 +214,13 @@ int usbd_uac_isoc_in_ep_open(usb_dev_t *dev);
 void usbd_uac_isoc_in_transmit_next(usb_dev_t *dev);
 #endif
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
   * @brief  Version hook: bInterval of the playback feedback endpoint, one feedback per ms
   * @param  speed: USB connection speed
   * @retval bInterval
   */
-u8 usbd_uac_get_play_feedback_binterval(u8 speed);
+u8 usbd_uac_get_playback_feedback_binterval(u8 speed);
 
 /**
   * @brief  Open the feedback ISOC IN endpoint on entering a playback streaming setting
@@ -228,24 +228,24 @@ u8 usbd_uac_get_play_feedback_binterval(u8 speed);
   * @param  dev: USB device instance
   * @retval Status
   */
-int usbd_uac_play_feedback_open(usb_dev_t *dev);
+int usbd_uac_playback_feedback_open(usb_dev_t *dev);
 
 /**
   * @brief  Close the feedback ISOC IN endpoint
   * @note   ISR context, or under the USB critical section.
   * @param  dev: USB device instance
   */
-void usbd_uac_play_feedback_close(usb_dev_t *dev);
+void usbd_uac_playback_feedback_close(usb_dev_t *dev);
 
 /**
   * @brief  Submit the next feedback packet if the feedback endpoint is idle
   * @note   ISR context (SOF of every ms).
   * @param  dev: USB device instance
   */
-void usbd_uac_play_feedback_transmit(usb_dev_t *dev);
+void usbd_uac_playback_feedback_transmit(usb_dev_t *dev);
 #endif
 
-#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAY_FEEDBACK)
+#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK)
 /**
   * @brief  ISOC IN transfer done, class driver ep_data_in callback
   * @note   ISR context.

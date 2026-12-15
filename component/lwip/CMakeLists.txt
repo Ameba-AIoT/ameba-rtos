@@ -111,6 +111,17 @@ ameba_list_append(private_compile_options
     -Wno-address
 )
 
+# USB Ethernet: the netif reaches the USB function through the adapter only. usb_eth_itf.c is the lwIP side of
+# usb_eth_itf.h, the network interface control of the USB Ethernet examples
+if(CONFIG_LWIP_USB_ETHERNET)
+ameba_list_append(private_includes
+    ../usb/common/app
+)
+endif()
+ameba_list_append_if(CONFIG_USB_ETH_ITF private_sources
+    ../usb/common/app/usb_eth_itf.c
+)
+
 # USB Ethernet support for R-NAT
 if(CONFIG_LWIP_USB_ETHERNET)
 if(CONFIG_USBD_CDC_ECM)

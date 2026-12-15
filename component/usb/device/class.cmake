@@ -16,6 +16,17 @@ if(CONFIG_USBD_CDC_ECM OR CONFIG_USBD_CDC_NCM OR CONFIG_USBD_RNDIS OR CONFIG_USB
     )
 endif()
 
+# Application layer interfaces of common/app, see host/class.cmake
+ameba_list_append(private_includes
+    ${c_CMPT_USB_DIR}/common/app
+)
+ameba_list_append_if(CONFIG_USB_ETH_ADAPTER private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_eth_adapter.c
+)
+ameba_list_append_if(CONFIG_USB_AUDIO_ADAPTER private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_audio_adapter.c
+)
+
 # Helpers shared by the Ethernet-carrying CDC classes
 if(CONFIG_USBD_CDC_ECM OR CONFIG_USBD_CDC_NCM)
     ameba_list_append(private_includes

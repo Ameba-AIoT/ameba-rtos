@@ -16,6 +16,12 @@ set(private_compile_options)
 ameba_list_append(private_includes
 	${c_CMPT_IMG3_DIR}/include
 )
+# [A] 4.x: custom pk_info needs pk_wrap.h (tf-psa-crypto/extras)
+if(v_MBEDTLS_VER VERSION_GREATER_EQUAL 4.0.0)
+	ameba_list_append(private_includes
+		${c_CMPT_SSL_DIR}/mbedtls-${v_MBEDTLS_VER}/tf-psa-crypto/extras
+	)
+endif()
 
 ameba_list_append(private_sources
 	example_rdp_mutual_auth_rsa.c

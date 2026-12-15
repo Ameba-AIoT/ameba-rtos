@@ -347,21 +347,6 @@ int realfs_ea_unmount(struct realfs *fs);
  * Always available (small); pf gets one line at a time. NAND mode only. */
 void realfs_ea_dump(struct realfs *fs, int (*pf)(const char *fmt, ...));
 
-/* ---- debug / inspection (compiled only when REALFS_ENABLE_DEBUG) ---------- */
-#ifdef REALFS_ENABLE_DEBUG
-/* printf-style output sink so the core keeps no stdio/board dependency:
- * PC tools pass printf, firmware passes a DiagPrintf-compatible wrapper. */
-typedef int (*realfs_printf_t)(const char *fmt, ...);
-
-/* All read-only; reuse fs scratch buffers, so call only when the FS is idle
- * (between operations), never concurrently with read/write/delete. */
-void realfs_dump_super(struct realfs *fs, realfs_printf_t pf);    /* geometry + free space */
-void realfs_dump_buckets(struct realfs *fs, realfs_printf_t pf);  /* bucket chains / distribution */
-void realfs_dump_files(struct realfs *fs, realfs_printf_t pf);    /* every file + physical extents */
-void realfs_dump_bitmap(struct realfs *fs, realfs_printf_t pf);   /* visual used/free block map */
-void realfs_dump_all(struct realfs *fs, realfs_printf_t pf);      /* all of the above + check */
-int  realfs_check(struct realfs *fs, realfs_printf_t pf);         /* consistency check; returns #problems */
-
 /* One entry passed to the realfs_foreach() callback.  `name` is NUL-terminated
  * and valid only for the duration of the call (copy it if you need to keep it). */
 struct realfs_dirent {
@@ -378,6 +363,22 @@ typedef int (*realfs_iter_cb)(const struct realfs_dirent *ent, void *user);
  * each callback, so such reuse of the shared scratch buffers is safe.  Returns
  * the number of files visited, or a negative REALFS_ERR_* on I/O/corruption. */
 int  realfs_foreach(struct realfs *fs, realfs_iter_cb cb, void *user);
+
+/* ---- debug / inspection (compiled only when REALFS_ENABLE_DEBUG) ---------- */
+#ifdef REALFS_ENABLE_DEBUG
+/* printf-style output sink so the core keeps no stdio/board dependency:
+ * PC tools pass printf, firmware passes a DiagPrintf-compatible wrapper. */
+typedef int (*realfs_printf_t)(const char *fmt, ...);
+
+/* All read-only; reuse fs scratch buffers, so call only when the FS is idle
+ * (between operations), never concurrently with read/write/delete. */
+void realfs_dump_super(struct realfs *fs, realfs_printf_t pf);    /* geometry + free space */
+void realfs_dump_buckets(struct realfs *fs, realfs_printf_t pf);  /* bucket chains / distribution */
+void realfs_dump_files(struct realfs *fs, realfs_printf_t pf);    /* every file + physical extents */
+void realfs_dump_bitmap(struct realfs *fs, realfs_printf_t pf);   /* visual used/free block map */
+void realfs_dump_all(struct realfs *fs, realfs_printf_t pf);      /* all of the above + check */
+int  realfs_check(struct realfs *fs, realfs_printf_t pf);         /* consistency check; returns #problems */
+
 #endif
 
 #ifdef __cplusplus

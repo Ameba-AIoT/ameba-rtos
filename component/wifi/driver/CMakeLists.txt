@@ -171,11 +171,19 @@ if(CONFIG_WHC_WPA_SUPPLICANT_OFFLOAD)
     set(LIB_NAME_WPA_OFFLOAD_SUFFIX _wpaoffload)
 endif()
 
+# WHC DEV lib content differs by WPA mode: wpaod builds with supplicant offload and/or WHC_WIFI_API_PATH=n.
+# MP_SHRINK forces offload off, so API_PATH is what still tells a wpaod build apart there.
+if(CONFIG_WHC_WPA_SUPPLICANT_OFFLOAD OR NOT CONFIG_WHC_WIFI_API_PATH)
+    set(LIB_NAME_WPA_MODE_SUFFIX _wpaod)
+else()
+    set(LIB_NAME_WPA_MODE_SUFFIX _wpaoh)
+endif()
+
 if(CONFIG_WHC_DEV)
     if(CONFIG_WHC_INTF_IPC)
         set(release_target_name wifi_whc_np${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})
     else()
-        set(release_target_name wifi_whc_dev${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})
+        set(release_target_name wifi_whc_dev${LIB_NAME_WPA_MODE_SUFFIX}${LIB_NAME_MP_SUFFIX})
     endif()
 elseif(CONFIG_WHC_NONE)
     set(release_target_name wifi_single_core${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})

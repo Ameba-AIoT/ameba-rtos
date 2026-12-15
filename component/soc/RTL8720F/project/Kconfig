@@ -222,6 +222,7 @@ menu "CONFIG WHC INTF"
             bool "Support WHC WIFI API PATH"
         config WHC_WPA_SUPPLICANT_OFFLOAD_FOR_KM55TZ
             bool "Support WHC SUPPLICANT OFFLOAD"
+            depends on !MP_SHRINK
         config WHC_DEV_TCPIP_KEEPALIVE_FOR_KM55TZ
             bool "Support WHC DEV TCPIP KEEPALIVE"
         config WAR_OFFLOAD_FOR_KM55TZ

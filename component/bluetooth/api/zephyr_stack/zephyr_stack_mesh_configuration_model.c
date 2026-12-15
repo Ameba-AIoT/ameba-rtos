@@ -57,7 +57,7 @@ static void comp_data_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8_t
 {
 	(void)cli;
 	uint16_t msg_len = buf->len;
-	rtk_bt_mesh_cfg_compo_data_stat_call_t pdata_test;
+	rtk_bt_mesh_cfg_compo_data_stat_call_t pdata_test = {};
 	pdata_test.page = page;
 	pdata_test.msg_len = msg_len + 2; // add opcode length for rtk stack style
 	if (page == 0) {
@@ -77,7 +77,7 @@ static void beacon_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_beacon_stat_t beacon_state;
+	rtk_bt_mesh_cfg_beacon_stat_t beacon_state = {};
 	beacon_state.state = status;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_BEACON_STAT,
 												   &beacon_state, sizeof(rtk_bt_mesh_cfg_beacon_stat_t));
@@ -87,7 +87,7 @@ static void ttl_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8_t 
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_default_ttl_stat_t ttl_stat;
+	rtk_bt_mesh_cfg_default_ttl_stat_t ttl_stat = {};
 	ttl_stat.ttl = status;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_DEFAULT_TTL_STAT, &ttl_stat, sizeof(rtk_bt_mesh_cfg_default_ttl_stat_t));
 }
@@ -96,7 +96,7 @@ static void frd_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8_t 
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_frnd_stat_t frnd_stat;
+	rtk_bt_mesh_cfg_frnd_stat_t frnd_stat = {};
 	frnd_stat.state = status;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_FRND_STAT,
 												   &frnd_stat, sizeof(rtk_bt_mesh_cfg_frnd_stat_t));
@@ -106,7 +106,7 @@ static void proxy_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8_
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_proxy_stat_t prox_stat;
+	rtk_bt_mesh_cfg_proxy_stat_t prox_stat = {};
 	prox_stat.state = status;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_PROXY_STAT,
 												   &prox_stat, sizeof(rtk_bt_mesh_cfg_proxy_stat_t));
@@ -116,7 +116,7 @@ static void krp_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8_t 
 							uint16_t net_idx, uint8_t phase)
 {
 	(void)cli;
-	rtk_bt_mesh_cfg_key_refresh_phase_stat_call_t krp_param;
+	rtk_bt_mesh_cfg_key_refresh_phase_stat_call_t krp_param = {};
 	krp_param.stat = status;
 	krp_param.net_key_index = net_idx;
 	krp_param.state = phase;
@@ -130,7 +130,7 @@ static void relay_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_relay_stat_t relay_stat;
+	rtk_bt_mesh_cfg_relay_stat_t relay_stat = {};
 	relay_stat.state = status;
 	relay_stat.count = transmit & 0x07;
 	relay_stat.steps = (transmit >> 3) & 0x1F;
@@ -143,7 +143,7 @@ static void net_transmit_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_net_transmit_stat_t net_t_stat;
+	rtk_bt_mesh_cfg_net_transmit_stat_t net_t_stat = {};
 	net_t_stat.count = status & 0x07;
 	net_t_stat.steps = (status >> 3) & 0x1F;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_TRANSMIT_STAT, &net_t_stat, sizeof(rtk_bt_mesh_cfg_net_transmit_stat_t));
@@ -154,7 +154,7 @@ static void net_key_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_net_key_stat_t net_key_stat;
+	rtk_bt_mesh_cfg_net_key_stat_t net_key_stat = {};
 	net_key_stat.stat = status;
 	net_key_stat.net_key_index = net_idx;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NET_KEY_STAT,
@@ -193,7 +193,7 @@ static void net_key_list_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 static void nr_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr)
 {
 	(void)cli;
-	rtk_bt_mesh_config_client_model_node_reset_stat_t nr_stat;
+	rtk_bt_mesh_config_client_model_node_reset_stat_t nr_stat = {};
 	nr_stat.src = addr;
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_NODE_RESET_STAT, &nr_stat,
 												   sizeof(rtk_bt_mesh_config_client_model_node_reset_stat_t));
@@ -204,7 +204,7 @@ static void app_key_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_app_key_stat_t app_keys_status;
+	rtk_bt_mesh_cfg_app_key_stat_t app_keys_status = {};
 	app_keys_status.stat = status;
 	NET_BUF_SIMPLE_DEFINE(buf, 3);
 	key_idx_pack_pair(&buf, net_idx, app_idx);
@@ -251,7 +251,7 @@ static void model_app_status_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_model_app_stat_t model_app_stat;
+	rtk_bt_mesh_cfg_model_app_stat_t model_app_stat = {};
 	model_app_stat.stat = status;
 	model_app_stat.element_addr = elem_addr;
 	model_app_stat.app_key_index = app_idx;
@@ -349,7 +349,7 @@ static void model_pub_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, ui
 	(void)cli;
 	(void)addr;
 	uint32_t model_id = cid + ((mod_id) << 16);
-	rtk_bt_mesh_cfg_model_pub_stat_t pub_stat;
+	rtk_bt_mesh_cfg_model_pub_stat_t pub_stat = {};
 	pub_stat.stat = status;
 	pub_stat.element_addr = elem_addr;
 	pub_stat.pub_addr = pub->addr;
@@ -369,7 +369,7 @@ static void model_sub_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_model_sub_stat_t model_sub_stat;
+	rtk_bt_mesh_cfg_model_sub_stat_t model_sub_stat = {};
 	model_sub_stat.stat = status;
 	model_sub_stat.element_addr = elem_addr;
 	model_sub_stat.addr = sub_addr;
@@ -383,7 +383,7 @@ static void hb_sub_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_hb_sub_stat_t sub_stat;
+	rtk_bt_mesh_cfg_hb_sub_stat_t sub_stat = {};
 	sub_stat.stat = status;
 	sub_stat.src = sub->src;
 	sub_stat.dst = sub->dst;
@@ -400,7 +400,7 @@ static void hb_pub_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr, uint8
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_hb_pub_stat_t hp_pub_stat;
+	rtk_bt_mesh_cfg_hb_pub_stat_t hp_pub_stat = {};
 	hp_pub_stat.stat = status;
 	hp_pub_stat.dst = pub->dst;
 	hp_pub_stat.count_log = pub->count;
@@ -417,7 +417,7 @@ static void node_identity_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_node_identity_stat_t node_identity_stat;
+	rtk_bt_mesh_cfg_node_identity_stat_t node_identity_stat = {};
 	node_identity_stat.stat = status;
 	node_identity_stat.net_key_index = net_idx;
 	node_identity_stat.identity = identity;
@@ -430,7 +430,7 @@ static void lpn_to_stat_handle(struct bt_mesh_cfg_cli *cli, uint16_t addr,
 {
 	(void)cli;
 	(void)addr;
-	rtk_bt_mesh_cfg_lpn_poll_timeout_stat_t lpn_poll_stat;
+	rtk_bt_mesh_cfg_lpn_poll_timeout_stat_t lpn_poll_stat = {};
 	lpn_poll_stat.lpn_addr = elem_addr;
 	memcpy(lpn_poll_stat.poll_to, &timeout, 3);
 	rtk_bt_mesh_config_client_model_indicate_event(RTK_BT_MESH_CONFIG_MODEL_LPN_POLL_TO_STAT,

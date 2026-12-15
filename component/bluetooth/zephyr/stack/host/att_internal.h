@@ -293,6 +293,10 @@ struct bt_att_req {
 
 void bt_att_init(void);
 uint16_t bt_att_get_mtu(struct bt_conn *conn);
+#if ZEPHYR_RTK_PATCH
+/* Number of ATT PDUs pending in ATT and L2CAP tx queues, or negative errno. */
+int bt_att_tx_pending_num(struct bt_conn *conn);
+#endif
 struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op,
 				  size_t len);
 

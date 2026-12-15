@@ -40,7 +40,7 @@ extern "C" {
 #define USBH_UAC_DEBUG                  0
 
 /**
- * @brief Playback feedback debug switch. Set to 1 to print, once per second from usbh_uac_write(),
+ * @brief Playback feedback debug switch. Set to 1 to print, once per second from usbh_uac_playback_queue(),
  *        the feedback packets received/taken/dropped, the last value and the rate the stream runs at.
  */
 #define USBH_UAC_FB_DEBUG               0
@@ -57,8 +57,9 @@ extern "C" {
 #define USBH_UAC_FREQ_FORMAT_MAX        6       /**< Maximum number of discrete sampling frequencies per format */
 #define USBH_UAC_FMT_MAX                (USBH_UAC_ALT_SETTING_MAX * USBH_UAC_FREQ_FORMAT_MAX) /**< Maximum number of formats listed per AS interface */
 
-#define USBH_UAC_ISOC_OUT_DIR           0U      /**< Isochronous OUT endpoint (Playback) */
-#define USBH_UAC_ISOC_IN_DIR            1U      /**< Isochronous IN endpoint (Recording) */
+/* Audio stream of the stream parameter of the UAC host API */
+#define USBH_UAC_PLAYBACK               0U      /**< Playback stream: host to device, to the speaker, on the ISOC OUT endpoint */
+#define USBH_UAC_RECORD                 1U      /**< Record stream: device to host, from the microphone, on the ISOC IN endpoint */
 
 /** @} End of Host_UAC_Constants group */
 /** @} End of USB_Host_Constants group */
@@ -171,7 +172,7 @@ typedef struct {
 	__IO u32 fb_raw;       /**< Last feedback packet as received, little endian */
 	__IO u32 fb_raw_len;   /**< Length of the last feedback packet */
 	u32 fb_log_ms;         /**< Time of the last feedback log */
-	u32 fb_log_bytes;      /**< Bytes queued by usbh_uac_write() since the last feedback log */
+	u32 fb_log_bytes;      /**< Bytes queued by usbh_uac_playback_queue() since the last feedback log */
 #endif
 
 #if USBH_UAC_DEBUG
@@ -395,14 +396,14 @@ bool usbh_uac_is_record_supported(void);
   * @note   Blocking: task context only, not from a class or host callback. The control requests run in the caller
   *         thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS.
   * @note   An asynchronous playback endpoint with a feedback endpoint (UAC1 4.6.2) has its feedback
-  *         polled while playing, and usbh_uac_write() then sizes each packet by the device rate.
-  * @param  dir: Direction (0: Playback/OUT, 1: Record/IN).
-  * @param  channels: Number of channels.
-  * @param  bit_width: Bit width.
+  *         polled while playing, and usbh_uac_playback_queue() then sizes each packet by the device rate.
+  * @param  stream:        Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  channels:      Number of channels.
+  * @param  bit_width:     Bit width.
   * @param  sampling_freq: Sampling frequency in Hz.
   * @return 0 on success, non-zero on failure.
   */
-int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq);
+int usbh_uac_set_format(u8 stream, u8 channels, u8 bit_width, u32 sampling_freq);
 
 /**
   * @brief  Get the list of audio formats supported by the connected device.
@@ -412,11 +413,11 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq);
   *         entry with freq_continuous set, see @ref usbh_uac_audio_fmt_t, and any rate within its
   *         range can be passed to @ref usbh_uac_set_format. Use @ref usbh_uac_is_sampling_freq_supported
   *         to check a rate against an entry of either kind.
-  * @param  dir: Direction (0: Playback/OUT, 1: Record/IN).
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  fmt_cnt: Pointer to store the number of formats found.
-  * @return Pointer to the array of supported formats, NULL if the direction is not available.
+  * @return Pointer to the array of supported formats, NULL if the stream is not available.
   */
-const usbh_uac_audio_fmt_t *usbh_uac_get_formats(u8 dir, u8 *fmt_cnt);
+const usbh_uac_audio_fmt_t *usbh_uac_get_formats(u8 stream, u8 *fmt_cnt);
 
 /**
   * @brief  Check whether one audio format entry supports a sampling frequency.
@@ -427,33 +428,33 @@ const usbh_uac_audio_fmt_t *usbh_uac_get_formats(u8 dir, u8 *fmt_cnt);
 bool usbh_uac_is_sampling_freq_supported(const usbh_uac_audio_fmt_t *fmt, u32 sampling_freq);
 
 /**
-  * @brief  Calculate the frame size (in bytes) based on current configuration.
-  * @param  dir: Direction.
+  * @brief  Calculate the frame size (in bytes) of an audio stream based on its current format.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @return Frame size in bytes.
   */
-u32 usbh_uac_get_frame_size(u8 dir);
+u32 usbh_uac_get_frame_size(u8 stream);
 
 /**
   * @brief  Synchronously read the current mute state from the device.
   *         Issues a GET_CUR(MUTE) on the selected channel in the caller thread and blocks until
   *         the response arrives or the 5 s control timeout of the host core elapses.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
-  * @param  dir:  Direction (USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR).
-  * @param  ch:   Channel index (0 = master, 1..N = individual channels).
-  * @param  mute: Output pointer that receives the device's mute state.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  ch:     Channel index (0 = master, 1..N = individual channels).
+  * @param  mute:   Output pointer that receives the device's mute state.
   * @return 0 on success, non-zero on failure.
   */
-int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute);
+int usbh_uac_get_mute(u8 stream, u8 ch, u8 *mute);
 
 /**
   * @brief  Set the mute state.
   * @note   Blocking: task context only, not from a class or host callback. One SET_CUR(MUTE) per channel runs in
   *         the caller thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS; the first failure ends the sequence.
-  * @param  dir: Direction.
-  * @param  mute: 1 to mute, 0 to unmute.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  mute:   1 to mute, 0 to unmute.
   * @return 0 on success, non-zero on failure.
   */
-int usbh_uac_set_mute(u8 dir, u8 mute);
+int usbh_uac_set_mute(u8 stream, u8 mute);
 
 /**
   * @brief  Synchronously read the current volume from the device.
@@ -461,60 +462,74 @@ int usbh_uac_set_mute(u8 dir, u8 mute);
   *         the response arrives or the 5 s control timeout of the host core elapses. The min/max
   *         range is returned from the cache populated at attach time.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
-  * @param  dir:     Direction (USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR).
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  ch:      Channel index (0 = master, 1..N = individual channels).
   * @param  volume:  Output pointer that receives the current volume in raw dB units.
   * @param  vol_min: Output pointer for minimum volume; may be NULL.
   * @param  vol_max: Output pointer for maximum volume; may be NULL.
   * @return 0 on success, non-zero on failure.
   */
-int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max);
+int usbh_uac_get_volume(u8 stream, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max);
+
+/**
+  * @brief  Synchronously read the current volume from the device as a percentage, the scale of
+  *         @ref usbh_uac_set_volume.
+  * @details Reads the first channel with a Volume control and a valid range, the master first, and maps the raw
+  *          dB value onto its cached range, rounded: a value @ref usbh_uac_set_volume wrote reads back as the same
+  *          percentage. Use it to step the volume from what the device holds, not from a value assumed at attach:
+  *          a device keeps its own volume across an attach.
+  * @note   Blocking: task context only, not from a class or host callback. Bounded by USBH_CTRL_XFER_TIMEOUT_MS.
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  percent: Output pointer that receives the volume percentage, 0-100.
+  * @return RTK_SUCCESS on success, -RTK_ERR_BADARG on invalid arguments or without a Volume control with a valid
+  *         range, otherwise the error of @ref usbh_uac_get_volume.
+  */
+int usbh_uac_get_volume_percent(u8 stream, u8 *percent);
 
 /**
   * @brief  Set the volume level percentage.
   * @note   A channel whose volume range could not be read at attach is skipped with a warning.
   * @note   Blocking: task context only, not from a class or host callback. One SET_CUR(VOLUME) per channel runs in
   *         the caller thread, each bounded by USBH_CTRL_XFER_TIMEOUT_MS; the first failure ends the sequence.
-  * @param  dir: Direction.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  volume: Volume level (0-100).
   * @return 0 on success, non-zero on failure.
   */
-int usbh_uac_set_volume(u8 dir, u8 volume);
+int usbh_uac_set_volume(u8 stream, u8 volume);
 
 /**
-  * @brief  Get the parsed Feature Unit info for the active streaming
-  *         direction. The returned struct exposes bma_controls[0..num_channels]
+  * @brief  Get the parsed Feature Unit info of an audio stream. The returned struct exposes bma_controls[0..num_channels]
   *         (mirroring the UAC1 bmaControls layout: index 0 = master,
   *         indices 1..num_channels = per-channel), so callers can iterate
   *         uniformly and filter against any UAC1 control bit
   *         (USB_UAC1_CONTROL_VOLUME, USB_UAC1_CONTROL_MUTE, ...).
   *         set_volume() and set_mute() walk this same structure, so callers
   *         can reuse the iteration pattern to verify exactly what was written.
-  * @param  dir: Direction (USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR).
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @return Pointer to the FU info, or NULL if the device has no Feature
-  *         Unit on this direction. Valid until the device is detached.
+  *         Unit on this stream. Valid until the device is detached.
   */
-const usbh_uac_fu_info_t *usbh_uac_get_volume_ctrl_info(u8 dir);
+const usbh_uac_fu_info_t *usbh_uac_get_volume_ctrl_info(u8 stream);
 
 /**
   * @brief  Start the audio playback process.
-  *         Opens the playback stream: ISOC OUT transfers start once usbh_uac_write() queues data and pause
+  *         Opens the playback stream: ISOC OUT transfers start once usbh_uac_playback_queue() queues data and pause
   *         while the ring buffer is empty; the feedback endpoint, if any, is polled meanwhile.
   */
-void usbh_uac_start_playback(void);
+void usbh_uac_playback_start(void);
 
 /**
   * @brief  Stop the audio playback process.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by the ISOC transfer in flight.
   */
-void usbh_uac_stop_playback(void);
+void usbh_uac_playback_stop(void);
 
 /**
-  * @brief  Write audio data to the UAC driver ring buffer.
+  * @brief  Queue playback (ISOC OUT) PCM data to the playback ring, sent to the device.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by timeout_ms, see below.
-  * @note   Single writer: call it from one thread at a time.
+  * @note   Single producer: call it from one thread at a time.
   * @param  buffer: Pointer to the PCM data buffer.
-  * @param  size: Size of data to write (in bytes), at most 0x7FFFFFFF.
+  * @param  size: Size of data to queue (in bytes), at most 0x7FFFFFFF.
   * @param  timeout_ms: Maximum wait in milliseconds each time the buffer is full; 0 for
   *         non-blocking. The call returns once all data is queued, or when no space frees
   *         up within timeout_ms, so it may block longer than timeout_ms while playback progresses.
@@ -524,35 +539,36 @@ void usbh_uac_stop_playback(void);
   *         -RTK_ERR_BUSY: playback is not started;
   *         -RTK_ERR_IO: the device is not connected.
   */
-int usbh_uac_write(const u8 *buffer, u32 size, u32 timeout_ms);
+int usbh_uac_playback_queue(const u8 *buffer, u32 size, u32 timeout_ms);
 
 /**
   * @brief  Start the audio capture process (microphone recording).
-  *         Starts the ISOC IN transfers, which fill the ring buffer read by usbh_uac_read().
+  *         Starts the ISOC IN transfers, which fill the record ring dequeued by usbh_uac_record_dequeue().
   */
-void usbh_uac_start_record(void);
+void usbh_uac_record_start(void);
 
 /**
   * @brief  Stop the audio capture process.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by the ISOC transfer in flight.
   */
-void usbh_uac_stop_record(void);
+void usbh_uac_record_stop(void);
 
 /**
-  * @brief  Read audio data from UAC IN (microphone)
+  * @brief  Dequeue record (ISOC IN) PCM data the device sent, from the record ring.
   * @note   Blocking: task context only, not from a class or host callback. Bounded by timeout_ms.
-  * @param  buffer: Pointer to the data buffer to store read data
-  * @param  size: Size of data to read (in bytes)
+  * @note   Single consumer: call it from one thread at a time.
+  * @param  buffer: Pointer to the buffer that receives the PCM data.
+  * @param  size: Size of the buffer (in bytes).
   * @param  timeout_ms: Total budget in milliseconds this call may spend waiting for data, not a
   *                      per-packet allowance; 0 for non-blocking. May return fewer than @p size
   *                      bytes when the budget runs out.
-  * @return > 0: bytes read;
+  * @return > 0: bytes dequeued;
   *         0: the stream runs but no data arrived within timeout_ms;
   *         -RTK_ERR_BADARG: invalid argument or no record interface;
   *         -RTK_ERR_BUSY: capture is not started;
   *         -RTK_ERR_IO: the device is not connected.
   */
-int usbh_uac_read(u8 *buffer, u32 size, u32 timeout_ms);
+int usbh_uac_record_dequeue(u8 *buffer, u32 size, u32 timeout_ms);
 
 /** @} End of Host_UAC_Functions group */
 /** @} End of USB_Host_Functions group */

@@ -1,17 +1,25 @@
+#include <string.h>
 #include "os_wrapper.h"
 #include "ameba.h"
 #include "basic_types.h"
 #include "ftl.h"
 
-#if defined(CONFIG_VFS_ENABLED) && defined(CONFIG_VFS1_LITTLEFS)
+#if defined(CONFIG_VFS_ENABLED)
 #include "vfs.h"
-#include "lfs.h"
 
 static const char *const TAG = "FTL";
 
 #define FTL_FILE_NAME "ftl_for_ble"
 #define FTL_TRACE_FILE_NAME "ftl_trace_for_ble"
 #define MAX_FILE_NAME_LEN 32
+
+/* Current size of an open file, backend independent (littlefs / realfs): seek to the end and read the offset. */
+static int ftl_file_size(FILE *f)
+{
+	long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : 0;
+	fseek(f, 0, SEEK_SET);
+	return (int)size;
+}
 
 static char *prefix;
 static rtos_mutex_t ftl_op_mux = NULL;
@@ -24,8 +32,6 @@ uint32_t ftl_save_to_storage(u8 *pdata_tmp, uint16_t offset, uint16_t size)
 	int res;
 	int file_size;
 	int pad_size, write_size;
-	vfs_file *v_file;
-	lfs_file_t *l_file;
 	u8 *buffer = NULL;
 
 	rtos_mutex_take(ftl_op_mux, MUTEX_WAIT_TIMEOUT);
@@ -38,9 +44,7 @@ uint32_t ftl_save_to_storage(u8 *pdata_tmp, uint16_t offset, uint16_t size)
 		return FTL_WRITE_ERROR_NOT_INIT;
 	}
 
-	v_file = (vfs_file *)finfo;
-	l_file = (lfs_file_t *)(v_file->file);
-	file_size = (int)l_file->ctz.size;
+	file_size = ftl_file_size(finfo);
 
 	if (file_size < offset) {
 		pad_size = offset - file_size;
@@ -83,7 +87,11 @@ uint32_t ftl_save_to_storage(u8 *pdata_tmp, uint16_t offset, uint16_t size)
 	}
 	rtos_mem_free(buffer);
 	buffer = NULL;
-	fclose(finfo);
+	if (fclose(finfo) < 0) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "trace fclose fail\r\n");
+		rtos_mutex_give(ftl_op_mux);
+		return FTL_WRITE_ERROR_INVALID_ADDR;
+	}
 
 	finfo = fopen(path, "r+");
 	if (finfo == NULL) {
@@ -92,9 +100,7 @@ uint32_t ftl_save_to_storage(u8 *pdata_tmp, uint16_t offset, uint16_t size)
 		return FTL_WRITE_ERROR_NOT_INIT;
 	}
 
-	v_file = (vfs_file *)finfo;
-	l_file = (lfs_file_t *)(v_file->file);
-	file_size = (int)l_file->ctz.size;
+	file_size = ftl_file_size(finfo);
 
 	if (file_size < offset) {
 		pad_size = offset - file_size;
@@ -135,7 +141,11 @@ exit:
 	if (buffer) {
 		rtos_mem_free(buffer);
 	}
-	fclose(finfo);
+	/* fclose is the commit point on REALFS (and syncs on littlefs): a failure means the data is not stored */
+	if (fclose(finfo) < 0 && res == FTL_WRITE_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "fclose fail\r\n");
+		res = FTL_WRITE_ERROR_INVALID_ADDR;
+	}
 	rtos_mutex_give(ftl_op_mux);
 
 	return res;
@@ -146,8 +156,6 @@ uint32_t ftl_load_from_storage(void *pdata_tmp, uint16_t offset, uint16_t size)
 	FILE *finfo;
 	int res;
 	int file_size;
-	vfs_file *v_file;
-	lfs_file_t *l_file;
 
 	rtos_mutex_take(ftl_op_mux, MUTEX_WAIT_TIMEOUT);
 
@@ -158,9 +166,7 @@ uint32_t ftl_load_from_storage(void *pdata_tmp, uint16_t offset, uint16_t size)
 		return FTL_READ_ERROR_NOT_INIT;
 	}
 
-	v_file = (vfs_file *)finfo;
-	l_file = (lfs_file_t *)(v_file->file);
-	file_size = (int)l_file->ctz.size;
+	file_size = ftl_file_size(finfo);
 
 	if (offset + size > file_size) {
 		RTK_LOGS(TAG, RTK_LOG_DEBUG, "ftl region is not writed\r\n");
@@ -198,9 +204,7 @@ uint32_t ftl_load_from_storage(void *pdata_tmp, uint16_t offset, uint16_t size)
 		return FTL_READ_ERROR_NOT_INIT;
 	}
 
-	v_file = (vfs_file *)finfo;
-	l_file = (lfs_file_t *)(v_file->file);
-	file_size = (int)l_file->ctz.size;
+	file_size = ftl_file_size(finfo);
 
 	if (offset > file_size) {
 		memset(pdata_tmp, 0, size);
@@ -282,7 +286,7 @@ uint32_t vfs_ftl_init(void)
 	return 0;
 }
 
-#else /* No LittleFS on VFS1: VFS disabled in menuconfig, BT bond info is not persisted */
+#else /* VFS disabled in menuconfig, BT bond info is not persisted */
 
 extern void vfs_stub_log(void);
 
@@ -310,4 +314,4 @@ uint32_t vfs_ftl_init(void)
 	return FTL_INIT_ERROR_ERASE_FAIL;
 }
 
-#endif /* CONFIG_VFS_ENABLED && CONFIG_VFS1_LITTLEFS */
+#endif /* CONFIG_VFS_ENABLED */

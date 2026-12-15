@@ -1,6 +1,5 @@
 #include "rtw_whc_common.h"
 
-extern void (*tx_read_pkt_ptr)(void *pkt_addr, void *data, size_t length);
 extern struct whc_sdio whc_sdio_priv;
 
 int whc_host_sdio_send(int idx, void *pkt_addr, uint32_t len)
@@ -32,7 +31,8 @@ int whc_host_sdio_send(int idx, void *pkt_addr, uint32_t len)
 	ptr += sizeof(struct whc_msg_info);
 	total_len += sizeof(struct whc_msg_info);
 
-	tx_read_pkt_ptr(pkt_addr, ptr, len);
+	net_pkt_read((struct net_pkt *)pkt_addr, ptr, len);
+
 	total_len += len;
 
 	whc_host_sdio_send_data(buf, total_len, NULL);
@@ -49,10 +49,7 @@ void whc_host_sdio_recv_pkts(uint8_t *buf)
 	char *data = (char *)(ptr + sizeof(struct whc_msg_info) + msg_info->pad_len);
 	uint32_t len = msg_info->data_len;
 
-	// direct up to zephyr network, free after done
-	if (rx_callback_ptr) {
-		rx_callback_ptr(msg_info->wlan_idx, data, len);
-	}
+	eth_rtk_rx(msg_info->wlan_idx, data, len);
 
 	whc_free(buf);
 }

@@ -51,8 +51,9 @@ static s8 spdio_device_rx_done_cb(PSPDIO_ADAPTER pSPDIODev, struct spdio_buf_t *
 	UNUSED(type);
 
 	HCI_AdapterTypeDef *adapter = (HCI_AdapterTypeDef *)pSPDIODev->spdio_priv;
-	_memcpy(adapter->RxBuffer, pdata, pktsize);
+
 	assert_param(pktsize <= HCI_RX_BUF_SIZE);
+	_memcpy(adapter->RxBuffer, pdata, pktsize);
 	HCI_RxProcess(adapter, adapter->RxBuffer, pktsize);
 
 	return RTK_SUCCESS;

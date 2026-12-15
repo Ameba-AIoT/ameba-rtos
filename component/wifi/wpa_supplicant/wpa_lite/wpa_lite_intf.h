@@ -88,6 +88,7 @@ void rtw_psk_set_pmk_from_eap(u8 *pmk, u8 *hwaddr);
 
 void rtw_psk_disconnect_hdl(u8 *mac_addr, u8 iface_type);
 void rtw_set_to_roam(u8 trigger_roam);
+u8 rtw_get_need_to_roam(void);
 u8 rtw_roam_nb_ch_num_get(void);
 u16 rtw_roam_nb_ch_get(u8 ch);
 

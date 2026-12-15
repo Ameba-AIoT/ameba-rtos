@@ -288,7 +288,7 @@ static void rtw_set_rx_mode(struct net_device *dev)
 	param_buf[0] = (dev->flags & IFF_PROMISC) ? 1 : 0;
 	param_buf[1] = (u32)RTW_PROMISC_FILTER_ALL_PKT;
 	param_buf[2] = (u32)0xffffffff;
-	whc_host_atomic_api_send(WHC_API_WIFI_PROMISC_INIT, param_buf, 3);
+	whc_host_atomic_api_send(WHC_API_WIFI_PROMISC_INIT, param_buf, 3, NULL);
 #endif
 
 	if (rtw_netdev_flags(dev) ^ dev->flags) {
@@ -740,7 +740,7 @@ int rtw_netdev_probe(struct device *pdev)
 	}
 
 #if defined(CONFIG_WHC_WIFI_API_PATH)
-	whc_host_regd_init();
+	whc_host_regd_register();
 	rtw_drv_proc_init();
 #ifdef CONFIG_IEEE80211R
 	whc_host_ft_init();
@@ -778,9 +778,17 @@ int rtw_netdev_remove(struct device *pdev)
 {
 	dev_dbg(global_idev.pwhc_dev, "%s start.", __func__);
 
+#if defined(CONFIG_WHC_CMD_PATH) && defined(CONFIG_WHC_HOST_LOG_FWD)
+	/* The device keeps log forwarding on after the host is gone; leaving it on stalls the next probe */
+	whc_host_log_fwd_enable(false);
+#endif
+
 #if defined(CONFIG_WHC_WIFI_API_PATH)
 	rtw_drv_proc_deinit();
 	whc_host_ch_switch_deinit();
+#endif
+#ifdef CONFIG_WHC_ETH
+	rtw_eth_iface_free();
 #endif
 	rtw_ndev_unregister();
 	dev_dbg(global_idev.pwhc_dev, "unregister netdev done.");

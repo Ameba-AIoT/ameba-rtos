@@ -21,19 +21,42 @@
  * *****************************************************************************
  */
 
-/* psa_crypto_driver_wrappers_no_static.h accesses operation->MBEDTLS_PRIVATE(id)
- * and operation->MBEDTLS_PRIVATE(ctx). This file is not compiled through
- * tf_psa_crypto_common.h, so we define MBEDTLS_ALLOW_PRIVATE_ACCESS here.
- * This is preferable to globally opening private_access.h (D-18 revised). */
-#define MBEDTLS_ALLOW_PRIVATE_ACCESS
-
+/* Only the public PSA driver interface (psa/crypto.h types) and the PKE ROM API are used here: no
+ * MBEDTLS_ALLOW_PRIVATE_ACCESS, no PSA core / driver-wrapper headers. */
 #include "rtk_psa_ecdsa.h"
 #include "rtk_psa_ecc_common.h"
 #include "rtk_psa_error.h"
 
-#include "psa_crypto_driver_wrappers_no_static.h"
+#include "mbedtls/platform_util.h"
 
 #include <string.h>
+
+/* Public point of the key in key_buffer as little-endian X / Y for the engine. A transparent driver gets the key in
+ * its PSA export format: 0x04 || X || Y for a public key, the private scalar d (big-endian) for a key pair, in which
+ * case Q = d * G is computed on the PKE. */
+static psa_status_t rtk_ecc_public_point(pke_ecp_group *grp, psa_key_type_t type, size_t precise_byte,
+		const uint8_t *key_buffer, size_t key_buffer_size, uint8_t *x_le, uint8_t *y_le)
+{
+	uint8_t priv_le[RTK_ECC_MAX_BYTES];
+	int ret;
+
+	if (PSA_KEY_TYPE_IS_PUBLIC_KEY(type)) {
+		if (key_buffer_size != 1 + 2 * precise_byte || key_buffer[0] != 0x04) {
+			return PSA_ERROR_NOT_SUPPORTED;
+		}
+		rtk_ecc_reverse_copy(x_le, key_buffer + 1, precise_byte);
+		rtk_ecc_reverse_copy(y_le, key_buffer + 1 + precise_byte, precise_byte);
+		return PSA_SUCCESS;
+	}
+
+	if (key_buffer_size != precise_byte) {
+		return PSA_ERROR_NOT_SUPPORTED;
+	}
+	rtk_ecc_reverse_copy(priv_le, key_buffer, precise_byte);
+	ret = pke_ecdsa_genkey(grp, PKE_ECDSA_PRIV_KEY_SW, priv_le, (uint8_t) precise_byte, x_le, y_le);
+	mbedtls_platform_zeroize(priv_le, sizeof(priv_le));
+	return (ret == RTK_SUCCESS) ? PSA_SUCCESS : rtk_hw_to_psa_error(ret);
+}
 
 /* Reduce the hash the way the engine expects: pke_ecdsa_lalu_hash_process()
  * takes the big-endian hash, reverses it and right-shifts it to the curve
@@ -137,8 +160,6 @@ psa_status_t rtk_transparent_verify_hash(
 	size_t hash_used;
 	pke_ecp_curve_id curve_id;
 	pke_ecp_group grp;
-	uint8_t pubkey[RTK_ECC_MAX_PUBKEY_BYTES];
-	size_t pubkey_length = 0;
 	uint8_t hash_buf[RTK_ECC_MAX_BYTES];
 	uint8_t x_le[RTK_ECC_MAX_BYTES];
 	uint8_t y_le[RTK_ECC_MAX_BYTES];
@@ -164,28 +185,33 @@ psa_status_t rtk_transparent_verify_hash(
 		return PSA_ERROR_INVALID_SIGNATURE;
 	}
 
-	/* key_buffer may hold either a key pair or a public key; exporting
-	 * normalises both to the uncompressed 0x04 || X || Y form. */
-	status = psa_driver_wrapper_export_public_key(attributes,
-			 key_buffer, key_buffer_size,
-			 pubkey, sizeof(pubkey), &pubkey_length);
-	if (status != PSA_SUCCESS) {
-		return status;
-	}
-
-	if (pubkey_length != 1 + 2 * precise_byte || pubkey[0] != 0x04) {
-		return PSA_ERROR_NOT_SUPPORTED;
-	}
-
 	if (pke_ecp_group_init_in_rom(&grp, curve_id) != RTK_SUCCESS) {
 		return PSA_ERROR_NOT_SUPPORTED;
 	}
 
-	rtk_ecc_reverse_copy(x_le, pubkey + 1, precise_byte);
-	rtk_ecc_reverse_copy(y_le, pubkey + 1 + precise_byte, precise_byte);
+	/* key_buffer may hold either a key pair or a public key. */
+	status = rtk_ecc_public_point(&grp, type, precise_byte, key_buffer, key_buffer_size, x_le, y_le);
+	if (status != PSA_SUCCESS) {
+		return status;
+	}
+
 	rtk_ecc_reverse_copy(sign_r, signature, precise_byte);
 	rtk_ecc_reverse_copy(sign_s, signature + precise_byte, precise_byte);
 	hash_used = rtk_ecc_process_hash(hash_buf, hash, hash_length, grp.precise_bits);
+
+	/* The engine's verify microcode stops with PKE_STATUS_NO_VALID_EXP when the digest is all zero (e = 0), so a valid
+	 * signature would be rejected. Fall back to the software driver for that case. */
+	{
+		uint8_t acc = 0;
+		size_t i;
+		for (i = 0; i < hash_used; i++) {
+			acc |= hash[i];
+		}
+		if (acc == 0) {
+			mbedtls_platform_zeroize(hash_buf, sizeof(hash_buf));
+			return PSA_ERROR_NOT_SUPPORTED;
+		}
+	}
 
 	ret = pke_ecdsa_read_signature(&grp, x_le, y_le,
 								   hash_buf, (uint8_t) hash_used,

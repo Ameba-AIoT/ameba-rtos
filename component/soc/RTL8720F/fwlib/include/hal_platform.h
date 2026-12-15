@@ -203,8 +203,6 @@ extern "C" {
 #define SPIC_COMBO			((SPIC_TypeDef			*) PSRAM_REG_BASE)
 #define ADC					((ADC_TypeDef			*) ADC_REG_BASE)
 #define ADC_S				((ADC_TypeDef			*) ADC_REG_BASE_S)
-#define CAPTOUCH_DEV		((CAPTOUCH_TypeDef		*) CTC_REG_BASE)
-#define CAPTOUCH_DEV_S		((CAPTOUCH_TypeDef		*) CTC_REG_BASE_S)
 #define I2C0_DEV			((I2C_TypeDef			*) I2C0_REG_BASE)		/*lp i2c0 */
 #define I2C1_DEV			((I2C_TypeDef			*) I2C1_REG_BASE)		/*hp i2c1 */
 #define I2C1_DEV_S			((I2C_TypeDef			*) I2C1_REG_BASE_S)		/*hp i2c1 secure */
@@ -271,7 +269,6 @@ extern "C" {
 #define AUDIO_SPORT_DEV	((AUDIO_SPORT_TypeDef	*) SPORT_REG_BASE)
 #define AUDIO_SPORT_DEV_S	((AUDIO_SPORT_TypeDef	*) SPORT_REG_BASE_S)	/*SPORT0 secure */
 
-#define SDIO_HOST			((SDIOHOST_TypeDef		*) SDIO_HOST_CCCR_REG_BASE)
 #define SDIO_WIFI			((SDIO_TypeDef			*) SDIO_WIFI_REG_BASE)
 #define SDIO_BT				((SDIO_TypeDef			*) SDIO_BT_REG_BASE)
 

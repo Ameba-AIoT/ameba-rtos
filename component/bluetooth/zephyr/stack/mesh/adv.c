@@ -307,7 +307,9 @@ int bt_mesh_adv_gatt_send(void)
 static void bt_mesh_scan_cb(const bt_addr_le_t *addr, int8_t rssi,
 			    uint8_t adv_type, struct net_buf_simple *buf)
 {
+#if !ZEPHYR_RTK_PATCH
 	ARG_UNUSED(addr);
+#endif
 
 	if (adv_type != BT_GAP_ADV_TYPE_ADV_NONCONN_IND) {
 		return;
@@ -346,7 +348,11 @@ static void bt_mesh_scan_cb(const bt_addr_le_t *addr, int8_t rssi,
 			break;
 #endif
 		case BT_DATA_MESH_BEACON:
+#if ZEPHYR_RTK_PATCH
+			bt_mesh_beacon_adv_recv(addr, rssi, buf);
+#else
 			bt_mesh_beacon_recv(buf);
+#endif
 			break;
 		case BT_DATA_UUID16_SOME:
 			/* Fall through */

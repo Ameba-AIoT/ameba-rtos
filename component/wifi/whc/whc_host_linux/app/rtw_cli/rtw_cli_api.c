@@ -330,13 +330,13 @@ void rtw_cli_cmd_phy_stats(int argc, char **argv, u8 api_id, u32 cmd_category, u
 	struct whc_host_cli_phy_stats_t cmd;
 	int ret = 0;
 
-	if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1')) {
-		printf("usage: phy_stats <0(sta)|1(ap)> [client mac, required for ap]\n");
+	if (argc < 2 || (argv[1][0] != '0' && argv[1][0] != '1' && argv[1][0] != '2')) {
+		printf("usage: phy_stats <0(sta)|1(ap)|2(common: clm/noise)> [client mac, required for ap]\n");
 		return;
 	}
 
 	memset(&cmd, 0, sizeof(cmd));
-	cmd.idx = argv[1][0] - '0';
+	cmd.idx = (argv[1][0] == '2') ? RTW_CLI_PHY_STATS_COMMON_IDX : argv[1][0] - '0';
 
 	if (cmd.idx == 1 && (argc < 3 || parse_mac_addr(argv[2], cmd.mac) != 0)) {
 		printf("ap needs a client mac: phy_stats 1 aa:bb:cc:dd:ee:ff\n");

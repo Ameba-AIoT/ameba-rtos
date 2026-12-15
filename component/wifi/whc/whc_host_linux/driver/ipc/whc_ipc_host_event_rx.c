@@ -72,16 +72,10 @@ func_exit:
 	return 0;
 }
 
-u8 whc_host_event_update_regd_indicate(u32 *param_buf)
+/* device waits for PROCESS_DONE of this event, so SET_REGD is sent in atomic_work. country is by value */
+u8 whc_host_event_update_regd_req_hdl(u32 *param_buf)
 {
-	struct rtw_country_code_table *ptab = (struct rtw_country_code_table *)llhw_ipc_fw_phy_to_virt(param_buf[0]);
-
-	if (!ptab) {
-		dev_err(global_idev.pwhc_dev, "%s: invalid fw ptr\n", __func__);
-		return 0;
-	}
-
-	whc_host_regd_update(ptab);
+	whc_host_atomic_api_send(WHC_API_UPDATE_REGD_REQ, param_buf, 1, whc_host_update_regd_info_from_11d_country);
 	return 0;
 }
 

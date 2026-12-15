@@ -90,7 +90,7 @@ static volatile uint8_t *vfs_mount_flag(int fs, int target)
 	(void) target;
 #ifdef CONFIG_VFS_REALFS_INCLUDED
 	if (fs == VFS_REALFS) {
-		return &realfs_mount_flag;
+		return realfs_get_mount_flag(target);
 	}
 #endif
 #if defined(CONFIG_VFS_RAM)
@@ -311,6 +311,8 @@ int vfs_target_fs(int target)
 		return VFS_LITTLEFS;
 #elif defined(CONFIG_VFS2_FATFS)
 		return VFS_FATFS;
+#elif defined(CONFIG_VFS2_REALFS)
+		return VFS_REALFS;
 #endif
 		break;
 #if defined(CONFIG_FATFS_WITHIN_APP_IMG)
@@ -380,7 +382,7 @@ static int vfs_target_setup(int target)
 			VFS2_FLASH_BASE_ADDR = base;
 			VFS2_FLASH_SIZE = size;
 		}
-		if (vfs_target_fs(target) == VFS_LITTLEFS || vfs_target_fs(target) == VFS_REALFS) {
+		if (vfs_target_fs(target) == VFS_LITTLEFS) {
 			LFS_FLASH_BASE_ADDR = base;
 			LFS_FLASH_SIZE = size;
 		}
@@ -636,6 +638,11 @@ int vfs_target_register(const char *prefix, int target, char flag)
 	user->vfs_type_id = vfs_num;
 	user->vfs_ro_flag = flag;
 	user->vfs_target = target;
+#ifdef CONFIG_VFS_REALFS_INCLUDED
+	if (fs == VFS_REALFS) {
+		user->fs = realfs_get_inst(target);   /* per-medium instance, passed to every callback */
+	}
+#endif
 #ifdef CONFIG_VFS_LITTLEFS_INCLUDED
 	if (fs == VFS_LITTLEFS) {
 		switch (target) {
@@ -699,7 +706,7 @@ int vfs_auto_register(void)
 		const char *prefix;
 	} boot[] = {
 		{VFS_TARGET_FLASH_VFS1, VFS_RW, VFS_PREFIX},
-#if defined(CONFIG_VFS2_LITTLEFS) || defined(CONFIG_VFS2_FATFS)
+#if defined(CONFIG_VFS2_LITTLEFS) || defined(CONFIG_VFS2_FATFS) || defined(CONFIG_VFS2_REALFS)
 #if defined(CONFIG_VFS2_FATFS) && defined(CONFIG_FATFS_READ_ONLY)
 		{VFS_TARGET_FLASH_VFS2, VFS_RO, VFS2_PREFIX},
 #else

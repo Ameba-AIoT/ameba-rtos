@@ -92,7 +92,11 @@ void *httpc_tls_new(int *sock, char *client_cert, char *client_key, char *ca_cer
 				goto exit;
 			}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+			if ((ret = mbedtls_pk_parse_key(&tls->key, (const unsigned char *) client_key, strlen(client_key) + 1, NULL, 0)) != 0) {
+#else
 			if ((ret = mbedtls_pk_parse_key(&tls->key, (const unsigned char *) client_key, strlen(client_key) + 1, NULL, 0, NULL, NULL)) != 0) {
+#endif
 				RTK_LOGE(TAG, "mbedtls_pk_parse_key %d\n", ret);
 				ret = -1;
 				goto exit;
@@ -232,7 +236,7 @@ int httpc_tls_set_ciphersuites(struct httpc_conn *conn, int *ciphersuites)
 	mbedtls_ssl_context *ssl_ctx = (mbedtls_ssl_context *) conn->tls;
 
 	if (ssl_ctx) {
-		mbedtls_ssl_config *ssl_conf = (mbedtls_ssl_config *) ssl_ctx->conf;
+		mbedtls_ssl_config *ssl_conf = (mbedtls_ssl_config *) mbedtls_ssl_context_get_config(ssl_ctx);
 
 		if (ssl_conf && ciphersuites) {
 			mbedtls_ssl_conf_ciphersuites(ssl_conf, ciphersuites);

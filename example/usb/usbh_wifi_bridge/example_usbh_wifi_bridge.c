@@ -13,6 +13,7 @@
 #include "usbh_cdc_ecm.h"
 #include "wifi_api.h"
 #include "usb_app.h"
+#include "usb_eth_adapter.h"
 #include "example_usbh_wifi_bridge.h"
 
 /* Private defines -----------------------------------------------------------*/
@@ -45,6 +46,7 @@ typedef enum {
 
 /* Private function prototypes -----------------------------------------------*/
 
+static int cdc_ecm_eth_transmit(const u8 *buf, u32 len, u8 block);
 static int cdc_ecm_cb_init(void);
 static void cdc_ecm_cb_deinit(void);
 static void cdc_ecm_cb_attached(void);
@@ -57,6 +59,11 @@ static int cdc_ecm_cb_validate(usb_host_t *host, u8 cfg_max);
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "ECMB";
+
+/* TX of the lwIP USB netif, registered with the adapter while the app runs */
+static const usb_eth_func_ops_t cdc_ecm_eth_ops = {
+	.transmit = cdc_ecm_eth_transmit,
+};
 
 static struct eth_addr host_mac = {{0x00}}; // mac of device connected to usb
 
@@ -204,7 +211,7 @@ static void cdc_ecm_cb_setup(void)
   */
 static void cdc_ecm_cb_received(u8 *buf, u32 length)
 {
-	netif_adapter_usb_eth_recv(buf, length);
+	usb_eth_receive(buf, length);
 }
 
 static void cdc_ecm_cb_process(usb_host_t *host, u8 msg)
@@ -485,6 +492,7 @@ static int cdc_ecm_teardown_all(u32 workers)
 	rtos_sema_delete(cdc_ecm_detach_sema);
 	cdc_ecm_detach_sema = NULL;
 	cdc_ecm_workers = 0U;
+	usb_eth_func_unregister(&cdc_ecm_eth_ops);
 	usb_app_ctx_end(&cdc_ecm_app);
 
 	return RTK_SUCCESS;
@@ -647,6 +655,7 @@ static int cdc_ecm_start(void)
 		ret = rtos_mutex_create(&cdc_ecm_state_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create state mutex fail\n");
+			usb_eth_func_unregister(&cdc_ecm_eth_ops);
 			usb_app_ctx_end(&cdc_ecm_app);
 			return ret;
 		}
@@ -655,11 +664,17 @@ static int cdc_ecm_start(void)
 	ret = rtos_sema_create(&cdc_ecm_detach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create detach sema fail\n");
+		usb_eth_func_unregister(&cdc_ecm_eth_ops);
 		usb_app_ctx_end(&cdc_ecm_app);
 		return ret;
 	}
 
-	rltk_usb_eth_init();
+	/* The lwIP USB netif sends through this app from here on, refused while another network app runs */
+	ret = usb_eth_func_register(&cdc_ecm_eth_ops);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
+		goto exit_stop;
+	}
 
 	ret = cdc_ecm_stack_init();
 	if (ret != RTK_SUCCESS) {
@@ -708,10 +723,6 @@ exit_stop:
 	} else if (usb_app_ctx_wait_idle(&cdc_ecm_app) != RTK_SUCCESS) {
 		return -RTK_ERR_TIMEOUT;
 	}
-#ifndef USB_APP_AGGREGATE
-	/* Not in the usb_drd image: another app may hold usb_eth_tx_mutex there */
-	rltk_usb_eth_deinit();
-#endif
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH WIFI BRIDGE demo aborted\n");
 
 	return ret;
@@ -745,7 +756,7 @@ static void example_usbh_wifi_bridge_thread(void *param)
   * @param  block: Wait for the transfer to complete
   * @retval Status, -RTK_ERR_IO if the stack is not up or the app is stopping
   */
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
+static int cdc_ecm_eth_transmit(const u8 *buf, u32 len, u8 block)
 {
 	int ret;
 

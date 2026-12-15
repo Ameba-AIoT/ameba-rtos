@@ -36,13 +36,17 @@
 
 /* Private macros ------------------------------------------------------------*/
 
+/* Formats the descriptor advertises: the application's list, or the full default table */
+#define USBD_UVC_FORMATS(dev)          (((dev)->ep_cfg->formats != NULL) ? (dev)->ep_cfg->formats : uvcd_formats)
+#define USBD_UVC_NFORMATS(dev)         (((dev)->ep_cfg->formats != NULL) ? (dev)->ep_cfg->nformats : uvcd_nformats)
+
 /* Private function prototypes -----------------------------------------------*/
 
 static void usbd_uvc_copy_int_response(usbd_uvc_request_data_t *resp, const int *value, u16 wlength);
 static int usbd_uvc_send_response(usbd_uvc_dev_t *uvc, usbd_uvc_request_data_t *data);
 static void usbd_uvc_events_process_standard(usbd_uvc_dev_t *dev, usb_setup_req_t *ctrl, usbd_uvc_request_data_t *resp);
 static void usbd_uvc_events_process_control(usbd_uvc_dev_t *dev, usb_setup_req_t *ctrl, usbd_uvc_request_data_t *resp);
-static void usbd_uvc_dump_uvc_format(void);
+static void usbd_uvc_dump_uvc_format(const usbd_uvc_format_info_t *format);
 static void usbd_uvc_fill_streaming_control(usbd_uvc_dev_t *dev, usbd_uvc_streaming_control_t *ctrl, int iframe, int iformat);
 static void usbd_uvc_events_process_streaming(usbd_uvc_dev_t *dev, usb_setup_req_t *ctrl, usbd_uvc_request_data_t *resp);
 static void usbd_uvc_events_process_class(usbd_uvc_dev_t *dev, usb_setup_req_t *ctrl, usbd_uvc_request_data_t *resp);
@@ -295,11 +299,11 @@ usbd_uvc_events_process_control(usbd_uvc_dev_t *dev, usb_setup_req_t *ctrl,
 }
 /**
   * @brief  Dump supported UVC frame intervals for debug
+  * @param  format  Format whose first frame is dumped
   * @retval None
   */
-static void usbd_uvc_dump_uvc_format(void)
+static void usbd_uvc_dump_uvc_format(const usbd_uvc_format_info_t *format)
 {
-	const usbd_uvc_format_info_t *format = &uvcd_formats[0];
 	int i = 0;
 
 	for (i = 0; i < (int)USBD_UVC_FRAME_INTERVAL_CNT; i++) {
@@ -329,8 +333,14 @@ usbd_uvc_fill_streaming_control(usbd_uvc_dev_t *dev,
 	u32 nframes;
 	(void)dev;
 
-	format = &uvcd_formats[iformat];
-	usbd_uvc_dump_uvc_format();
+	/* Clear first: GET_MIN/MAX/DEF send the whole struct even when an index below is rejected */
+	usb_os_memset(ctrl, 0U, (u32)sizeof(*ctrl));
+
+	if (iformat < 0 || iformat >= (int)USBD_UVC_NFORMATS(dev)) {
+		return;
+	}
+	format = &USBD_UVC_FORMATS(dev)[iformat];
+	usbd_uvc_dump_uvc_format(format);
 
 	nframes = 0;
 	while (format->frames[nframes].width != 0) {
@@ -344,8 +354,6 @@ usbd_uvc_fill_streaming_control(usbd_uvc_dev_t *dev,
 		return;
 	}
 	frame = &format->frames[iframe];
-
-	usb_os_memset(ctrl, 0U, (u32)sizeof(*ctrl));
 
 	/* memset cleared dwClockFrequency; restore the real 48 MHz device clock so
 	   GET_MIN/MAX/DEF report it (UVC 1.5 4.3.1.1). GET_CUR is unaffected as it
@@ -580,12 +588,12 @@ usbd_uvc_streaming_process_data(usbd_uvc_dev_t *dev, usbd_uvc_request_data_t *da
 
 	ctrl = (usbd_uvc_streaming_control_t *)&data->data;
 	iformat = ctrl->bFormatIndex;
-	if (iformat < 1U || iformat > uvcd_nformats) {
+	if (iformat < 1U || iformat > USBD_UVC_NFORMATS(dev)) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Invalid bFormatIndex %d\n", iformat);
 		return;
 	}
 
-	format = &uvcd_formats[iformat - 1];
+	format = &USBD_UVC_FORMATS(dev)[iformat - 1];
 	nframes = 0;
 	while (format->frames[nframes].width != 0) {
 		++nframes;

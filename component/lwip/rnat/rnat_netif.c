@@ -739,10 +739,10 @@ static void rnat_usb_eth_link_callback(int link_up)
 static int rnat_netif_start_usb(rnat_netif_t *netif)
 {
 	/* Register usb-eth link callback */
-	usb_eth_register_link_cb(rnat_usb_eth_link_callback);
+	rnat_usb_eth_register_link_cb(rnat_usb_eth_link_callback);
 
 	/* Initialize USB-ETH */
-	usb_eth_init();
+	rnat_usb_eth_init();
 	RTK_LOGS(TAG, RTK_LOG_INFO, "[%s] Initialized\n", netif->if_desc);
 
 	return 0;

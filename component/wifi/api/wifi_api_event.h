@@ -1,19 +1,8 @@
-/**
-  ******************************************************************************
-  * @file    wifi_api_event.h
-  * @author
-  * @version
-  * @date
-  * @brief   This file provides the functions related to event handler mechanism.
-  ******************************************************************************
-  * @attention
-  *
-  * This module is a confidential and proprietary property of RealTek and
-  * possession or use of this module requires written permission of RealTek.
-  *
-  * Copyright(c) 2024, Realtek Semiconductor Corporation. All rights reserved.
-  ******************************************************************************
-  */
+/*
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #ifndef __WIFI_API_EVENT_H
 #define __WIFI_API_EVENT_H

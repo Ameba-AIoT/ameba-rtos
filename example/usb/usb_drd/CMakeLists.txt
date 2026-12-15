@@ -27,7 +27,7 @@ target_include_directories(
 # Every switchable app whose class is enabled in prj.conf is built in from its own
 # example directory; its app_example.c is left out, this example owns the entry.
 # USB_APP_AGGREGATE tells the app sources they share one image with other apps, e.g. a
-# network app then leaves the lwIP USB netif lock alone on stop, another app may hold it.
+# network app then skips usb_eth_itf_deinit() on a failed start, the interface outlives the app.
 # Triples: <app> <class Kconfig> <class include dir under component/usb>
 # A composite app needs every class it combines, gated through a derived variable
 if(CONFIG_USBD_COMPOSITE AND CONFIG_USBD_CDC_ACM AND CONFIG_USBD_MSC)

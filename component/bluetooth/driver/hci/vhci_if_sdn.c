@@ -55,7 +55,7 @@ int vhci_host_open(void)
 	rtk_bt_pre_enable();
 
 	sdn_host_set_bt_cb(bt_hci_host_rx_pkt);
-	if (sdn_host_enable(SDN_INTF_BT)) {
+	if (sdn_host_enable(SDN_INTF_BT, 0)) {
 		return -1;
 	}
 	rtk_bt_post_enable();
@@ -87,7 +87,7 @@ int vhci_host_send(uint8_t hci_type, uint8_t *pdata, uint16_t len)
 
 void vhci_host_close(void)
 {
-	sdn_host_disable(SDN_INTF_BT);
+	sdn_host_disable(SDN_INTF_BT, 0);
 
 	g_bt_controller_open = false;
 }

@@ -22,19 +22,27 @@ extern struct host_priv g_inic_host_priv;
 extern struct sk_buff *host_skb_buff;
 extern int skb_buf_max_size;
 
-int (*rx_callback_ptr)(uint8_t idx, void *buffer, uint16_t len);
-void (*tx_read_pkt_ptr)(void *pkt_addr, void *data, size_t length);
 struct net_pkt;
 extern int net_pkt_read(struct net_pkt *pkt, void *data, size_t length);
-extern int eth_rtk_rx(uint8_t idx, void *buffer, uint16_t len);
+extern void *eth_rtk_rx_alloc(uint8_t idx, void *buffer, uint16_t len);
+extern int eth_rtk_rx_submit(uint8_t idx, void *pkt_addr);
 
 /*****************************dummy func start****************************************/
 /* for compile lib only, --whole-archive should be used when link this lib */
-__weak int eth_rtk_rx(uint8_t idx, void *buffer, uint16_t len)
+__weak void *eth_rtk_rx_alloc(uint8_t idx, void *buffer, uint16_t len)
 {
 	(void)idx;
 	(void)buffer;
 	(void)len;
+	DiagPrintf("!!!error, should't call weak func: %s %d\r\n", __func__, __LINE__);
+
+	return NULL;
+}
+
+__weak int eth_rtk_rx_submit(uint8_t idx, void *pkt_addr)
+{
+	(void)idx;
+	(void)pkt_addr;
 	DiagPrintf("!!!error, should't call weak func: %s %d\r\n", __func__, __LINE__);
 
 	return 0;
@@ -96,18 +104,26 @@ static inline struct sk_buff *whc_ipc_host_find_one_free_skb(int *skb_index)
 	return NULL;
 }
 
+SRAMDRAM_ONLY_TEXT_SECTION
 int whc_host_send_zephyr(int idx, void *pkt_addr, uint32_t len)
 {
 	static int used_skb_num = 0;
 	struct sk_buff *skb = NULL;
 	int size;
+	int counter = 0;
 	rtos_mutex_take(g_inic_host_priv.host_send_lock, MUTEX_WAIT_TIMEOUT);
 
+retry:
 	skb = whc_ipc_host_find_one_free_skb(&used_skb_num);
 
 	if (skb == NULL) {
-		rtos_mutex_give(g_inic_host_priv.host_send_lock);
-		return -1;
+		rtos_time_delay_ms(1);
+		counter++;
+		if (counter >= 1000) {
+			RTK_LOGS(NOTAG, RTK_LOG_ALWAYS, "no skb\r\n");
+			counter = 0;
+		}
+		goto retry;
 	}
 
 	memset(&(skb->head), '\0', sizeof(struct sk_buff) - ((u32) & (skb->head) - (u32)skb));
@@ -134,15 +150,22 @@ int whc_host_send_zephyr(int idx, void *pkt_addr, uint32_t len)
 	return 0;
 }
 
+SRAMDRAM_ONLY_TEXT_SECTION
 void whc_ipc_host_rx_handler(int idx_wlan, struct sk_buff *skb)
 {
+	void *pkt;
+
 	DCache_Invalidate(((u32)skb), sizeof(struct sk_buff));
 	DCache_CleanInvalidate((u32)skb->head, skb_buf_max_size);
 
-	eth_rtk_rx(idx_wlan, skb->data, skb->len);
+	pkt = eth_rtk_rx_alloc(idx_wlan, skb->data, skb->len);
 
 	DCache_CleanInvalidate(((u32)skb), sizeof(struct sk_buff));
 	DCache_CleanInvalidate((u32)skb->head, skb_buf_max_size);
 
 	whc_ipc_send_msg(IPC_WIFI_MSG_RECV_DONE, (u32)skb, 0, 0);
+
+	if (pkt) {
+		eth_rtk_rx_submit(idx_wlan, pkt);
+	}
 }

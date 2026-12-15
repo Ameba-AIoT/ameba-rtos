@@ -282,7 +282,7 @@ static void RtkI2CInit(i2c_ts *obj1, uint8_t sda, uint8_t scl)
 	PAD_PullCtrl(scl, GPIO_PuPd_UP);
 
 
-	InterruptRegister((IRQ_FUN)I2CISRHandle, I2C_DEV_TABLE[i2c_idx].IrqNum, (u32)(obj), 5);
+	InterruptRegister((IRQ_FUN)I2CISRHandle, I2C_DEV_TABLE[i2c_idx].IrqNum, (u32)(obj), INT_PRI_MIDDLE);
 	InterruptEn(I2C_DEV_TABLE[i2c_idx].IrqNum, 5);
 
 	/* I2C HAL Initialization */

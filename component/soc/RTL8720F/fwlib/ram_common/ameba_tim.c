@@ -832,12 +832,11 @@ void RTIM_AudStructInit(TIM_AudInitTypeDef *TIM_AudInitStruct)
 {
 	/* Set the default configuration */
 	TIM_AudInitStruct->TIM_IdleLevel = PWM_OUTPUT_LOW;
-	TIM_AudInitStruct->TIM_AudBrkLevel = PWM_OUTPUT_LOW;
 	TIM_AudInitStruct->TIM_AudEmgBrk = PWM_EMGBRK_ENABLE;
 	TIM_AudInitStruct->TIM_AudEmgBrkLevel = PWM_EMGBRK_OUTPUT_HIGH;
 	TIM_AudInitStruct->TIM_AudCCRSourceSel = PWM_CCR_SOURCE_FIFO;
 	TIM_AudInitStruct->TIM_AudPolSel = PWM_POLARITY_OPPOSITE;
-	TIM_AudInitStruct->TIM_AudChnNum = PWM_CHANNEL_OUTPUT_TWOPAD;
+	TIM_AudInitStruct->TIM_AudChnNum = PWM_ONE_CH_CTRL_TWO_PAD;
 	TIM_AudInitStruct->TIM_AudDeadZoneEn  = PWM_DeadzoneDis;
 	TIM_AudInitStruct->TIM_AudFIFOemptyMode = PWM_FIFO_EMPTY_BRAKE;
 }
@@ -1141,7 +1140,7 @@ void RTIM_SetEmgBrkLevel(RTIM_TypeDef *TIMx, u32 EMG_BRK_LEVEL, u16 TIM_Channel)
   * @param  TIMx Where x only can be 5.
   * @param  EMG_BRK_POLARITY Emergency brake trigger polarity.
   *   This parameter can be one of the following values:
-  *     @arg PWM_EMGBRK_TRI_POL_HIHG: High level to trigger emergency braking
+  *     @arg PWM_EMGBRK_TRI_POL_HIGH: High level to trigger emergency braking
   *     @arg PWM_EMGBRK_TRI_POL_LOW: Low level to trigger emergency braking
   */
 void RTIM_SetEmgBrkPolarity(RTIM_TypeDef *TIMx, u32 EMG_BRK_POLARITY)
@@ -1172,14 +1171,14 @@ void RTIM_SetFIFOFirstLevel(RTIM_TypeDef *TIMx, u16 FIFO_Level)
   * @param  Channel The index of the channel, range [0, PWM_CHAN_MAX-1].
   * @param  Mode    The PAD output mode selection.
   *                  This parameter can be one of the following values:
-  *                  @arg PWM_CHANNEL_OUTPUT_TWOPAD: Two chns control two output pad.
-  *                  @arg PWM_CHANNEL_OUTPUT_ONEPAD: One chn controls two output pad.
+  *                  @arg PWM_TWO_CH_CTRL_TWO_PAD: Two chns control two output pads (one pad per chn).
+  *                  @arg PWM_ONE_CH_CTRL_TWO_PAD: One chn controls two output pads.
   */
 void RTIM_SetPadOutMode(RTIM_TypeDef *TIMx, u32 Channel, u32 Mode)
 {
 	u32 tmp = TIMx->AUDx[Channel];
 
-	if (Mode == PWM_CHANNEL_OUTPUT_ONEPAD) {
+	if (Mode == PWM_ONE_CH_CTRL_TWO_PAD) {
 		tmp |= TIM_BIT_CHx_PAD_OUT_MODE_SEL;
 	} else {
 		tmp &= ~TIM_BIT_CHx_PAD_OUT_MODE_SEL;

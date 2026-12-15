@@ -20,10 +20,10 @@
 // Endpoint address
 #if defined (CONFIG_AMEBAGREEN2)
 #define USBD_UAC_RECORD_EP                        0x84U
-#define USBD_UAC_PLAY_EP                          0x02U
+#define USBD_UAC_PLAYBACK_EP                      0x02U
 #else
 #define USBD_UAC_RECORD_EP                        0x81U
-#define USBD_UAC_PLAY_EP                          0x02U
+#define USBD_UAC_PLAYBACK_EP                      0x02U
 #endif
 
 // USB speed. UAC runs Full Speed, so an HS-capable PHY is driven in Full-Speed mode; the
@@ -94,7 +94,7 @@ static const usbd_config_t uac_cfg = {
 
 /* current just support usb out, usb in TODO */
 static const usbd_uac_config_t uac_class_cfg = {
-	.play_ep_addr = USBD_UAC_PLAY_EP,
+	.playback_ep_addr = USBD_UAC_PLAYBACK_EP,
 	.record_ep_addr = USBD_UAC_RECORD_EP,
 };
 
@@ -132,7 +132,7 @@ static int uac_cb_init(void)
 /* DeInitializes uac application layer */
 static int uac_cb_deinit(void)
 {
-	usbd_uac_stop_playback();
+	usbd_uac_playback_stop();
 	return 0;
 }
 
@@ -184,7 +184,7 @@ static void bt_demo_usb_task_entry(void *ctx)
 		}
 		usb_task_stop = 0;
 		while (1) {
-			if (!demo_usb_task_run || usbd_uac_start_playback() == HAL_OK) {
+			if (!demo_usb_task_run || usbd_uac_playback_start() == HAL_OK) {
 				break;
 			}
 		}
@@ -193,7 +193,7 @@ static void bt_demo_usb_task_entry(void *ctx)
 			if (!demo_usb_task_run) {
 				break;
 			}
-			read_data_len = usbd_uac_read(tmp_buf, USB_AUDIO_BUF_SIZE * 2, USB_AUDIO_READ_TIME_OUT, NULL);
+			read_data_len = usbd_uac_playback_dequeue(tmp_buf, USB_AUDIO_BUF_SIZE * 2, USB_AUDIO_READ_TIME_OUT, NULL);
 			if (read_data_len) {
 				//DiagPrintf("read_data_len: %ld \r\n", read_data_len);
 				if (read_data_len > (write_bytes = usb_uac_get_enough_write_bytes())) {

@@ -216,7 +216,11 @@ extern vfs_drv vfs;
 extern const vfs_opt fatfs_drv;
 extern const vfs_opt littlefs_drv;
 extern const vfs_opt realfs_drv;
-extern volatile uint8_t realfs_mount_flag;
+#ifdef CONFIG_VFS_REALFS_INCLUDED
+/* REALFS keeps one instance per storage medium; both return NULL for a target it does not serve. */
+void *realfs_get_inst(int target);
+volatile uint8_t *realfs_get_mount_flag(int target);
+#endif
 extern volatile uint8_t lfs_mount_flag;
 extern volatile uint8_t lfs2_mount_flag;
 #if defined(CONFIG_LITTLEFS_WITHIN_APP_IMG)

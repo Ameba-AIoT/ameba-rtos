@@ -51,6 +51,7 @@ SECTIONS
 		__image2_backtrace_start__ = .;
 
 		*(.text*)
+		*(__lcxx_override)	/* LLVM libc++abi throwing operator new/new[] */
 		*(.rodata*)
 
 		. = ALIGN (4);

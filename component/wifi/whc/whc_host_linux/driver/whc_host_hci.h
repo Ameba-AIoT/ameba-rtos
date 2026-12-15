@@ -31,6 +31,7 @@ struct whc_atomic_req {
 	u32				api_id;
 	u32				param_len;
 	u32				param_buf[HOST_MSG_PARAM_NUM];
+	void	(*hdl)(u32 *param_buf);    /* if set, called with param_buf instead of sending api_id */
 	u8				is_used;
 };
 
@@ -104,6 +105,11 @@ struct xmit_priv_t {
 	spinlock_t				lock; /* queue lock */
 
 	atomic_t				msg_num;
+#ifdef CONFIG_WHC_ETH
+	/* ETH frames/ctrl are not gated by WiFi scan or counted against WiFi's thresholds */
+	struct list_head		eth_queue_head;
+	atomic_t				eth_msg_num;
+#endif
 
 	struct task_struct 		*tx_thread;
 	struct semaphore 		tx_sema;

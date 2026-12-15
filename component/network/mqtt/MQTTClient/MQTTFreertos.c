@@ -405,7 +405,11 @@ int NetworkConnect(Network *n, char *addr, int port)
 				goto err;
 			}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+			if (mbedtls_pk_parse_key(client_rsa, (const unsigned char *)n->private_key, strlen(n->private_key) + 1, NULL, 0) != 0) {
+#else
 			if (mbedtls_pk_parse_key(client_rsa, (const unsigned char *)n->private_key, strlen(n->private_key) + 1, NULL, 0, NULL, NULL) != 0) {
+#endif
 				mqtt_printf(MQTT_DEBUG, "parse client_rsa failed!");
 				goto err;
 			}

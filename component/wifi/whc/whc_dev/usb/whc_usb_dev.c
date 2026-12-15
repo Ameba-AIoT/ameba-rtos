@@ -39,6 +39,12 @@ static int whc_usb_dev_rx_done_cb(usbd_whc_ep_t *out_ep, u32 len)
 		return bt_inic_usb_hci_acl_hdl(out_ep->ep.xfer_buf, len);
 	}
 #endif
+#ifdef CONFIG_WHC_ETH
+	else if (info->addr == USBD_WHC_ETH_EP_BULK_OUT) {
+		/* ISR: just record + wake the eth rx task, which does eth_send_raw and re-arms EP3 */
+		whc_dev_eth_usb_recv_isr(out_ep->ep.xfer_buf, (u16)len);
+	}
+#endif
 	return RTK_SUCCESS;
 }
 
@@ -312,6 +318,11 @@ static void whc_usb_dev_tx_done_cb(usbd_whc_ep_t *in_ep, int status)
 		bt_inic_usb_acl_txdone_cb(in_ep->ep.xfer_buf);
 	}
 #endif
+#ifdef CONFIG_WHC_ETH
+	else if (info->addr == USBD_WHC_ETH_EP_BULK_IN) {
+		whc_dev_eth_usb_txdone_isr();
+	}
+#endif
 }
 
 void whc_usb_dev_status_changed_cb(u8 old_status, u8 new_status)
@@ -368,6 +379,12 @@ int whc_usb_dev_rxbuf_config_cb(void)
 		whc_usb_priv.rx_skb_addr[EPNUM_TO_IDX(WIFI_WHC_USB_BULKOUT_3)] = (u8 *)skb_new;
 		usbd_whc_receive(WIFI_WHC_USB_BULKOUT_3, skb_new->data, USB_BUFSZ, NULL);
 	}
+#endif
+
+#ifdef CONFIG_WHC_ETH
+	/* arm the dedicated ETH EP3 OUT rx buffer (allocated in whc_dev_eth_usb_init). A failure is logged
+	 * inside but not returned: set_config failing would roll back WiFi/BT too, for an ETH-only problem. */
+	(void)whc_dev_eth_usb_rxbuf_config();
 #endif
 
 #if defined(CONFIG_BT) && defined(CONFIG_BT_INIC_USB)

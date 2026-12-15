@@ -242,6 +242,8 @@ s32 wifi_on(u8 mode)
 	/* for common dev code, cfg follow np */
 	whc_host_api_message_send(WHC_API_WIFI_SET_USR_CFG, NULL, 0, (void *)(&wifi_user_config), sizeof(struct wifi_user_conf));
 
+	wifi_set_regd_info_from_config();
+
 	wifi_mode = (u32)mode;
 	whc_host_api_message_send(WHC_API_WIFI_ON, (u8 *)&wifi_mode, 4, (u8 *)&ret, sizeof(ret));
 

@@ -353,11 +353,6 @@ int atcmd_wifi_config_setting(void)
 	struct stat *stat_buf = NULL;
 	char *wifi_config = NULL;
 
-	if (lfs_mount_flag != 1) {
-		ret = -1;
-		goto EXIT;
-	}
-
 	char *prefix = vfs_get_prefix(VFS_TARGET_FLASH_VFS1);
 	if (prefix == NULL) {
 		ret = -1;
@@ -445,10 +440,6 @@ int atcmd_host_control_config_setting(void)
 	struct stat *stat_buf = NULL;
 	char *atcmd_config = NULL;
 	cJSON *atcmd_ob = NULL, *interface_ob;
-
-	if (lfs_mount_flag != 1) {
-		goto DEFAULT;
-	}
 
 	char *prefix = vfs_get_prefix(VFS_TARGET_FLASH_VFS1);
 	if (prefix == NULL) {

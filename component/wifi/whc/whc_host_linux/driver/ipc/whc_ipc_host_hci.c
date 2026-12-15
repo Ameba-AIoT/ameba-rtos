@@ -110,6 +110,7 @@ int whc_host_init(void)
 		dev_err(global_idev.pwhc_dev, "set wifi user config failed.(%d).\n", ret);
 		goto ipc_deinit;
 	}
+	whc_host_set_regd_info_from_config();
 
 	/* tell KM4 to open wifi */
 	whc_host_wifi_on();

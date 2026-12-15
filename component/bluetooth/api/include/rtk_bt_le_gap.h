@@ -2708,10 +2708,6 @@ typedef struct {
                                            *   Range: 0x000A to 0x0C80.
                                            *   Time = N * 10 ms.
                                            *   Time Range: 100 ms to 32 s. */
-	uint16_t create_conn_timeout;         /*!< Create connection timeout value.
-                                           *   If time has expired before connection has been established, stack will auto cancel connection.
-                                           *   Time = N * 10 ms.
-                                           *   0: stack will not cancel create connection forever. */
 } rtk_bt_le_gap_pawr_create_conn_param_t;
 
 /**

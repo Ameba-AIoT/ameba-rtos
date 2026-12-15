@@ -118,33 +118,6 @@ typedef enum {
 /** @} */
 /** @} */
 
-/** @addtogroup MBED_CAPTOUCH
- *  @brief      MBED_CAPTOUCH driver modules.
- *  @{
- */
-
-/** @addtogroup MBED_CAPTOUCH_Exported_Types MBED_CAPTOUCH Exported Types
- * @{
- */
-
-/** @defgroup MBED_CAPTOUCH_Enumeration_Type Enumeration Type
-  * @{
-  */
-
-/**
-  * @brief enum CaptouchName
-  */
-typedef enum {
-	CapTouch_0 = 0,
-	CapTouch_1,
-	CapTouch_2,
-	CapTouch_3
-} CaptouchName;
-/** @} */
-
-/** @} */
-
-/** @} */
 /** @} */
 
 #ifdef __cplusplus

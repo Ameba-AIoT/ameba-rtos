@@ -5,18 +5,11 @@
 #include "lbm.h"
 #include <string.h>
 
-/* The VFS1 partition geometry handed to lbm_init() below.  In a littlefs build
- * these are populated by vfs.c when littlefs registers; in a REALFS build
- * littlefs never registers, so we resolve the layout ourselves. */
-extern u32 LFS_FLASH_BASE_ADDR;
-extern u32 LFS_FLASH_SIZE;
-
 static const char *TAG = "REALFS_LBM";
 
-/* One global LBM context (mirrors littlefs_adapter.c pattern).
- * If both littlefs and REALFS are enabled, they must not share the same LBM
- * context — each needs its own partition. Here we assume REALFS uses the
- * VFS1 NAND partition exclusively when REALFS_FLASH_NAND_LBM is selected. */
+/* One LBM context for the on-chip NAND. littlefs has its own (g_lbm_ctx in
+ * littlefs_adapter.c); Kconfig allows only one FS on the on-chip flash volume
+ * of a given partition, and the two partitions (VFS1/VFS2) never share one. */
 static lbm_ctx_t g_lbm;
 
 /* ---- realfs_erasedev callbacks ----------------------------------------- */
@@ -79,35 +72,23 @@ static int lbm_edev_fill(struct realfs_erasedev *dev, lbm_ctx_t *ctx, uint32_t p
 
 /* ---- public API -------------------------------------------------------- */
 
-int realfs_erasedev_lbm_open(struct realfs_erasedev *dev)
+int realfs_erasedev_lbm_open(struct realfs_erasedev *dev, uint32_t base, uint32_t size)
 {
-	if (!dev) {
+	if (!dev || size == 0) {
 		return -1;
-	}
-
-	/* Resolve VFS1 partition geometry (see extern note above). */
-	if (LFS_FLASH_BASE_ADDR == 0 || LFS_FLASH_SIZE == 0) {
-		u32 start = 0, end = 0;
-		flash_get_layout_info(VFS1, &start, &end);
-		if (start == 0xFFFFFFFF || end == 0xFFFFFFFF || end <= start) {
-			RTK_LOGE(TAG, "VFS1 partition not allocated\n");
-			return -1;
-		}
-		LFS_FLASH_BASE_ADDR = start - SPI_FLASH_BASE;
-		LFS_FLASH_SIZE      = (end - start) + 1;
 	}
 
 	/* geometry + back-end for LBM; NAND_FTL_Init() published the page size */
 	g_lbm.ops = &lbm_nand_ops;
-	g_lbm.cfg_base_addr = LFS_FLASH_BASE_ADDR;
-	g_lbm.cfg_size = LFS_FLASH_SIZE;
+	g_lbm.cfg_base_addr = base;
+	g_lbm.cfg_size = size;
 	g_lbm.cfg_page_size = vfs_nand_flash_pagesize;
 	g_lbm.cfg_block_pages = vfs_nand_flash_pagenum;
 
 	if (lbm_init(&g_lbm) != LBM_OK) {
 		RTK_LOGE(TAG, "lbm_init failed (page=%u pages=%u base=0x%x size=0x%x)\n",
 				 (unsigned)vfs_nand_flash_pagesize, (unsigned)vfs_nand_flash_pagenum,
-				 (unsigned)LFS_FLASH_BASE_ADDR, (unsigned)LFS_FLASH_SIZE);
+				 (unsigned)base, (unsigned)size);
 		return -1;
 	}
 

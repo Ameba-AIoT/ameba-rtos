@@ -20,6 +20,14 @@ ameba_list_append(public_includes
     # ${c_BASEDIR}/component/soc/common/include
     # ${c_BASEDIR}/component/soc/common/lzma
 )
+
+# 4.x: crypto layer moved to tf-psa-crypto/
+if(v_MBEDTLS_VER VERSION_GREATER_EQUAL 4.0.0)
+    ameba_list_append(public_includes
+        ${c_MBEDTLS_DIR}/tf-psa-crypto/include
+        ${c_MBEDTLS_DIR}/tf-psa-crypto/drivers/builtin/include
+    )
+endif()
 # Component public part, user config end(DO NOT remove this line)
 #------------------------------------------------------------------#
 

@@ -23,6 +23,11 @@
  *   - Holds ISRG Root X1 (server verification, public info)
  */
 
+#include "platform_autoconf.h"
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+/* [A] 4.x has no mbedtls_pk_setup_rsa_alt(); a custom pk_info needs the private PK layer */
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
+#endif
 #include "ameba_soc.h"
 #include "os_wrapper.h"
 #include "lwip_netconf.h"
@@ -33,6 +38,10 @@
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/pk.h"
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+#include "mbedtls/private/pk_private.h"
+#include "pk_wrap.h"
+#endif
 
 #include <string.h>
 
@@ -116,12 +125,42 @@ static int nsc_sign_wrapper(void *ctx,
 	return secure_client_sign(&req);  /* NSC call -> S-side RSA sign */
 }
 
+#if defined(CONFIG_MBEDTLS_USE_LEGACY_API)
 /* key_len_func callback: returns RSA-2048 signature length in bytes */
 static size_t nsc_key_len_func(void *ctx)
 {
 	(void)ctx;
 	return SEC_CLI_SIG_LEN;  /* 256 bytes */
 }
+#else
+/* [A] 4.x: custom pk_info replacing rsa_alt. TLS 1.2 CertificateVerify calls mbedtls_pk_sign() ->
+ * sign_func (PKCS#1 v1.5, which is what the S-side implements). */
+static int rsa_nsc_can_do(mbedtls_pk_type_t type)
+{
+	return type == MBEDTLS_PK_RSA;
+}
+
+static int rsa_nsc_sign(mbedtls_pk_context *pk, mbedtls_md_type_t md_alg,
+						const unsigned char *hash, size_t hash_len,
+						unsigned char *sig, size_t sig_size, size_t *sig_len)
+{
+	(void)pk;
+	if (sig_size < SEC_CLI_SIG_LEN) {
+		return MBEDTLS_ERR_PK_BUFFER_TOO_SMALL;
+	}
+	int ret = nsc_sign_wrapper(NULL, NULL, NULL, md_alg, (unsigned int)hash_len, hash, sig);
+	*sig_len = (ret == 0) ? SEC_CLI_SIG_LEN : 0;
+	return ret;
+}
+
+static const mbedtls_pk_info_t g_rsa_nsc_info = {
+	.type        = MBEDTLS_PK_RSA,
+	.name        = "RSA-NSC",
+	.can_do      = rsa_nsc_can_do,
+	.verify_func = NULL,
+	.sign_func   = rsa_nsc_sign,
+};
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* RNG                                                                         */
@@ -246,6 +285,16 @@ static void demo_task(void *param)
 	}
 
 	/* Set up proxy pk_context: sign callback routes to NSC */
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	/* [A] 4.x: PSA type / bit length / public key come from the client certificate (no PSA key behind it) */
+	proxy_pk = cli_crt.pk;
+	proxy_pk.MBEDTLS_PRIVATE(pk_info) = NULL;
+	ret = mbedtls_pk_setup(&proxy_pk, &g_rsa_nsc_info);
+	if (ret != 0) {
+		RTK_LOGI(TAG, "pk_setup fail %d\n", ret);
+		goto tls_cleanup;
+	}
+#else
 	ret = mbedtls_pk_setup_rsa_alt(&proxy_pk,
 								   NULL,              /* key ctx managed by S-side */
 								   NULL,              /* decrypt_func not needed */
@@ -255,6 +304,7 @@ static void demo_task(void *param)
 		RTK_LOGI(TAG, "pk_setup_rsa_alt fail %d\n", ret);
 		goto tls_cleanup;
 	}
+#endif
 
 	/* TLS configuration */
 	ret = mbedtls_ssl_config_defaults(&conf,
@@ -267,6 +317,10 @@ static void demo_task(void *param)
 	}
 
 	mbedtls_ssl_conf_rng(&conf, my_random, NULL);
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	/* [B] TLS 1.3 client CertificateVerify needs RSA-PSS; the S-side signs PKCS#1 v1.5 only */
+	mbedtls_ssl_conf_max_tls_version(&conf, MBEDTLS_SSL_VERSION_TLS1_2);
+#endif
 	mbedtls_ssl_conf_verify(&conf, cert_verify_cb, NULL);
 	mbedtls_ssl_conf_ca_chain(&conf, &ca_crt, NULL);
 	mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);

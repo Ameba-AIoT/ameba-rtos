@@ -88,6 +88,7 @@
 #endif
 #include <linux/gpio.h>
 #include <linux/device.h>
+#include <linux/ctype.h>
 
 /* whc headers. */
 #include "whc_host_wiphy.h"

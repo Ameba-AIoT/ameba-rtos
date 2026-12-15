@@ -137,11 +137,6 @@ if(${c_CURRENT_IMAGE_TYPE} STREQUAL "image2")
 
             rom_km4tz/ameba_crypto_rsip.c
             rom_km4tz/ameba_rsip_rom.c
-            rom_km4tz/ameba_secure_boot_s.c
-
-            fault_injection_hardening/fault_injection_hardening_delay_rng.c
-            fault_injection_hardening/fault_injection_hardening.c
-            fault_injection_hardening/bootutil_misc.c
 
             crashdump/ameba_dump_stack.c
             crashdump/ameba_v8m_crashdump.c

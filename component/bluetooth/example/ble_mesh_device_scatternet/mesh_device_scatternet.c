@@ -670,12 +670,27 @@ static rtk_bt_evt_cb_ret_t ble_mesh_stack_app_callback(uint8_t evt_code, void *p
 		BT_LOGA("[APP] bt addr=0x%02x%02x%02x%02x%02x%02x type=%d rssi=%d ", proxy_info->dev_info.bt_addr[5], proxy_info->dev_info.bt_addr[4],
 				proxy_info->dev_info.bt_addr[3], proxy_info->dev_info.bt_addr[2], proxy_info->dev_info.bt_addr[1], proxy_info->dev_info.bt_addr[0],
 				proxy_info->dev_info.bt_addr_type, proxy_info->dev_info.rssi);
-		BT_LOGA("proxy=");
+		switch (proxy_info->proxy.type) {
+		case RTK_BT_MESH_PROXY_ADV_TYPE_NET_ID:
+			BT_LOGA("proxy net id=");
+			break;
+		case RTK_BT_MESH_PROXY_ADV_TYPE_NODE_IDENTITY:
+			BT_LOGA("proxy node id=");
+			break;
+#if defined(BT_MESH_ENABLE_PRIVATE_BEACON) && BT_MESH_ENABLE_PRIVATE_BEACON
+		case RTK_BT_MESH_PROXY_ADV_TYPE_PRIVATE_NET_ID:
+			BT_LOGA("proxy private net id=");
+			break;
+		case RTK_BT_MESH_PROXY_ADV_TYPE_PRIVATE_NODE_IDENTITY:
+			BT_LOGA("proxy private node id=");
+			break;
+#endif
+		}
 		mesh_data_uart_dump((uint8_t *)&proxy_info->proxy, proxy_info->len);
-		BT_AT_PRINT("+BLEMESHSTACK:dev_info,0x%02x%02x%02x%02x%02x%02x,%d,%d,proxy,",
+		BT_AT_PRINT("+BLEMESHSTACK:dev_info,0x%02x%02x%02x%02x%02x%02x,%d,%d,proxy,%d,",
 					proxy_info->dev_info.bt_addr[5], proxy_info->dev_info.bt_addr[4], proxy_info->dev_info.bt_addr[3],
 					proxy_info->dev_info.bt_addr[2], proxy_info->dev_info.bt_addr[1], proxy_info->dev_info.bt_addr[0],
-					proxy_info->dev_info.bt_addr_type, proxy_info->dev_info.rssi);
+					proxy_info->dev_info.bt_addr_type, proxy_info->dev_info.rssi, proxy_info->proxy.type);
 		BT_AT_DUMP_HEXN((uint8_t *)&proxy_info->proxy, proxy_info->len);
 		break;
 	}

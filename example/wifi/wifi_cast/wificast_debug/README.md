@@ -50,13 +50,13 @@ For debug monitored mode, set WIFI_CAST_MONITORED to 1:
         ```
         #define WIFI_CAST_MONITORED      0
         ```
-    * Build by command `./build.py -a wificast_debug` and download images to monitor's board by Ameba Image Tool.
+    * Build by command `./ameba.py build -a wificast_debug -p` and download images to monitor's board by Ameba Image Tool.
 3. Choose one board as monitored:
     * set WIFI_CAST_MONITORED to 1:
         ```
         #define WIFI_CAST_MONITORED      1
         ```
-    * Build by command `./build.py -a wificast_debug` and download images to monitored's board by Ameba Image Tool.
+    * Build by command `./ameba.py build -a wificast_debug -p` and download images to monitored's board by Ameba Image Tool.
 
 ### Step 3: Run Monitor and Monitored
 

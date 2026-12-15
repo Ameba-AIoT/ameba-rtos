@@ -369,9 +369,6 @@ typedef struct {
 	u32 TIM_IdleLevel;  /*!< Specifies the PWM init output level.
 							This parameter can be PWM_OUTPUT_LOW/PWM_OUTPUT_HIGH. */
 
-	u32 TIM_AudBrkLevel;/*!< Specifies the PWM brake output level.
-							This parameter can be PWM_OUTPUT_LOW/PWM_OUTPUT_HIGH. */
-
 	u32 TIM_AudFIFOEmptyLevel;/*!< Specifies when fifo is empty PWM Output Level.
                 This parameter can be PWM_OUTPUT_LOW/PWM_OUTPUT_HIGH. */
 
@@ -382,7 +379,7 @@ typedef struct {
                 This parameter can be PWM_EMGBRK_OUTPUT_LOW/PWM_EMGBRK_OUTPUT_HIGH. */
 
 	u32 TIM_AudEmgBrkPol;/*!< Specifies after emergency brake trig polarity.
-                This parameter can be PWM_EMGBRK_TRI_POL_HIHG/PWM_EMGBRK_TRI_POL_LOW. */
+                This parameter can be PWM_EMGBRK_TRI_POL_HIGH/PWM_EMGBRK_TRI_POL_LOW. */
 
 	u32 TIM_AudCCRSourceSel;/*!< Specifies the CCR data source select.
 							This parameter can be PWM_CCR_SOURCE_CPU/PWM_CCR_SOURCE_FIFO. */
@@ -391,7 +388,7 @@ typedef struct {
                 This parameter can be PWM_POLARITY_OPPOSITE/PWM_POLARITY_SAME. */
 
 	u32 TIM_AudChnNum;/*!< Specifies PWM channel 0/2/4 control 1 or 2 output pad, for channel1/3/5 this parameter is invalid.
-                This parameter can be PWM_CHANNEL_OUTPUT_ONEPAD/PWM_CHANNEL_OUTPUT_TWOPAD. */
+                This parameter can be PWM_TWO_CH_CTRL_TWO_PAD/PWM_ONE_CH_CTRL_TWO_PAD. */
 
 	u32 TIM_AudDeadZoneEn;/*!< Specifies deadzone statue.
                 This parameter can be DISABLE/ENABLE*/
@@ -775,8 +772,8 @@ typedef struct {
 #define PWM_EMGBRK_OUTPUT_LOW			((u32)0x00000000)   /*!< Emergency brake PWM output level: low. */
 #define PWM_EMGBRK_OUTPUT_HIGH		((u32)0x00000004)   /*!< Emergency brake PWM output level: high. */
 
-#define PWM_EMGBRK_TRI_POL_HIHG   ((u32)0x00000000)   /*!< Emergency brake trigger polarity: high level active. */
-#define PWM_EMGBRK_TRI_POL_LOW    ((u32)0x04000000)   /*!< Emergency brake trigger polarity: low level active. */
+#define PWM_EMGBRK_TRI_POL_HIGH  ((u32)0x00000000)   /*!< Emergency brake trigger polarity: high level active. */
+#define PWM_EMGBRK_TRI_POL_LOW    ((u32)0x08000000)   /*!< Emergency brake trigger polarity: low level active. */
 
 #define PWM_CCR_SOURCE_CPU			((u32)0x00000000)   /*!< CCR data source: CPU register write. */
 #define PWM_CCR_SOURCE_FIFO		  ((u32)0x00000010)   /*!< CCR data source: FIFO. */
@@ -787,8 +784,8 @@ typedef struct {
 #define PWM_POLARITY_OPPOSITE			((u32)0x00000000)   /*!< Channel output phase: opposite to paired channel. */
 #define PWM_POLARITY_SAME		      ((u32)0x00000020)   /*!< Channel output phase: same as paired channel. */
 
-#define PWM_CHANNEL_OUTPUT_ONEPAD			((u32)0x00000000)   /*!< Channel controls one output pad. */
-#define PWM_CHANNEL_OUTPUT_TWOPAD		  ((u32)0x00000040)   /*!< Channel controls two output pads. */
+#define PWM_TWO_CH_CTRL_TWO_PAD		((u32)0x00000000)   /*!< Two chns control two output pads (one pad per chn). */
+#define PWM_ONE_CH_CTRL_TWO_PAD		((u32)0x00000040)   /*!< One chn controls two output pads. */
 
 #define PWM_DeadzoneEn			      ((u32)0x00000080)   /*!< Enable dead zone control. */
 #define PWM_DeadzoneDis		        ((u32)0x00000000)   /*!< Disable dead zone control. */

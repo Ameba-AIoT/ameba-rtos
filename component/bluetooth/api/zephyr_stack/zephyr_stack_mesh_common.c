@@ -142,6 +142,99 @@ static void prov_link_closed(bt_mesh_prov_bearer_t bearer)
 	}
 }
 
+static bool dev_info_switch_flag = false;
+
+#if ZEPHYR_RTK_PATCH
+static void proxy_adv(const bt_addr_le_t *addr, int8_t rssi, const uint8_t *data, uint8_t len)
+{
+	rtk_bt_evt_t *p_evt;
+	rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t *info;
+
+	if (!dev_info_switch_flag || len < 1) {
+		return;
+	}
+
+	/* Network ID: type + 8 bytes, the other identification types: type + hash + random */
+	switch (data[0]) {
+	case RTK_BT_MESH_PROXY_ADV_TYPE_NET_ID:
+		if (len != 9) {
+			return;
+		}
+		break;
+	case RTK_BT_MESH_PROXY_ADV_TYPE_NODE_IDENTITY:
+#if defined(BT_MESH_ENABLE_PRIVATE_BEACON) && BT_MESH_ENABLE_PRIVATE_BEACON
+	case RTK_BT_MESH_PROXY_ADV_TYPE_PRIVATE_NET_ID:
+	case RTK_BT_MESH_PROXY_ADV_TYPE_PRIVATE_NODE_IDENTITY:
+#endif
+		if (len != 17) {
+			return;
+		}
+		break;
+	default:
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_STACK, RTK_BT_MESH_STACK_EVT_DEVICE_INFO_PROXY_DISPLAY,
+								sizeof(rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t));
+	if (!p_evt) {
+		return;
+	}
+
+	info = (rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t *)p_evt->data;
+	memcpy(info->dev_info.bt_addr, addr->a.val, 6);
+	info->dev_info.bt_addr_type = addr->type;
+	info->dev_info.rssi = rssi;
+	info->len = len;
+	memcpy(&info->proxy, data, len);
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+static void secure_beacon(const bt_addr_le_t *addr, int8_t rssi, uint8_t flags, const uint8_t net_id[8],
+						  uint32_t iv_index, const uint8_t auth[8])
+{
+	rtk_bt_evt_t *p_evt;
+	rtk_bt_mesh_stack_evt_dev_info_snb_t *info;
+
+	/* Not received from the advertising channel, no advertiser info to report */
+	if (!dev_info_switch_flag || !addr) {
+		return;
+	}
+#if defined(RTK_BLE_MESH_DEVICE_SUPPORT) && RTK_BLE_MESH_DEVICE_SUPPORT
+	/* Same as the rtk stack: the device reports the Secure Network Beacon only after it is provisioned */
+	if (!bt_mesh_is_provisioned()) {
+		return;
+	}
+#endif
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_STACK, RTK_BT_MESH_STACK_EVT_DEVICE_INFO_SNB_DISPLAY,
+								sizeof(rtk_bt_mesh_stack_evt_dev_info_snb_t));
+	if (!p_evt) {
+		BT_LOGE("[%s] Create event fail\r\n", __func__);
+		return;
+	}
+
+	info = (rtk_bt_mesh_stack_evt_dev_info_snb_t *)p_evt->data;
+	memcpy(info->dev_info.bt_addr, addr->a.val, 6);
+	info->dev_info.bt_addr_type = addr->type;
+	info->dev_info.rssi = rssi;
+	info->key_refresh_flag = BT_MESH_KEY_REFRESH(flags);
+	info->iv_update_flag = BT_MESH_IV_UPDATE(flags);
+	memcpy(info->net_id, net_id, 8);
+	sys_put_be32(iv_index, info->iv_index);
+	memcpy(info->auth, auth, 8);
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+#endif
+
+static void zephyr_stack_set_device_info_display(rtk_bt_mesh_stack_act_device_info_set_t *p_data)
+{
+	if (p_data->dev_info_dis) {
+		dev_info_switch_flag = true;
+	} else {
+		dev_info_switch_flag = false;
+	}
+}
+
 #if defined(RTK_BLE_MESH_PROVISIONER_SUPPORT) && RTK_BLE_MESH_PROVISIONER_SUPPORT
 static uint8_t default_pro_uuid[16] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f};
 #if !ZEPHYR_RTK_PATCH
@@ -151,11 +244,12 @@ static uint8_t adv_target_uuid[16] = {0};
 static uint8_t gatt_target_uuid[16] = {0};
 rtk_bt_mesh_provisioning_method_t pro_provisioning_method = RTK_BT_MESH_PROVISIONING_METHOD_NONE;
 #endif
-static bool dev_info_switch_flag = false;
-static rtk_bt_mesh_stack_act_set_prov_param_t saved_prov_param;
-static bool saved_prov_param_valid = false;
 
+#if ZEPHYR_RTK_PATCH
+static void unprovisioned_beacon(uint8_t uuid[16], bt_mesh_prov_oob_info_t oob_info, uint32_t *uri_hash, const bt_addr_le_t *addr, int8_t rssi)
+#else
 static void unprovisioned_beacon(uint8_t uuid[16], bt_mesh_prov_oob_info_t oob_info, uint32_t *uri_hash)
+#endif
 {
 #if !ZEPHYR_RTK_PATCH
 	if (pb_adv_link_opening && !memcmp(uuid, adv_target_uuid, 16)) {
@@ -175,7 +269,12 @@ static void unprovisioned_beacon(uint8_t uuid[16], bt_mesh_prov_oob_info_t oob_i
 	}
 #endif
 
+#if ZEPHYR_RTK_PATCH
+	/* Not received from the advertising channel, no advertiser info to report */
+	if (dev_info_switch_flag && addr) {
+#else
 	if (dev_info_switch_flag) {
+#endif
 		rtk_bt_evt_t *p_evt = NULL;
 		rtk_bt_mesh_stack_evt_dev_info_udb_t *device_info_udb;
 		p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_STACK, RTK_BT_MESH_STACK_EVT_DEVICE_INFO_UDB_DISPLAY, sizeof(rtk_bt_mesh_stack_evt_dev_info_udb_t));
@@ -189,7 +288,13 @@ static void unprovisioned_beacon(uint8_t uuid[16], bt_mesh_prov_oob_info_t oob_i
 		if (uri_hash) {
 			sys_put_be32(*uri_hash, device_info_udb->uri_hash);
 		}
+#if ZEPHYR_RTK_PATCH
+		memcpy(device_info_udb->dev_info.bt_addr, addr->a.val, 6);
+		device_info_udb->dev_info.bt_addr_type = addr->type;
+		device_info_udb->dev_info.rssi = rssi;
+#else
 		device_info_udb->dev_info.bt_addr_type = 0xff;  // Used to distinguish zephyr mesh stack with rtk mesh stack
+#endif
 		rtk_bt_evt_indicate(p_evt, NULL);
 	}
 }
@@ -241,32 +346,8 @@ static void unprovisioned_beacon_gatt(uint8_t uuid[16], bt_mesh_prov_oob_info_t 
 	}
 }
 
-#if ZEPHYR_RTK_PATCH
-static void proxy_adv(const bt_addr_le_t *addr, int8_t rssi, const uint8_t *data, uint8_t len)
-{
-	rtk_bt_evt_t *p_evt;
-	rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t *info;
-
-	/* Network ID: type + 8 bytes, Node Identity: type + hash + random */
-	if (!dev_info_switch_flag || len < 1 || data[0] > 1 || len != (data[0] ? 17 : 9)) {
-		return;
-	}
-
-	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_MESH_STACK, RTK_BT_MESH_STACK_EVT_DEVICE_INFO_PROXY_DISPLAY,
-								sizeof(rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t));
-	if (!p_evt) {
-		return;
-	}
-
-	info = (rtk_bt_mesh_stack_evt_dev_info_proxy_adv_t *)p_evt->data;
-	memcpy(info->dev_info.bt_addr, addr->a.val, 6);
-	info->dev_info.bt_addr_type = addr->type;
-	info->dev_info.rssi = rssi;
-	info->len = len;
-	memcpy(&info->proxy, data, len);
-	rtk_bt_evt_indicate(p_evt, NULL);
-}
-#endif
+static rtk_bt_mesh_stack_act_set_prov_param_t saved_prov_param;
+static bool saved_prov_param_valid = false;
 
 #if defined(CONFIG_BT_MESH_RPR_CLI) && CONFIG_BT_MESH_RPR_CLI
 extern struct bt_mesh_prov_link bt_mesh_prov_link;
@@ -317,6 +398,7 @@ static const struct bt_mesh_prov pro_prov = {
 	.unprovisioned_beacon_gatt = unprovisioned_beacon_gatt,
 #if ZEPHYR_RTK_PATCH
 	.proxy_adv = proxy_adv,
+	.secure_beacon = secure_beacon,
 #endif
 	.node_added = node_added,
 	.output_number = output_number,
@@ -381,6 +463,10 @@ static void prov_reset(void)
 	} else {
 		BT_LOGE("[%s] Create event fail\r\n", __func__);
 	}
+#if ZEPHYR_RTK_PATCH
+	/* bt_mesh_reset() unregisters the scan callback, register it again for the device info display */
+	bt_mesh_gatt_client_init();
+#endif
 	bt_mesh_prov_enable(BT_MESH_PROV_ADV | BT_MESH_PROV_GATT
 #if defined(CONFIG_BT_MESH_RPR_SRV) && CONFIG_BT_MESH_RPR_SRV
 						| BT_MESH_PROV_REMOTE
@@ -429,6 +515,8 @@ static const struct bt_mesh_prov dev_prov = {
 	.link_close = prov_link_closed,
 #if ZEPHYR_RTK_PATCH
 	.start = prov_started,
+	.proxy_adv = proxy_adv,
+	.secure_beacon = secure_beacon,
 #endif
 };
 
@@ -590,6 +678,7 @@ uint16_t bt_stack_mesh_init(void *data)
 	int err;
 	rtk_bt_mesh_app_conf_t *pmesh_app_conf = &((rtk_bt_app_conf_t *)data)->bt_mesh_app_conf;
 
+#if ZEPHYR_RTK_PATCH
 	/* Only the parameters set in param_mask are overridden, the others keep the default (or the value restored from flash) */
 	err = bt_mesh_cfg_params_set(pmesh_app_conf->param_mask, pmesh_app_conf->trans_retrans_count, pmesh_app_conf->net_trans_count,
 								 pmesh_app_conf->net_trans_interval_step, pmesh_app_conf->relay_retrans_count,
@@ -609,6 +698,7 @@ uint16_t bt_stack_mesh_init(void *data)
 		BT_LOGE("[%s] Set dev key num fail:%d\r\n", __func__, err);
 		return RTK_BT_FAIL;
 	}
+#endif
 #endif
 
 	switch (pmesh_app_conf->bt_mesh_role) {
@@ -649,6 +739,10 @@ uint16_t bt_stack_mesh_enable(void *data)
 #endif
 #if defined(RTK_BLE_MESH_DEVICE_SUPPORT) && RTK_BLE_MESH_DEVICE_SUPPORT
 	case RTK_BT_MESH_ROLE_DEVICE:
+#if ZEPHYR_RTK_PATCH
+		/* Register the scan callback for the device info display, also when not provisioned */
+		bt_mesh_gatt_client_init();
+#endif
 		/* This will be a no-op if settings_load() loaded provisioning info */
 		bt_mesh_prov_enable(BT_MESH_PROV_ADV | BT_MESH_PROV_GATT
 #if defined(CONFIG_BT_MESH_RPR_SRV) && CONFIG_BT_MESH_RPR_SRV
@@ -687,6 +781,9 @@ void bt_stack_mesh_deinit(void)
 #endif
 #endif
 #if defined(RTK_BLE_MESH_DEVICE_SUPPORT) && RTK_BLE_MESH_DEVICE_SUPPORT
+#if ZEPHYR_RTK_PATCH
+	dev_info_switch_flag = false;
+#endif
 	// Disable relate timer, if not do it, the timer will fail to enter callback when repeat init
 	bt_mesh_beacon_disable();
 #endif
@@ -994,6 +1091,8 @@ static uint16_t zephyr_stack_pb_gatt_con(rtk_bt_mesh_stack_act_pb_gatt_con_t *pg
 	conn_param.timeout = p->supv_timeout;
 
 	ret = bt_mesh_gatt_cli_connect_manual(&peer_addr, &create_param, &conn_param);
+#else
+	(void)pgatt_con;
 #endif
 	if (-EALREADY == ret) {
 		// BT_LOGA("[%s] Proxy link is already connect\r\n", __func__);
@@ -1139,6 +1238,8 @@ static uint16_t zephyr_stack_pb_gatt_discon(rtk_bt_mesh_stack_act_pb_gatt_discon
 	}
 	ret = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	bt_conn_unref(conn);
+#else
+	(void)pgatt_discon;
 #endif
 	if (-EALREADY == ret) {
 		// BT_LOGA("[%s] Proxy link is already disconnect\r\n", __func__);
@@ -1306,15 +1407,6 @@ static uint16_t zephyr_stack_method_choose_for_prov(rtk_bt_mesh_stack_prov_start
 	return ret;
 }
 
-static void zephyr_stack_set_device_info_display(rtk_bt_mesh_stack_act_device_info_set_t *p_data)
-{
-	if (p_data->dev_info_dis) {
-		dev_info_switch_flag = true;
-	} else {
-		dev_info_switch_flag = false;
-	}
-}
-
 #endif  // RTK_BLE_MESH_PROVISIONER_SUPPORT
 
 #if defined(RTK_BLE_MESH_DEVICE_SUPPORT) && RTK_BLE_MESH_DEVICE_SUPPORT
@@ -1420,13 +1512,17 @@ static uint16_t zephyr_stack_lpn_deinit(void)
 
 static uint16_t zephyr_stack_set_service_adv(rtk_bt_mesh_stack_act_set_service_adv_t *param)
 {
+#if ZEPHYR_RTK_PATCH
 	if (param->enable) {
 		bt_mesh_adv_gatt_enable();
 	} else {
 		bt_mesh_adv_gatt_disable();
 	}
-
 	return RTK_BT_OK;
+#else
+	(void)param;
+	return RTK_BT_ERR_UNSUPPORTED;
+#endif
 }
 #endif  // RTK_BLE_MESH_DEVICE_SUPPORT
 
@@ -2072,6 +2168,10 @@ uint16_t bt_mesh_stack_act_handle(rtk_bt_cmd_t *p_cmd)
 	case RTK_BT_MESH_STACK_ACT_SET_PROV_PARAM:
 		ret = zephyr_stack_set_prov_param(p_cmd->param);
 		break;
+	case RTK_BT_MESH_STACK_ACT_DEV_INFO_SWITCH:
+		zephyr_stack_set_device_info_display(p_cmd->param);
+		ret = RTK_BT_OK;
+		break;
 #if defined(RTK_BLE_MESH_PROVISIONER_SUPPORT) && RTK_BLE_MESH_PROVISIONER_SUPPORT
 	case RTK_BT_MESH_STACK_ACT_PB_ADV_CON:
 		ret = zephyr_stack_pb_adv_con(p_cmd->param);
@@ -2102,10 +2202,6 @@ uint16_t bt_mesh_stack_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 	case RTK_BT_MESH_STACK_ACT_METHOD_CHOOSE_FOR_PROV:
 		ret = zephyr_stack_method_choose_for_prov(p_cmd->param);
-		break;
-	case RTK_BT_MESH_STACK_ACT_DEV_INFO_SWITCH:
-		zephyr_stack_set_device_info_display(p_cmd->param);
-		ret = RTK_BT_OK;
 		break;
 #endif  // RTK_BLE_MESH_PROVISIONER_SUPPORT
 #if defined(RTK_BLE_MESH_DEVICE_SUPPORT) && RTK_BLE_MESH_DEVICE_SUPPORT

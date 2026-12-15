@@ -35,7 +35,9 @@ set(private_compile_options)         #private compile_options
 #------------------------------#
 # Component private part, user config begin
 
-if (NOT CONFIG_OTA_ENABLED)
+# In shrink MP, AT+OTACLEAR/AT+OTARECOVER are kept on the AP core only (same condition as atcmd_sys.c),
+# and they need ota_get_cur_index() from ameba_ota.c via sys_clear/recover_ota_signature().
+if (NOT CONFIG_OTA_ENABLED AND NOT (CONFIG_MP_SHRINK AND CONFIG_SUPPORT_ATCMD AND (CONFIG_WHC_HOST OR CONFIG_WHC_NONE)))
     return()
 endif()
 
