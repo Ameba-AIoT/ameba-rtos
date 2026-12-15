@@ -26,6 +26,21 @@ Build and Download:
    * Refer to the SDK Examples section of the online documentation to generate images.
    * `Download` images to board by Ameba Image Tool.
 
+## AmebaPro3 (RTL8735C)
+
+Add a `prj.conf` file in this directory containing:
+
+```
+CONFIG_VFS_SD_CARD=n
+CONFIG_VFS_SD_FATFS=n
+```
+
+Build:
+
+```
+./ameba.py build -a raw_sd_host -p
+```
+
 # Expected Result
 
 This example will erase and then read blocks to check if erase succeed. Then it will write erase and then read blocks to check if write succeed.

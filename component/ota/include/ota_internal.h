@@ -23,7 +23,6 @@ extern "C" {
 
 #define OTA_BUF_SIZE        2048   /*the size of the buffer used for receiving firmware data from server*/
 #define OTA_RECV_TIMEOUT_SEC 30    /*socket receive timeout: a server that stops sending without closing fails the OTA instead of blocking forever*/
-#define OTA_HEADER_BAK_LEN  32
 #define OTA_HEADER_LEN      8
 #define OTA_SUB_HEADER_LEN  24
 
@@ -155,11 +154,8 @@ typedef struct {
  */
 typedef struct {
 	u32  status_code;        /* HTTP status code */
-	u32  parse_status;       /* Parse status */
 	u32  body_len;           /* Response body length */
 	u32  header_len;         /* Response header length */
-	u8  *header_bak;         /* Response header backup */
-	u8  *body;               /* Response body pointer */
 } ota_http_response_t;
 
 /* ========== Register function =========== */

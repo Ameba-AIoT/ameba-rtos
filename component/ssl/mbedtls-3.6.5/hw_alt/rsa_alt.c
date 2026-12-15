@@ -13,7 +13,6 @@
 #include <stdlib.h>
 #include "mbedtls/rsa.h"
 #include "mbedtls/error.h"
-#include "mbedtls/asn1write.h"
 #include "mbedtls/bignum.h"
 #include "mbedtls/platform.h"
 

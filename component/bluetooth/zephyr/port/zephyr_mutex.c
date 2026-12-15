@@ -36,6 +36,9 @@ int k_mutex_unlock(struct k_mutex *mutex)
 int k_mutex_deinit(struct k_mutex *mutex)
 {
     if (osif_recursive_mutex_delete(mutex->p_handle)) {
+#if ZEPHYR_RTK_PATCH
+        mutex->p_handle = NULL;
+#endif
         return 0;
     }
     

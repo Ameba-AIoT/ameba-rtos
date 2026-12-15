@@ -31,7 +31,7 @@ int k_sem_take(struct k_sem *sem, k_timeout_t timeout)
 void k_sem_give(struct k_sem *sem)
 {
     osif_sem_give(sem->p_handle);
-	z_handle_obj_poll_events(&sem->poll_events, K_POLL_STATE_SEM_AVAILABLE);
+    z_handle_obj_poll_events(&sem->poll_events, K_POLL_STATE_SEM_AVAILABLE);
 }
 
 uint32_t k_sem_count_get(struct k_sem *sem)
@@ -42,6 +42,9 @@ uint32_t k_sem_count_get(struct k_sem *sem)
 int k_sem_deinit(struct k_sem *sem)
 {
     if (osif_sem_delete(sem->p_handle)) {
+#if ZEPHYR_RTK_PATCH
+        sem->p_handle = NULL;
+#endif
         return 0;
     }
     

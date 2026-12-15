@@ -1257,15 +1257,10 @@ int whc_host_set_regd(struct rtw_regd_info *info)
 	ret = whc_ipc_host_send_msg(WHC_API_WIFI_SET_REGD, param_buf, 1);
 	rtw_mfree(sizeof(struct rtw_regd_info), virt_addr, phy_addr);
 	if (ret == 0) {
-		whc_host_save_regd_info(info->country_code, info->channel_plan, info->pwr_lmt);
+		whc_host_save_regd_info(info);
 	}
 
 	return ret;
-}
-
-int whc_host_get_country_code(struct rtw_country_code_table *table)
-{
-	return whc_host_get_regd_info(table);
 }
 
 int whc_host_dev_driver_is_mp(u8 *is_mp)
