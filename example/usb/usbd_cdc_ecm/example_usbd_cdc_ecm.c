@@ -11,8 +11,9 @@
 #include "basic_types.h"
 #include "usbd_cdc_ecm.h"
 #include "os_wrapper.h"
-#include "lwip_netconf.h"
-#include "dhcp/dhcps.h"
+/* The USB Ethernet interface of the network stack, see usb_eth_itf.h, and its frame path */
+#include "usb_eth_adapter.h"
+#include "usb_eth_itf.h"
 #include "atcmd_service.h"
 #include "usb_app.h"
 #include "example_usbd_cdc_ecm.h"
@@ -68,7 +69,7 @@
 
 /* Private function prototypes -----------------------------------------------*/
 
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block);
+static int ecm_eth_transmit(const u8 *buf, u32 len, u8 block);
 
 static int ecm_cb_init(void);
 static int ecm_cb_deinit(void);
@@ -82,6 +83,11 @@ static void ecm_atcmd(u16 argc, char **argv);
 
 static const char *const TAG = "ECM";
 
+/* TX of the USB Ethernet interface, registered with the adapter while the app runs */
+static const usb_eth_func_ops_t ecm_eth_ops = {
+	.transmit = ecm_eth_transmit,
+};
+
 static u8 ecm_dhcp_server_started = 0;
 /*
  * dongle_mac: MAC address reported to the USB host side of the CDC-ECM link.
@@ -91,8 +97,8 @@ static u8 ecm_dhcp_server_started = 0;
  */
 static const u8 dongle_mac[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
 /*
- * dhcp_server_mac: MAC address used by the device's local lwIP netif (pnetif_usb_eth).
- * It is copied into pnetif_usb_eth->hwaddr in ecm_link_change_thread() before the
+ * dhcp_server_mac: MAC address of the device's own USB Ethernet interface.
+ * It is set with usb_eth_itf_set_mac() in ecm_link_change_thread() before the
  * DHCP server is started, so it is the source MAC for frames the device sends to the
  * host (DHCP offers, ARP replies, gateway traffic). This is the "device-facing" end.
  *
@@ -133,9 +139,6 @@ static const usbd_config_t ecm_cfg = {
 #elif defined(CONFIG_RLE1509)
 	.rx_fifo_depth = 656U,
 	.ptx_fifo_depth = {0U, 256U, 32U, 0U, 0U, },
-#elif defined (CONFIG_AMEBAL2)
-	.rx_fifo_depth = 661U,
-	.ptx_fifo_depth = {256U, 16U, 32U, 16U, },
 #elif defined (CONFIG_AMEBAPRO3)
 	/*DFIFO total 2232 DWORD, resv 8 DWORD for DMA addr and EP0 fixed 256 DWORD*/
 	.rx_fifo_depth = 1664U,
@@ -238,8 +241,8 @@ static rtos_sema_t ecm_attach_status_changed_sema = NULL;
 static usb_app_ctx_t ecm_app;
 
 /* Serializes the USB stack bring up/tear down against the TX path, taken by the
- * hotplug thread and by usb_ethernet_transmit().
- * Created once and never deleted: TX is driven by the lwIP thread, which lives as
+ * hotplug thread and by ecm_eth_transmit().
+ * Created once and never deleted: TX is driven by the network stack thread, which lives as
  * long as the firmware and can not be joined by the example, so there is no point
  * in time at which this mutex is provably unreferenced. ecm_stack_ready is
  * the gate that keeps callers off the stack instead. */
@@ -269,12 +272,11 @@ static void ecm_net_down(void)
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Stopping USB ECM DHCP Server...\n");
 
 		// 1. Stop DHCP service first
-		dhcps_stop(pnetif_usb_eth);
-		dhcps_deinit(pnetif_usb_eth);
+		usb_eth_itf_dhcpd_stop();
 
 		// 2. Bring down network interface (similar to WHC stop ap)
-		netifapi_netif_set_down(pnetif_usb_eth);
-		netifapi_netif_set_link_down(pnetif_usb_eth);
+		usb_eth_itf_set_down();
+		usb_eth_itf_set_link_down();
 
 		ecm_dhcp_server_started = 0;
 		RTK_LOGS(TAG, RTK_LOG_INFO, "DHCP Server stopped\n");
@@ -297,54 +299,44 @@ static void ecm_link_change_thread(void *param)
 		}
 
 		if (link_is_up && (!ecm_dhcp_server_started)) {
-			if (pnetif_usb_eth == NULL) {
+			// RTK_LOGS(TAG, RTK_LOG_INFO, "Starting USB ECM DHCP Server...\n");
+
+			// 1. Set netif MAC address
+			usb_eth_itf_set_mac(dhcp_server_mac);
+			RTK_LOGS(TAG, RTK_LOG_INFO, "DHCP Server MAC: " USB_ETH_ITF_MAC_FMT "\n", USB_ETH_ITF_MAC_ARG(usb_eth_itf_get_mac()));
+
+			// 2. Set Device IP address
+			u32 ip_addr = CONCAT_TO_UINT32(CDC_ECM_IP_ADDR0, CDC_ECM_IP_ADDR1, CDC_ECM_IP_ADDR2, CDC_ECM_IP_ADDR3);
+			u32 netmask = CONCAT_TO_UINT32(CDC_ECM_NETMASK_ADDR0, CDC_ECM_NETMASK_ADDR1, CDC_ECM_NETMASK_ADDR2,
+										   CDC_ECM_NETMASK_ADDR3);
+			u32 gw = CONCAT_TO_UINT32(CDC_ECM_GW_ADDR0, CDC_ECM_GW_ADDR1, CDC_ECM_GW_ADDR2, CDC_ECM_GW_ADDR3);
+			usb_eth_itf_set_ip(ip_addr, netmask, gw);
+
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Device IP: %d.%d.%d.%d\n", CDC_ECM_IP_ADDR0, CDC_ECM_IP_ADDR1, CDC_ECM_IP_ADDR2,
+					 CDC_ECM_IP_ADDR3);
+
+			// 3. Activate network interface link
+			usb_eth_itf_set_link_up();
+			usb_eth_itf_set_up();
+			usb_eth_itf_set_default(true);
+
+			// 4. Start DHCP server. On failure nothing is marked started,
+			//    so the next poll retries the whole sequence: steps 2 and 3 are idempotent
+			if (usb_eth_itf_dhcpd_start() != RTK_SUCCESS) {
+				RTK_LOGS(TAG, RTK_LOG_ERROR, "DHCP Server start fail\n");
 				rtos_time_delay_ms(1000);
-			} else {
-				// RTK_LOGS(TAG, RTK_LOG_INFO, "Starting USB ECM DHCP Server...\n");
-
-				// 1. Set netif MAC address
-				memcpy((void *)pnetif_usb_eth->hwaddr, (const void *)dhcp_server_mac, 6);
-				pnetif_usb_eth->hwaddr_len = ETHARP_HWADDR_LEN;
-				RTK_LOGS(TAG, RTK_LOG_INFO, "DHCP Server MAC: " MAC_FMT "\n", MAC_ARG(pnetif_usb_eth->hwaddr));
-
-				// 2. Deinit DHCP server
-				dhcps_deinit(pnetif_usb_eth);
-
-				// 3. Set Device IP address
-				u32 ip_addr = CONCAT_TO_UINT32(CDC_ECM_IP_ADDR0, CDC_ECM_IP_ADDR1, CDC_ECM_IP_ADDR2, CDC_ECM_IP_ADDR3);
-				u32 netmask = CONCAT_TO_UINT32(CDC_ECM_NETMASK_ADDR0, CDC_ECM_NETMASK_ADDR1, CDC_ECM_NETMASK_ADDR2,
-											   CDC_ECM_NETMASK_ADDR3);
-				u32 gw = CONCAT_TO_UINT32(CDC_ECM_GW_ADDR0, CDC_ECM_GW_ADDR1, CDC_ECM_GW_ADDR2, CDC_ECM_GW_ADDR3);
-				lwip_set_ip(NETIF_USB_ETH_INDEX, ip_addr, netmask, gw);
-
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Device IP: %d.%d.%d.%d\n", CDC_ECM_IP_ADDR0, CDC_ECM_IP_ADDR1, CDC_ECM_IP_ADDR2,
-						 CDC_ECM_IP_ADDR3);
-
-				// 4. Activate network interface link. The netifapi calls wrap void lwIP
-				//    netif functions, they always report ERR_OK
-				netifapi_netif_set_link_up(pnetif_usb_eth);
-				netifapi_netif_set_up(pnetif_usb_eth);
-				netifapi_netif_set_default(pnetif_usb_eth);
-
-				// 5. Initialize and start DHCP server. On failure nothing is marked started,
-				//    so the next poll retries the whole sequence: steps 3 and 4 are idempotent
-				if ((dhcps_init(pnetif_usb_eth) == NULL) || (dhcps_start(pnetif_usb_eth) != ERR_OK)) {
-					RTK_LOGS(TAG, RTK_LOG_ERROR, "DHCP Server start fail\n");
-					dhcps_deinit(pnetif_usb_eth);
-					rtos_time_delay_ms(1000);
-					continue;
-				}
-
-				ecm_dhcp_server_started = 1;
-
-				RTK_LOGS(TAG, RTK_LOG_INFO, "DHCP Server started\n");
-#if CDC_ECM_TX_DEBUG
-				/* Task context: the debug DHCP offer goes through the gated TX path */
-				if (usb_ethernet_transmit((u8 *)ecm_dhcp_offer_pkt, sizeof(ecm_dhcp_offer_pkt), 0) != RTK_SUCCESS) {
-					RTK_LOGS(TAG, RTK_LOG_WARN, "DHCP offer TX fail\n");
-				}
-#endif
+				continue;
 			}
+
+			ecm_dhcp_server_started = 1;
+
+			RTK_LOGS(TAG, RTK_LOG_INFO, "DHCP Server started\n");
+#if CDC_ECM_TX_DEBUG
+			/* Task context: the debug DHCP offer goes through the gated TX path */
+			if (ecm_eth_transmit((u8 *)ecm_dhcp_offer_pkt, sizeof(ecm_dhcp_offer_pkt), 0) != RTK_SUCCESS) {
+				RTK_LOGS(TAG, RTK_LOG_WARN, "DHCP offer TX fail\n");
+			}
+#endif
 		} else if (!link_is_up && ecm_dhcp_server_started) {
 			// USB disconnected, stop DHCP server
 			ecm_net_down();
@@ -356,9 +348,9 @@ static void ecm_link_change_thread(void *param)
 	/* Stop requested: this thread is the only writer of the netif state, so it takes the
 	   network down itself before it is joined, i.e. before the USB stack goes away */
 	ecm_net_down();
-	if ((pnetif_usb_eth != NULL) && (netif_default == pnetif_usb_eth)) {
+	if (usb_eth_itf_is_default()) {
 		/* Hand the default route back to the STA netif, as the USB host examples do on detach */
-		netifapi_netif_set_default(pnetif_sta);
+		usb_eth_itf_set_default(false);
 	}
 	usb_app_ctx_leave(&ecm_app);
 	rtos_task_delete(NULL);
@@ -391,7 +383,7 @@ static int ecm_cb_deinit(void)
 static int ecm_cb_received(u8 *buf, u32 length)
 {
 	/* Forward to network stack. The class only delivers a non-empty frame */
-	netif_adapter_usb_eth_recv(buf, length);
+	usb_eth_receive(buf, length);
 
 	return RTK_SUCCESS;
 }
@@ -507,7 +499,7 @@ static void ecm_hotplug_thread(void *param)
 		if (current_status == USBD_ATTACH_STATUS_DETACHED) {
 			RTK_LOGS(TAG, RTK_LOG_INFO, "DETACHED\n");
 
-			/* Close the gate before tearing down. usb_ethernet_transmit() contends
+			/* Close the gate before tearing down. ecm_eth_transmit() contends
 			 * for the same mutex, so no TX is in flight here and any later one sees
 			 * ecm_stack_ready == 0 and gives up. */
 			rtos_mutex_take(ecm_state_mutex, RTOS_MAX_TIMEOUT);
@@ -580,6 +572,7 @@ static void ecm_hotplug_thread(void *param)
 			}
 			rtos_sema_delete(ecm_attach_status_changed_sema);
 			ecm_attach_status_changed_sema = NULL;
+			usb_eth_func_unregister(&ecm_eth_ops);
 			usb_app_ctx_end(&ecm_app);
 			rtos_task_delete(NULL);
 		}
@@ -610,7 +603,19 @@ static int ecm_start(void)
 	ecm_attach_old_status = USBD_ATTACH_STATUS_INIT;
 #endif
 
-	rltk_usb_eth_init();
+	/* The network interface of the app: the frames reach it once the app registers its TX below */
+	ret = usb_eth_itf_init(NULL);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth itf init fail %d\n", ret);
+		goto exit_cleanup;
+	}
+
+	/* The interface sends through this app from here on, refused while another network app runs */
+	ret = usb_eth_func_register(&ecm_eth_ops);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
+		goto exit_cleanup;
+	}
 
 	/* Created before the stack comes up and never deleted, see the declaration */
 	if (ecm_state_mutex == NULL) {
@@ -710,6 +715,7 @@ exit_usbd_init_fail:
 #endif
 	/* ecm_state_mutex is deliberately kept, see its declaration */
 exit_cleanup:
+	usb_eth_func_unregister(&ecm_eth_ops);
 	usb_app_ctx_end(&ecm_app);
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "USBD CDC ECM demo aborted\n");
 
@@ -841,7 +847,7 @@ static void ecm_atcmd(u16 argc, char **argv)
 
 /* Exported functions --------------------------------------------------------*/
 
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
+static int ecm_eth_transmit(const u8 *buf, u32 len, u8 block)
 {
 	int ret;
 
@@ -923,6 +929,7 @@ int example_usbd_cdc_ecm_stop(void)
 	ecm_attach_status_changed_sema = NULL;
 #endif
 	/* ecm_state_mutex and the lwIP TX mutex are deliberately kept, see the declaration */
+	usb_eth_func_unregister(&ecm_eth_ops);
 	usb_app_ctx_end(&ecm_app);
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBD CDC ECM demo stop\n");
 

@@ -5,8 +5,10 @@
 #endif
 #include "os_wrapper.h"
 #include "ssl_rom_to_ram_map.h"
-#ifdef CONFIG_MBEDTLS_ENABLED
+#if defined(CONFIG_MBEDTLS_ENABLED) || defined(CONFIG_MBEDTLS_THREADING)
 #include "threading_alt.h"
+#endif
+#ifdef CONFIG_MBEDTLS_ENABLED
 #if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
 #include "psa/crypto.h"
 #include "rtk_assert.h"

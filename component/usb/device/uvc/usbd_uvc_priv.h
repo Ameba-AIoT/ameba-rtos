@@ -50,6 +50,26 @@ void usbd_uvc_events_process(usbd_uvc_dev_t *dev, usbd_uvc_req_data_t *uvc_event
 	*/
 int usbd_uvc_parameter_init(void);
 
+/**
+	* @brief  Build the configuration descriptor from usbd_uvc_desc with only the given formats.
+	* @note   Called in ISR context from get_desc(); writes only into buf.
+	* @param[out] buf       Destination buffer.
+	* @param[in]  buf_len   Capacity of buf.
+	* @param[in]  formats   Formats in bFormatIndex order, see usbd_uvc_config_t.
+	* @param[in]  nformats  Number of entries in formats.
+	* @retval Descriptor length, or 0 if a format is unknown or buf is too small.
+	*/
+u16 usbd_uvc_desc_build(u8 *buf, u16 buf_len, const usbd_uvc_format_info_t *formats, u32 nformats);
+
+/**
+	* @brief  Frame size in bytes for a format and resolution, as reported in dwMaxVideoFrameSize.
+	* @param[in]  fcc     Format fcc, USBD_UVC_FORMAT_TYPE_*.
+	* @param[in]  width   Frame width.
+	* @param[in]  height  Frame height.
+	* @retval Frame size in bytes.
+	*/
+u32 usbd_uvc_desc_frame_size(u32 fcc, u32 width, u32 height);
+
 /** @} End of Device_UVC_Priv_Functions group */
 /** @} End of USB_Device_Functions group */
 

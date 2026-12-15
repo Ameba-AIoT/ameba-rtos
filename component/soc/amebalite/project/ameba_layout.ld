@@ -305,9 +305,9 @@ MEMORY
 	KM4_BOOTLOADER_RAM_MP (rwx) :            ORIGIN = 0x30013400 + IMAGE_HEADER_LEN, LENGTH = 0x3001A000 - 0x30013400 - IMAGE_HEADER_LEN	/* KM4 BootLoader RAM: 32k */
 
 #if defined(CONFIG_WHC_HOST) || defined(CONFIG_WHC_NONE)
-	KR4_BD_RAM_MP (rwx) :                   ORIGIN = 0x2001A060, LENGTH = 0x20061F80 - 0x2001A060 /* KR4 BD RAM: 288k */
-	KR4_BD_RAM_MP_END (rwx) :               ORIGIN = 0x20061F80 - 32, LENGTH = 32                 /* Only for KR4 shrink MP image2 */
-	KM4_BD_RAM_MP (rwx) :                   ORIGIN = 0x20062060, LENGTH = 0x2007FFA0 - 0x20062060 /* KM4 BD RAM: TZ off,120k */
+	KR4_BD_RAM_MP (rwx) :                   ORIGIN = 0x2001A060, LENGTH = 0x20061580 - 0x2001A060 /* KR4 BD RAM: 285k */
+	KR4_BD_RAM_MP_END (rwx) :               ORIGIN = 0x20061580 - 32, LENGTH = 32                 /* Only for KR4 shrink MP image2 */
+	KM4_BD_RAM_MP (rwx) :                   ORIGIN = 0x20061660, LENGTH = 0x2007FFA0 - 0x20061660 /* KM4 BD RAM: TZ off,122k */
 #else
 	KR4_BD_RAM_MP (rwx) :                   ORIGIN = 0x2001A060, LENGTH = 0x20041F80 - 0x2001A060 /* KR4 BD RAM: TZ off,160K */
 	KM4_BD_RAM_MP (rwx) :                   ORIGIN = 0x20042060, LENGTH = 0x2007FFA0 - 0x20042060 /* KM4 BD RAM: 248k */

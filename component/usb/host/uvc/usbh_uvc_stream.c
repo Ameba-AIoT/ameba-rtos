@@ -74,7 +74,7 @@ static int usbh_uvc_usb_status_check(void)
 {
 	usbh_uvc_host_t *uvc = &uvc_host;
 
-	if ((uvc->host != NULL) && (usbh_dev_is_ready(uvc->host))) {
+	if (usbh_uvc_class_dev_is_configured(uvc)) {
 		return RTK_SUCCESS;
 	}
 
@@ -1190,6 +1190,10 @@ static void usbh_uvc_err_record(u32 err)
 			curr->err_ch0_buf1_fl++;
 			err_flag = 1U;
 		}
+		if (err & USBH_HW_UVC_CH0_DMA_ERR) {
+			curr->err_ch0_dma++;
+			err_flag = 1U;
+		}
 	}
 
 	if (ch1_active != 0U) {
@@ -1215,6 +1219,10 @@ static void usbh_uvc_err_record(u32 err)
 		}
 		if (err & USBH_HW_UVC_CH1_BUF1_FRM_LEN) {
 			curr->err_ch1_buf1_fl++;
+			err_flag = 1U;
+		}
+		if (err & USBH_HW_UVC_CH1_DMA_ERR) {
+			curr->err_ch1_dma++;
 			err_flag = 1U;
 		}
 	}
@@ -1251,15 +1259,16 @@ static void usbh_uvc_hw_status_dump(void)
 	curr = &uvc->hw_stats;
 	last = &uvc->hw_stats_shadow;
 
-	/* ov: the decoder's own oversize interrupt; fl: frame done reported a size past the buffer */
+	/* ov: the decoder's own oversize interrupt; fl: frame done reported a size past the buffer;
+	 * dma: CH*_BUF*_DMA_ERR, per channel. Counted in the ISR, printed here only. */
 	RTK_LOGS(TAG, RTK_LOG_WARN,
-			 "CH0 ERR ov %d-%d h %d-%d fl %d-%d, CH1 ERR ov %d-%d h %d-%d fl %d-%d\n",
+			 "CH0 ERR ov %d-%d h %d-%d fl %d-%d dma %d, CH1 ERR ov %d-%d h %d-%d fl %d-%d dma %d\n",
 			 curr->err_ch0_buf0_ov, curr->err_ch0_buf1_ov,
 			 curr->err_ch0_buf0_h,  curr->err_ch0_buf1_h,
-			 curr->err_ch0_buf0_fl, curr->err_ch0_buf1_fl,
+			 curr->err_ch0_buf0_fl, curr->err_ch0_buf1_fl, curr->err_ch0_dma,
 			 curr->err_ch1_buf0_ov, curr->err_ch1_buf1_ov,
 			 curr->err_ch1_buf0_h,  curr->err_ch1_buf1_h,
-			 curr->err_ch1_buf0_fl, curr->err_ch1_buf1_fl);
+			 curr->err_ch1_buf0_fl, curr->err_ch1_buf1_fl, curr->err_ch1_dma);
 	*last = *curr;
 
 	/* Per-stream frame stats so the customer can perceive dropped frames.
@@ -1268,8 +1277,11 @@ static void usbh_uvc_hw_status_dump(void)
 	for (i = 0U; i < uvc->uvc_desc.vs_num; i++) {
 		dec = uvc->stream[i].uvc_dec;
 		if ((dec != NULL) && (uvc->stream[i].stream_state == UVC_STREAM_ACTIVE)) {
-			RTK_LOGS(TAG, RTK_LOG_INFO, "S%d frm rx=%d drop=%d\n",
-					 i, dec->frame_rx_cnt, dec->frame_drop_cnt);
+			/* ovr: frames dropped because the HW took their buffer before SW released it,
+			 * counted apart from drop (which also covers no-spare and oversize). */
+			RTK_LOGS(TAG, RTK_LOG_INFO, "S%d frm rx=%d drop=%d ovr=%d\n",
+					 i, dec->frame_rx_cnt, dec->frame_drop_cnt,
+					 dec->frame_ovr_cnt);
 			if (dec->frame_oversize_cnt != 0U) {
 				RTK_LOGS(TAG, RTK_LOG_WARN, "S%d oversize=%u last=%u\n",
 						 i, dec->frame_oversize_cnt, dec->frame_oversize_size);

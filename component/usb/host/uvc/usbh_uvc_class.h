@@ -96,6 +96,15 @@ int usbh_uvc_class_restart(usbh_uvc_stream_t *stream);
  */
 void usbh_uvc_class_reset_alt(usbh_uvc_stream_t *stream);
 
+/**
+ * @brief  Tell whether the device of the class is configured, Ref USB 2.0 9.1.1.5.
+ * @note   True from setup() on, not only once the core marks the device ready: usbh_uvc_cb_t::setup runs
+ *         inside setup(), and the application starts its requests from there.
+ * @param  uvc: UVC host handle.
+ * @return true if the device is configured, being set up or set up.
+ */
+bool usbh_uvc_class_dev_is_configured(const usbh_uvc_host_t *uvc);
+
 /** @} End of Host_UVC_Class_Functions group */
 /** @} End of USB_Host_Functions group */
 

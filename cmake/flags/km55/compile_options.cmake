@@ -8,6 +8,13 @@ ameba_list_append(c_GLOBAL_MCU_COMPILE_DEFINES
     #TODO: to be removed when new cmake is ready
     MBEDTLS_CONFIG_FILE="mbedtls/config.h"
 )
+
+# 4.x: the crypto layer (tf-psa-crypto) has its own config file
+if(v_MBEDTLS_VER VERSION_GREATER_EQUAL 4.0.0)
+    ameba_list_append(c_GLOBAL_MCU_COMPILE_DEFINES
+        TF_PSA_CRYPTO_CONFIG_FILE="psa/crypto_config_rtk.h"
+    )
+endif()
 # +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ #
 
 # +++++++++++++++ c_GLOBAL_MCU_COMPILE_ASM_OPTIONS ++++++++++++++ #

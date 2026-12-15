@@ -14,7 +14,7 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-#define USBD_UAC_WRITE_LEN_MAX       0x7FFFFFFFU /**< Largest len usbd_uac_write() can report in an int */
+#define USBD_UAC_WRITE_LEN_MAX       0x7FFFFFFFU /**< Largest len usbd_uac_record_queue() can report in an int */
 
 #if USBD_UAC_DEBUG
 #define USBD_UAC_DEBUG_LOOP_TIME     (10U * 1000U)
@@ -22,7 +22,7 @@
 #endif
 /* Period of the warning usbd_uac_stream_deinit() logs while a ring user does not leave */
 #define USBD_UAC_USER_EXIT_WARN_MS   1000U
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /* Ref USB 2.0 5.12.4.2: a Full-Speed feedback is a 10.14 value in 3 bytes, a High-Speed one 16.16 in 4 */
 #define USBD_UAC_FS_FEEDBACK_LEN     3U
 #define USBD_UAC_HS_FEEDBACK_LEN     4U
@@ -46,8 +46,8 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed);
 static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_t *cfg);
 static int usbd_uac_dma_buf_alloc(usbd_uac_stream_t *stream);
 static void usbd_uac_dma_buf_free(void);
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-static u32 usbd_uac_play_feedback_value(const usbd_uac_dev_t *cdev);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+static u32 usbd_uac_playback_feedback_value(const usbd_uac_dev_t *cdev);
 #endif
 #if USBD_UAC_DEBUG
 static void usbd_uac_status_dump_thread(void *param);
@@ -156,8 +156,8 @@ static int usbd_uac_ring_read(usbd_uac_stream_t *stream, u8 *buffer, u32 size,
 }
 
 /**
-  * @brief  Read the OUT ring buffer, refer to usbd_uac_read()
-  * @note   Called by usbd_uac_read() between its gate updates, so the ring and the semaphore
+  * @brief  Read the OUT ring buffer, refer to usbd_uac_playback_dequeue()
+  * @note   Called by usbd_uac_playback_dequeue() between its gate updates, so the ring and the semaphore
   *         stay valid for the whole call.
   * @param  stream: Playback stream
   * @param  buffer: Destination buffer
@@ -223,9 +223,9 @@ static u32 usbd_uac_read_ring(usbd_uac_stream_t *stream, u8 *buffer, u32 size, u
 
 /**
   * @brief  Get the ring buffer node count of a direction at a speed
-  * @note   play_buf_count / record_buf_count count milliseconds of audio, a node holds one packet
+  * @note   playback_buf_count / record_buf_count count milliseconds of audio, a node holds one packet
   * @param  speed: USB connection speed
-  * @param  is_record: 1 for the record (ISOC IN, record_buf_count) ring, 0 for the playback (ISOC OUT, play_buf_count) one
+  * @param  is_record: 1 for the record (ISOC IN, record_buf_count) ring, 0 for the playback (ISOC OUT, playback_buf_count) one
   * @retval Number of ring nodes
   */
 static u16 usbd_uac_get_ring_node_count(u8 speed, u8 is_record)
@@ -236,7 +236,7 @@ static u16 usbd_uac_get_ring_node_count(u8 speed, u8 is_record)
 	if (is_record != 0U) {
 		cnt = (cdev->cfg->record_buf_count != 0U) ? cdev->cfg->record_buf_count : USBD_UAC_DEFAULT_RECORD_BUF_COUNT;
 	} else {
-		cnt = (cdev->cfg->play_buf_count != 0U) ? cdev->cfg->play_buf_count : USBD_UAC_DEFAULT_PLAY_BUF_COUNT;
+		cnt = (cdev->cfg->playback_buf_count != 0U) ? cdev->cfg->playback_buf_count : USBD_UAC_DEFAULT_PLAYBACK_BUF_COUNT;
 	}
 
 	return (u16)((cnt * (u32)usbd_uac_get_packets_per_second(speed)) / USBD_UAC_ONE_KHZ);
@@ -351,14 +351,14 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 
 	/* The record format is fixed at build time, the playback node fits every declared format */
 #ifdef CONFIG_USBD_UAC_RECORD
-	mps = (is_record != 0U) ? usbd_uac_get_record_max_packet_size(speed) : usbd_uac_get_play_max_packet_size(speed);
+	mps = (is_record != 0U) ? usbd_uac_get_record_max_packet_size(speed) : usbd_uac_get_playback_max_packet_size(speed);
 #else
-	mps = usbd_uac_get_play_max_packet_size(speed);
+	mps = usbd_uac_get_playback_max_packet_size(speed);
 #endif
 	/* 1 to 255 nodes, the ring manager counts nodes in a u8: a buffer count of 0 picks the non-zero default and
 	   usbd_uac_version_init() caps it so that the nodes of a high speed ms still fit a u8 */
 	cnt = (u8)usbd_uac_get_ring_node_count(speed, is_record);
-	/* Read by usbd_uac_get_read_frame_time_us() only, the ring does not depend on it */
+	/* Read by usbd_uac_playback_get_queued_time_us() only, the ring does not depend on it */
 	stream->binterval = usbd_uac_get_binterval(speed);
 
 	/* The ring only depends on the speed: keep it while it fits, so a format switch of the
@@ -399,7 +399,7 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 		}
 	}
 	stream->read_wait_sema = 0;
-	/* Every ring resource exists from here on: let usbd_uac_read() / usbd_uac_write() in.
+	/* Every ring resource exists from here on: let usbd_uac_playback_dequeue() / usbd_uac_record_queue() in.
 	   Published under the lock, which orders the ring writes above before the flags for
 	   usbd_uac_isoc_in_ep_open() in ISR context on the other core */
 	usb_os_enter_critical();
@@ -423,7 +423,7 @@ static int usbd_uac_stream_init(usbd_uac_stream_t *stream, u8 speed)
 static void usbd_uac_status_dump_thread(void *param)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 	u32 loop_idx = 0;
 	u32 max_loop = USBD_UAC_DEBUG_LOOP_TIME / USBD_UAC_DEBUG_STEP_TIME;
 
@@ -489,35 +489,35 @@ static void usbd_uac_dma_buf_free(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 
-	usb_os_mfree((void *)cdev->play_stream.dma_buf);
-	cdev->play_stream.dma_buf = NULL;
+	usb_os_mfree((void *)cdev->playback_stream.dma_buf);
+	cdev->playback_stream.dma_buf = NULL;
 #ifdef CONFIG_USBD_UAC_RECORD
 	usb_os_mfree((void *)cdev->record_stream.dma_buf);
 	cdev->record_stream.dma_buf = NULL;
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	usb_os_mfree((void *)cdev->play_feedback_buf);
-	cdev->play_feedback_buf = NULL;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	usb_os_mfree((void *)cdev->playback_feedback_buf);
+	cdev->playback_feedback_buf = NULL;
 #endif
 }
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
   * @brief  Get the playback feedback value, frames per ms in 16.16 fixed point
   * @note   ISR context. The nominal value of the current rate without an application callback.
   * @param  cdev: UAC device instance
   * @retval Feedback value
   */
-static u32 usbd_uac_play_feedback_value(const usbd_uac_dev_t *cdev)
+static u32 usbd_uac_playback_feedback_value(const usbd_uac_dev_t *cdev)
 {
 	/* Read once: usbd_uac_deinit() may clear it on another core */
 	const usbd_uac_cb_t *cb = cdev->cb;
 
-	if ((cb != NULL) && (cb->get_play_feedback != NULL)) {
-		return cb->get_play_feedback();
+	if ((cb != NULL) && (cb->get_playback_feedback != NULL)) {
+		return cb->get_playback_feedback();
 	}
 
-	return (u32)(((u64)cdev->play_sampling_freq << USBD_UAC_PLAY_FEEDBACK_FRACTION_BITS) / USBD_UAC_ONE_KHZ);
+	return (u32)(((u64)cdev->playback_sampling_freq << USBD_UAC_PLAYBACK_FEEDBACK_FRACTION_BITS) / USBD_UAC_ONE_KHZ);
 }
 #endif
 
@@ -531,7 +531,7 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 {
 	int ret = RTK_SUCCESS;
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_ep_t *play_ep = &cdev->play_ep;
+	usbd_ep_t *playback_ep = &cdev->playback_ep;
 	usb_ep_info_t *info;
 	s32 volume_min;
 	s32 volume_max;
@@ -562,8 +562,8 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 	}
 
 	/* Every endpoint the descriptors declare needs its address, with the right direction bit */
-	if (((cfg->play_ep_addr & USB_REQ_DIR_MASK) != USB_H2D) || (!usbd_uac_is_valid_ep(cfg->play_ep_addr))) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid EP addr %02x\n", cfg->play_ep_addr);
+	if (((cfg->playback_ep_addr & USB_REQ_DIR_MASK) != USB_H2D) || (!usbd_uac_is_valid_ep(cfg->playback_ep_addr))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid EP addr %02x\n", cfg->playback_ep_addr);
 		return -RTK_ERR_BADARG;
 	}
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -572,9 +572,9 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 		return -RTK_ERR_BADARG;
 	}
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	if (((cfg->play_feedback_ep_addr & USB_REQ_DIR_MASK) != USB_D2H) || (!usbd_uac_is_valid_ep(cfg->play_feedback_ep_addr))) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid EP addr %02x\n", cfg->play_feedback_ep_addr);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	if (((cfg->playback_feedback_ep_addr & USB_REQ_DIR_MASK) != USB_D2H) || (!usbd_uac_is_valid_ep(cfg->playback_feedback_ep_addr))) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Invalid EP addr %02x\n", cfg->playback_feedback_ep_addr);
 		return -RTK_ERR_BADARG;
 	}
 #endif
@@ -603,33 +603,33 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 	cdev->itf_str_idx = usbd_add_str(cfg->itf_str);
 
 	/* Within the reported range from the start, like every volume SET_CUR stores */
-	cdev->play_volume = usbd_uac_volume_clamp((s16)((cfg->volume_default != 0U) ? cfg->volume_default : USBD_UAC_DEFAULT_VOLUME));
-	cdev->play_mute = (cfg->mute_default != 0U) ? 1U : 0U;
-	/* The record data is scaled by them from the first packet on, refer to usbd_uac_write(): start from the
+	cdev->playback_volume = usbd_uac_volume_clamp((s16)((cfg->volume_default != 0U) ? cfg->volume_default : USBD_UAC_DEFAULT_VOLUME));
+	cdev->playback_mute = (cfg->mute_default != 0U) ? 1U : 0U;
+	/* The record data is scaled by them from the first packet on, refer to usbd_uac_record_queue(): start from the
 	   same defaults, not from what a previous run left */
-	cdev->record_volume = cdev->play_volume;
-	cdev->record_mute = cdev->play_mute;
+	cdev->record_volume = cdev->playback_volume;
+	cdev->record_mute = cdev->playback_mute;
 	/* Non-zero default rate: the first SET_INTERFACE(alt=1) fires format_changed
 	 * with all three fields set even if the host skips SET_CUR SAMPLING_FREQ
 	 * (single discrete rate), which would otherwise leave playback silent. */
-	cdev->play_sampling_freq = USBD_UAC_SAMPLING_FREQ_48K;
+	cdev->playback_sampling_freq = USBD_UAC_SAMPLING_FREQ_48K;
 #ifdef CONFIG_USBD_UAC_RECORD
 	cdev->record_sampling_freq = USBD_UAC_RECORD_SAMPLING_FREQ;
 	usbd_uac_stream_deinit(&(cdev->record_stream));
 #endif
-	usbd_uac_stream_deinit(&(cdev->play_stream));
+	usbd_uac_stream_deinit(&(cdev->playback_stream));
 
-	ret = usbd_uac_dma_buf_alloc(&(cdev->play_stream));
+	ret = usbd_uac_dma_buf_alloc(&(cdev->playback_stream));
 #ifdef CONFIG_USBD_UAC_RECORD
 	if (ret == RTK_SUCCESS) {
 		ret = usbd_uac_dma_buf_alloc(&(cdev->record_stream));
 	}
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 	if (ret == RTK_SUCCESS) {
 		/* One cache line: the controller DMA and the cache maintenance work on whole lines */
-		cdev->play_feedback_buf = (u8 *)usb_os_malloc(CACHE_LINE_SIZE);
-		if ((cdev->play_feedback_buf == NULL) || !USB_IS_MEM_DMA_ALIGNED(cdev->play_feedback_buf)) {
+		cdev->playback_feedback_buf = (u8 *)usb_os_malloc(CACHE_LINE_SIZE);
+		if ((cdev->playback_feedback_buf == NULL) || !USB_IS_MEM_DMA_ALIGNED(cdev->playback_feedback_buf)) {
 			ret = -RTK_ERR_NOMEM;
 		}
 	}
@@ -640,24 +640,24 @@ static int usbd_uac_private_init(const usbd_uac_cb_t *cb, const usbd_uac_config_
 	}
 
 	/* bInterval is set for the negotiated speed by set_config(), the speed is unknown before */
-	info = &play_ep->info;
-	info->addr = cfg->play_ep_addr;
+	info = &playback_ep->info;
+	info->addr = cfg->playback_ep_addr;
 	info->type = USB_CH_EP_TYPE_ISOC;
 	info->binterval = usbd_uac_get_binterval(USB_SPEED_FULL);
-	play_ep->xfer_buf_len = USBD_UAC_HS_ISOC_MPS;
+	playback_ep->xfer_buf_len = USBD_UAC_HS_ISOC_MPS;
 #ifdef CONFIG_USBD_UAC_RECORD
 	info = &record_ep->info;
 	info->addr = cfg->record_ep_addr;
 	info->type = USB_CH_EP_TYPE_ISOC;
 	info->binterval = usbd_uac_get_binterval(USB_SPEED_FULL);
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	info = &(cdev->play_feedback_ep.info);
-	info->addr = cfg->play_feedback_ep_addr;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	info = &(cdev->playback_feedback_ep.info);
+	info->addr = cfg->playback_feedback_ep_addr;
 	info->type = USB_CH_EP_TYPE_ISOC;
-	info->binterval = usbd_uac_get_play_feedback_binterval(USB_SPEED_FULL);
+	info->binterval = usbd_uac_get_playback_feedback_binterval(USB_SPEED_FULL);
 	info->mps = USBD_UAC_HS_FEEDBACK_LEN;
-	cdev->play_feedback_ep.xfer_buf_len = CACHE_LINE_SIZE;
+	cdev->playback_feedback_ep.xfer_buf_len = CACHE_LINE_SIZE;
 #endif
 
 	cdev->cb = cb;
@@ -743,7 +743,7 @@ static void usbd_uac_stream_deinit(usbd_uac_stream_t *stream)
 		stream->sema_valid = 0;
 		usb_os_exit_critical();
 
-		/* Wait for every task still inside usbd_uac_read() or usbd_uac_write() on this
+		/* Wait for every task still inside usbd_uac_playback_dequeue() or usbd_uac_record_queue() on this
 		   ring to leave. Not bounded: freeing the semaphore or the ring under such a task would be
 		   a use after free, so a starved one is reported once per USBD_UAC_USER_EXIT_WARN_MS
 		   instead. Sleep rather than spin, the woken task may have a lower priority. */
@@ -764,7 +764,7 @@ static void usbd_uac_stream_deinit(usbd_uac_stream_t *stream)
 	usb_ring_buf_mgr_deinit(&(stream->ring));
 
 #ifdef CONFIG_USBD_UAC_RECORD
-	/* No usbd_uac_write() caller is left, refer to the wait above */
+	/* No usbd_uac_record_queue() caller is left, refer to the wait above */
 	if (stream == &(usbd_uac_dev.record_stream)) {
 		usbd_uac_record_packetizer_deinit();
 	}
@@ -1075,10 +1075,10 @@ int usbd_uac_receive_control_data(usb_dev_t *dev, const usb_setup_req_t *req, u1
   * @param  void
   * @retval Status
   */
-int usbd_uac_start_playback(void)
+int usbd_uac_playback_start(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 	int ret;
 #if USBD_UAC_DEBUG
 	RTK_LOGS(TAG, RTK_LOG_INFO, "UAC play start\n");
@@ -1096,7 +1096,7 @@ int usbd_uac_start_playback(void)
 	/* Allocates the ring on the first call only, refer to usbd_uac_stream_init() */
 	ret = usbd_uac_stream_init(stream, cdev->dev->dev_speed);
 	if (ret == RTK_SUCCESS) {
-		ret = usbd_uac_play_ep_arm();
+		ret = usbd_uac_playback_ep_arm();
 	}
 
 	return ret;
@@ -1107,13 +1107,13 @@ int usbd_uac_start_playback(void)
   * @param  void
   * @retval void
   */
-void usbd_uac_stop_playback(void)
+void usbd_uac_playback_stop(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 #if USBD_UAC_DEBUG
 	RTK_LOGS(TAG, RTK_LOG_INFO, "UAC play stop\n");
 #endif
-	cdev->play_stream.streaming = 0;
+	cdev->playback_stream.streaming = 0;
 }
 
 /**
@@ -1124,10 +1124,10 @@ void usbd_uac_stop_playback(void)
   * @param  zero_packet_bitmap: Optional bitmap of filler packets, refer to usbd_uac.h
   * @retval copy len
   */
-u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap)
+u32 usbd_uac_playback_dequeue(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 	usb_dev_t *dev = cdev->dev;
 	u32 copy_len;
 
@@ -1164,11 +1164,11 @@ u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap)
   * @param  void
   * @retval Gain, 0 (muted) to USBD_UAC_GAIN_UNITY (0 dB)
   */
-u32 usbd_uac_get_play_gain(void)
+u32 usbd_uac_playback_get_gain(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 
-	return usbd_uac_get_gain(cdev->play_volume, cdev->play_mute);
+	return usbd_uac_get_gain(cdev->playback_volume, cdev->playback_mute);
 }
 
 /**
@@ -1176,20 +1176,20 @@ u32 usbd_uac_get_play_gain(void)
   * @param  void
   * @retval Volume in 1/256 dB, USBD_UAC_VOLUME_SILENCE for -inf dB
   */
-s16 usbd_uac_get_play_volume(void)
+s16 usbd_uac_playback_get_volume(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 
-	return (s16)usbd_uac_volume_to_s32(cdev->play_volume);
+	return (s16)usbd_uac_volume_to_s32(cdev->playback_volume);
 }
 
 /**
-  * @brief  Apply the playback mute and volume the host set to PCM read by usbd_uac_read()
+  * @brief  Apply the playback mute and volume the host set to PCM read by usbd_uac_playback_dequeue()
   * @param  buf: PCM data in the current playback format
   * @param  len: Data length in bytes
   * @retval void
   */
-void usbd_uac_apply_play_ctrl(u8 *buf, u32 len)
+void usbd_uac_playback_apply_ctrl(u8 *buf, u32 len)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 
@@ -1197,7 +1197,7 @@ void usbd_uac_apply_play_ctrl(u8 *buf, u32 len)
 		return;
 	}
 
-	usbd_uac_pcm_apply_gain(buf, len, cdev->play_byte_width, usbd_uac_get_play_gain());
+	usbd_uac_pcm_apply_gain(buf, len, cdev->playback_byte_width, usbd_uac_playback_get_gain());
 }
 
 /**
@@ -1205,10 +1205,10 @@ void usbd_uac_apply_play_ctrl(u8 *buf, u32 len)
   * @param  void
   * @retval read frame cnt
   */
-u32 usbd_uac_get_read_frames(void)
+u32 usbd_uac_playback_get_queued_frames(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 
 	return usb_ring_buf_get_count(&(stream->ring));
 }
@@ -1243,8 +1243,8 @@ void usbd_uac_append_filler(usbd_uac_stream_t *stream)
 int usbd_uac_handle_ep_data_out(usb_dev_t *dev, u8 ep_addr, u32 len)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
-	usbd_ep_t *play_ep = &cdev->play_ep;
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
+	usbd_ep_t *playback_ep = &cdev->playback_ep;
 	int ret;
 	u8 queued = 0U;
 
@@ -1252,14 +1252,14 @@ int usbd_uac_handle_ep_data_out(usb_dev_t *dev, u8 ep_addr, u32 len)
 
 	/* Return non-zero if EP is not owned by UAC, so composite
 	 * dispatcher can continue iterating to the correct sub-function. */
-	if (ep_addr != cdev->cfg->play_ep_addr) {
+	if (ep_addr != cdev->cfg->playback_ep_addr) {
 		return -RTK_ERR_BADARG;
 	}
 
 	if (stream->streaming != 0) {
 		if (len > stream->max_packet_size) {
 			/* Longer than a ring node, which is sized for the widest declared format, refer to
-			   usbd_uac_get_play_max_packet_size(): the host broke its wMaxPacketSize. Drop it rather than queue a
+			   usbd_uac_get_playback_max_packet_size(): the host broke its wMaxPacketSize. Drop it rather than queue a
 			   truncated packet. */
 			USB_DIAG(USB_LAYER_CLASS, USB_EVT_ERR_XFER, ep_addr);
 		} else if (len != 0U) { /* A ZLP carries no audio */
@@ -1287,11 +1287,11 @@ int usbd_uac_handle_ep_data_out(usb_dev_t *dev, u8 ep_addr, u32 len)
 	}
 
 	/* Re-arm before waking the reader. Only fails once the device is no longer ready, the OUT EP then
-	   stays NAKing until the next usbd_uac_start_playback() re-arms it: record it, there is nothing to retry in an
+	   stays NAKing until the next usbd_uac_playback_start() re-arms it: record it, there is nothing to retry in an
 	   ISR. The return value only tells the composite dispatcher the EP is owned. */
-	play_ep->xfer_buf = stream->dma_buf;
-	play_ep->xfer_len = stream->max_packet_size;
-	ret = usbd_ep_receive(dev, play_ep);
+	playback_ep->xfer_buf = stream->dma_buf;
+	playback_ep->xfer_len = stream->max_packet_size;
+	ret = usbd_ep_receive(dev, playback_ep);
 	if (ret != RTK_SUCCESS) {
 		USB_DIAG(USB_LAYER_CLASS, USB_EVT_ERR_XFER, ep_addr);
 	}
@@ -1320,16 +1320,16 @@ void usbd_uac_status_changed(usb_dev_t *dev, u8 old_status, u8 status)
 	UNUSED(dev);
 
 	if (status == USBD_ATTACH_STATUS_DETACHED) {
-		/* Detach: stop playback and record and wake up the read thread blocked in usbd_uac_read.
+		/* Detach: stop playback and record and wake up the read thread blocked in usbd_uac_playback_dequeue.
 		   ISR context here: only rtos_sema_give is allowed (no malloc/sema_take). */
-		usbd_uac_stop_playback();
+		usbd_uac_playback_stop();
 #ifdef CONFIG_USBD_UAC_RECORD
-		usbd_uac_stop_record();
+		usbd_uac_record_stop();
 #endif
 		/* Same lock as usbd_uac_wake_reader(), the semaphore cannot be deleted under the give */
 		usb_os_enter_critical();
-		if ((cdev->play_stream.sema_valid != 0U) && (cdev->play_stream.read_wait_sema != 0U)) {
-			rtos_sema_give(cdev->play_stream.sema);
+		if ((cdev->playback_stream.sema_valid != 0U) && (cdev->playback_stream.read_wait_sema != 0U)) {
+			rtos_sema_give(cdev->playback_stream.sema);
 		}
 		usb_os_exit_critical();
 	}
@@ -1359,7 +1359,7 @@ int usbd_uac_isoc_in_ep_open(usb_dev_t *dev)
 	int ret;
 
 	/* Size the EP from the format the descriptors report, not from the record ring buffer which
-	   usbd_uac_start_record() may be rebuilding at the same time */
+	   usbd_uac_record_start() may be rebuilding at the same time */
 	mps = usbd_uac_get_record_max_packet_size(dev->dev_speed);
 
 	usb_os_enter_critical();
@@ -1382,7 +1382,7 @@ int usbd_uac_isoc_in_ep_open(usb_dev_t *dev)
 
 /**
   * @brief  Pop one packet from the record TX ring buffer and transmit it on the ISOC IN endpoint.
-  * @note   ISR context (SOF trigger / IN completion retrigger) or task context (usbd_uac_write
+  * @note   ISR context (SOF trigger / IN completion retrigger) or task context (usbd_uac_record_queue
   *         kick). Nothing is submitted while the mic streaming setting is not selected, the EP is
   *         then closed. usb_ring_buf_remove_head() returns 0 when the ring buffer is empty, which naturally
   *         results in a ZLP transmit so the endpoint keeps being serviced every interval.
@@ -1420,7 +1420,7 @@ void usbd_uac_isoc_in_transmit_next(usb_dev_t *dev)
 
 #endif /* CONFIG_USBD_UAC_RECORD */
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
   * @brief  Open the feedback ISOC IN endpoint on entering a playback streaming setting
   * @note   ISR context (SET_INTERFACE). Ref USB 2.0 9.4.10: the endpoints of an alternate setting
@@ -1428,15 +1428,15 @@ void usbd_uac_isoc_in_transmit_next(usb_dev_t *dev)
   * @param  dev: USB device instance
   * @retval Status
   */
-int usbd_uac_play_feedback_open(usb_dev_t *dev)
+int usbd_uac_playback_feedback_open(usb_dev_t *dev)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_ep_t *ep = &(cdev->play_feedback_ep);
+	usbd_ep_t *ep = &(cdev->playback_feedback_ep);
 	int ret;
 
 	usb_os_enter_critical();
 	usbd_ep_deinit(dev, ep);
-	ep->info.binterval = usbd_uac_get_play_feedback_binterval(dev->dev_speed);
+	ep->info.binterval = usbd_uac_get_playback_feedback_binterval(dev->dev_speed);
 	ep->info.mps = (dev->dev_speed == USB_SPEED_HIGH) ? USBD_UAC_HS_FEEDBACK_LEN : USBD_UAC_FS_FEEDBACK_LEN;
 	ret = usbd_ep_init(dev, ep);
 	/* An IN transfer aborted by the re-init never completes */
@@ -1452,14 +1452,14 @@ int usbd_uac_play_feedback_open(usb_dev_t *dev)
   * @param  dev: USB device instance
   * @retval void
   */
-void usbd_uac_play_feedback_close(usb_dev_t *dev)
+void usbd_uac_playback_feedback_close(usb_dev_t *dev)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 
 	usb_os_enter_critical();
-	usbd_ep_deinit(dev, &(cdev->play_feedback_ep));
+	usbd_ep_deinit(dev, &(cdev->playback_feedback_ep));
 	/* The aborted IN transfer never completes */
-	cdev->play_feedback_ep.xfer_state = 0U;
+	cdev->playback_feedback_ep.xfer_state = 0U;
 	usb_os_exit_critical();
 }
 
@@ -1472,17 +1472,17 @@ void usbd_uac_play_feedback_close(usb_dev_t *dev)
   * @param  dev: USB device instance
   * @retval void
   */
-void usbd_uac_play_feedback_transmit(usb_dev_t *dev)
+void usbd_uac_playback_feedback_transmit(usb_dev_t *dev)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_ep_t *ep = &(cdev->play_feedback_ep);
+	usbd_ep_t *ep = &(cdev->playback_feedback_ep);
 	u32 value;
 	int ret;
 	u8 len;
 
 	usb_os_enter_critical();
-	if ((ep->xfer_state == 0U) && (cdev->play_alt_setting != 0U) && (cdev->play_feedback_buf != NULL)) {
-		value = usbd_uac_play_feedback_value(cdev);
+	if ((ep->xfer_state == 0U) && (cdev->playback_alt_setting != 0U) && (cdev->playback_feedback_buf != NULL)) {
+		value = usbd_uac_playback_feedback_value(cdev);
 		if (dev->dev_speed == USB_SPEED_HIGH) {
 			value /= USBD_UAC_HS_MICROFRAMES_PER_MS;
 			len = USBD_UAC_HS_FEEDBACK_LEN;
@@ -1490,13 +1490,13 @@ void usbd_uac_play_feedback_transmit(usb_dev_t *dev)
 			value >>= USBD_UAC_FS_FEEDBACK_SHIFT;
 			len = USBD_UAC_FS_FEEDBACK_LEN;
 		}
-		cdev->play_feedback_buf[0] = (u8)(value & 0xFFU);
-		cdev->play_feedback_buf[1] = (u8)((value >> 8) & 0xFFU);
-		cdev->play_feedback_buf[2] = (u8)((value >> 16) & 0xFFU);
-		cdev->play_feedback_buf[3] = (u8)((value >> 24) & 0xFFU);
+		cdev->playback_feedback_buf[0] = (u8)(value & 0xFFU);
+		cdev->playback_feedback_buf[1] = (u8)((value >> 8) & 0xFFU);
+		cdev->playback_feedback_buf[2] = (u8)((value >> 16) & 0xFFU);
+		cdev->playback_feedback_buf[3] = (u8)((value >> 24) & 0xFFU);
 
 		ep->xfer_state = 1U;
-		ep->xfer_buf = cdev->play_feedback_buf;
+		ep->xfer_buf = cdev->playback_feedback_buf;
 		ep->xfer_len = len;
 		/* On failure no completion IRQ fires to clear xfer_state; clear it here. */
 		ret = usbd_ep_transmit(dev, ep);
@@ -1506,9 +1506,9 @@ void usbd_uac_play_feedback_transmit(usb_dev_t *dev)
 	}
 	usb_os_exit_critical();
 }
-#endif /* CONFIG_USBD_UAC_PLAY_FEEDBACK */
+#endif /* CONFIG_USBD_UAC_PLAYBACK_FEEDBACK */
 
-#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAY_FEEDBACK)
+#if defined(CONFIG_USBD_UAC_RECORD) || defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK)
 /**
   * @brief  Data sent on non-control IN endpoint
   * @note   This function is called within an interrupt service routine (ISR) context;
@@ -1539,13 +1539,13 @@ int usbd_uac_handle_ep_data_in(usb_dev_t *dev, u8 ep_addr, int status)
 		ret = RTK_SUCCESS;
 	}
 #endif
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	if (ep_addr == cdev->cfg->play_feedback_ep_addr) {
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	if (ep_addr == cdev->cfg->playback_feedback_ep_addr) {
 		if (status != RTK_SUCCESS) {
 			USB_DIAG(USB_LAYER_CLASS, USB_EVT_ERR_XFER, ep_addr);
 		}
 		/* The next feedback goes out on the SOF of the next ms */
-		cdev->play_feedback_ep.xfer_state = 0U;
+		cdev->playback_feedback_ep.xfer_state = 0U;
 		ret = RTK_SUCCESS;
 	}
 #endif
@@ -1637,7 +1637,7 @@ void usbd_uac_deinit(void)
 #ifdef CONFIG_USBD_UAC_RECORD
 	usbd_uac_stream_deinit(&(cdev->record_stream));
 #endif
-	usbd_uac_stream_deinit(&(cdev->play_stream));
+	usbd_uac_stream_deinit(&(cdev->playback_stream));
 
 	/* Unregistered above: no class callback can run afterwards, so dropping the pending
 	   control request here cannot race an EP0 OUT completion in ISR context, and no endpoint
@@ -1658,10 +1658,10 @@ void usbd_uac_deinit(void)
   *         of audio at the negotiated bInterval. Callers use this to pace playback
   *         and detect underruns.
   */
-u32 usbd_uac_get_read_frame_time_us(void)
+u32 usbd_uac_playback_get_queued_time_us(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
-	usbd_uac_stream_t *stream = &(cdev->play_stream);
+	usbd_uac_stream_t *stream = &(cdev->playback_stream);
 	u8 speed = (cdev->dev != NULL) ? cdev->dev->dev_speed : (u8)USB_SPEED_FULL;
 	/* One node holds the packet of one packet period, refer to usbd_uac_get_packets_per_second() */
 	u32 base_us = (USBD_UAC_ONE_KHZ * USBD_UAC_ONE_KHZ) / usbd_uac_get_packets_per_second(speed);
@@ -1676,7 +1676,7 @@ u32 usbd_uac_get_read_frame_time_us(void)
   * @param  len: Data length
   * @retval len on success, -RTK_ERR_BADARG or -RTK_ERR_IO on failure, refer to usbd_uac.h
   */
-int usbd_uac_write(const u8 *buf, u32 len)
+int usbd_uac_record_queue(const u8 *buf, u32 len)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 	usb_dev_t *dev = cdev->dev;
@@ -1706,7 +1706,7 @@ int usbd_uac_write(const u8 *buf, u32 len)
 	packetizer->restart = 0U;
 	usb_os_exit_critical();
 
-	/* A restart asked by usbd_uac_start_record() or the host entering the streaming setting drops
+	/* A restart asked by usbd_uac_record_start() or the host entering the streaming setting drops
 	   the partly assembled packet. Done here, by the single producer, so that nothing rewrites
 	   fill/target under the copy below */
 	if (restart != 0U) {
@@ -1749,7 +1749,7 @@ int usbd_uac_write(const u8 *buf, u32 len)
   * @param  void
   * @retval Status
   */
-int usbd_uac_start_record(void)
+int usbd_uac_record_start(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 	usbd_uac_stream_t *stream = &(cdev->record_stream);
@@ -1758,7 +1758,7 @@ int usbd_uac_start_record(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "UAC record start\n");
 #endif
 
-	/* Same precondition as usbd_uac_start_playback(): attached, so that the speed is known */
+	/* Same precondition as usbd_uac_playback_start(): attached, so that the speed is known */
 	if ((cdev->cfg == NULL) || (cdev->dev == NULL)) {
 		return -RTK_ERR_IO;
 	}
@@ -1776,7 +1776,7 @@ int usbd_uac_start_record(void)
 	   before the ring reset, nor pop the ring while it is reset */
 	usb_os_enter_critical();
 	usb_ring_buf_reset(&(stream->ring));
-	/* The producer drops its partly assembled packet on its next call, refer to usbd_uac_write() */
+	/* The producer drops its partly assembled packet on its next call, refer to usbd_uac_record_queue() */
 	cdev->record_packetizer.restart = 1U;
 	stream->sof_count = 0;
 	stream->data_count = 0;
@@ -1792,7 +1792,7 @@ int usbd_uac_start_record(void)
   * @param  void
   * @retval void
   */
-void usbd_uac_stop_record(void)
+void usbd_uac_record_stop(void)
 {
 	usbd_uac_dev_t *cdev = &usbd_uac_dev;
 #if USBD_UAC_DEBUG
@@ -1808,7 +1808,7 @@ void usbd_uac_stop_record(void)
   * @param  len: Data length
   * @retval -RTK_ERR_IO
   */
-int usbd_uac_write(const u8 *buf, u32 len)
+int usbd_uac_record_queue(const u8 *buf, u32 len)
 {
 	UNUSED(buf);
 	UNUSED(len);
@@ -1818,11 +1818,11 @@ int usbd_uac_write(const u8 *buf, u32 len)
 
 /**
   * @brief  Start UAC device record (microphone)
-  * @note   Playback only build, refer to usbd_uac_write().
+  * @note   Playback only build, refer to usbd_uac_record_queue().
   * @param  void
   * @retval -RTK_ERR_IO
   */
-int usbd_uac_start_record(void)
+int usbd_uac_record_start(void)
 {
 	return -RTK_ERR_IO;
 }
@@ -1833,7 +1833,7 @@ int usbd_uac_start_record(void)
   * @param  void
   * @retval void
   */
-void usbd_uac_stop_record(void)
+void usbd_uac_record_stop(void)
 {
 }
 #endif /* CONFIG_USBD_UAC_RECORD */

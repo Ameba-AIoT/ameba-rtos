@@ -33,7 +33,7 @@ void whc_host_set_netif_info_hdl(int idx, unsigned char *dev_addr);
 u8 whc_host_get_network_info_hdl(uint32_t type, int idx, void *out_buf, uint32_t *rsp_len);
 
 u8 whc_host_event_scan_report_indicate(u32 *param_buf);
-u8 whc_host_event_update_regd_indicate(u32 *param_buf);
+u8 whc_host_event_update_regd_req_hdl(u32 *param_buf);
 u8 whc_host_event_set_acs_info(u32 *param_buf);
 u8 whc_host_event_join_status_indicate(u32 *param_buf);
 u8 whc_host_event_set_netif_info(u32 *param_buf);

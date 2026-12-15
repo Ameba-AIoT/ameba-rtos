@@ -102,7 +102,11 @@ int ota_http_tls_init(ota_context_t *ctx)
 			return OTA_ERR;
 		}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+		if (mbedtls_pk_parse_key(key, (const unsigned char *)ctx->private_key, strlen(ctx->private_key) + 1, NULL, 0) != 0) {
+#else
 		if (mbedtls_pk_parse_key(key, (const unsigned char *)ctx->private_key, strlen(ctx->private_key) + 1, NULL, 0, NULL, NULL) != 0) {
+#endif
 			RTK_LOGE(OTA_TAG, "[TLS] parse private_key failed!\n");
 			return OTA_ERR;
 		}

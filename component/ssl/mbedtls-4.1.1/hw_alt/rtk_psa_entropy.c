@@ -19,7 +19,6 @@
 #if defined(MBEDTLS_PSA_DRIVER_GET_ENTROPY)
 
 #include "mbedtls/platform.h"
-#include "mbedtls/private/entropy.h"
 #include "psa/crypto.h"
 #include "ameba_soc.h"
 
@@ -31,8 +30,9 @@ int mbedtls_platform_get_entropy(psa_driver_get_entropy_flags_t flags,
 		return PSA_ERROR_NOT_SUPPORTED;
 	}
 
+	/* PSA_ERROR_INSUFFICIENT_ENTROPY is the documented failure code of this hook (mbedtls/platform.h). */
 	if (TRNG_get_random_bytes(output, output_size) != RTK_SUCCESS) {
-		return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+		return PSA_ERROR_INSUFFICIENT_ENTROPY;
 	}
 
 	/* The TRNG is a full-entropy source. */

@@ -47,22 +47,109 @@
  * header); each 4 KB NOR sector is one 8-page segment. */
 #define RFS_NOR_MAP_PAGE_SIZE   512u
 
-/* REALFS-over-NOR-flash uses the VFS1 flash-layout partition (the same region
- * littlefs region 1 would use). amebalite has only VFS1 allocated; if a board
- * carves out VFS2/USER, point this at the partition you reserved for REALFS. */
+/* On-chip flash REALFS lives on VFS1 or VFS2 (Kconfig allows only one of them). */
+#if defined(CONFIG_REALFS_FLASH)
+#if defined(CONFIG_VFS1_REALFS)
+#define RFS_FLASH_TARGET   VFS_TARGET_FLASH_VFS1
 #define RFS_FLASH_REGION   VFS1
-
-volatile uint8_t realfs_mount_flag = 0;
-
-static struct realfs      g_rfs;       /* mounted file system state (~17 KB BSS) */
-static struct realfs_bdev g_bdev;
-#if defined(REALFS_EDEV_MODE)
-static struct realfs_erasedev g_edev;  /* erase-device backend (NAND-LBM / NOR-map) */
+#else
+#define RFS_FLASH_TARGET   VFS_TARGET_FLASH_VFS2
+#define RFS_FLASH_REGION   VFS2
+#endif
 #endif
 
-/* Serialises every operation that touches core state (g_rfs's shared io_buf /
- * bm_cache / meta_cache / transaction buffers, plus the file-scope scratch in
- * realfs.c).  The REALFS core is single-threaded and the VFS layer does not
+/* One instance per storage medium (on-chip flash / second flash / SD / RAM), each
+ * ~17 KB BSS, only the ones Kconfig selects are built. vfs passes the instance to
+ * every callback as `fs` (user->fs), so the callbacks never touch a global. */
+struct rfs_inst {
+	struct realfs      rfs;
+	struct realfs_bdev bdev;
+#if defined(REALFS_EDEV_MODE)
+	struct realfs_erasedev edev;   /* erase-device backend (NAND-LBM / NOR-map) */
+#endif
+	volatile uint8_t   mounted;
+};
+
+#if defined(CONFIG_REALFS_FLASH)
+static struct rfs_inst g_inst_flash;
+#endif
+#if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
+static struct rfs_inst g_inst_second;
+#endif
+#if defined(CONFIG_REALFS_SD_MODE)
+static struct rfs_inst g_inst_sd;
+#endif
+#if defined(VFS_RAM_REALFS)
+static struct rfs_inst g_inst_ram;
+#endif
+
+static struct rfs_inst *rfs_get_inst(int target)
+{
+	switch (target) {
+#if defined(CONFIG_REALFS_FLASH)
+	case RFS_FLASH_TARGET:
+		return &g_inst_flash;
+#endif
+#if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
+	case VFS_TARGET_SECOND_FLASH:
+		return &g_inst_second;
+#endif
+#if defined(CONFIG_REALFS_SD_MODE)
+	case VFS_TARGET_SD:
+		return &g_inst_sd;
+#endif
+#if defined(VFS_RAM_REALFS)
+	case VFS_TARGET_RAM:
+		return &g_inst_ram;
+#endif
+	default:
+		return NULL;
+	}
+}
+
+void *realfs_get_inst(int target)
+{
+	return rfs_get_inst(target);
+}
+
+volatile uint8_t *realfs_get_mount_flag(int target)
+{
+	struct rfs_inst *inst = rfs_get_inst(target);
+	return inst ? &inst->mounted : NULL;
+}
+
+#if defined(REALFS_ENABLE_DEBUG) || defined(REALFS_EDEV_MODE)
+static struct rfs_inst *const g_insts[] = {
+#if defined(CONFIG_REALFS_FLASH)
+	&g_inst_flash,
+#endif
+#if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
+	&g_inst_second,
+#endif
+#if defined(CONFIG_REALFS_SD_MODE)
+	&g_inst_sd,
+#endif
+#if defined(VFS_RAM_REALFS)
+	&g_inst_ram,
+#endif
+};
+
+/* The no-argument dump helpers act on the first mounted instance, in the order above. */
+static struct rfs_inst *rfs_primary(void)
+{
+	for (u32 i = 0; i < sizeof(g_insts) / sizeof(g_insts[0]); i++) {
+		if (g_insts[i]->mounted) {
+			return g_insts[i];
+		}
+	}
+	return NULL;
+}
+#endif
+
+/* Serialises every operation that touches core state (an instance's shared io_buf /
+ * bm_cache / meta_cache / transaction buffers, plus the file-scope scratch g_ea_pgbuf /
+ * g_ea_batch in realfs.c, which every instance shares - hence ONE lock for all instances).
+ * The REALFS core is single-threaded and the VFS layer does not
  * serialise per-file I/O (littlefs/fatfs rely on their own reentrancy locks),
  * so without this two concurrent fwrite/fopen would corrupt each other.
  * Created on the first mount/format and kept for the process lifetime (never
@@ -130,40 +217,71 @@ static int rfs_ensure(struct rfs_fh *h, uint32_t need)
 }
 
 /* Load the current on-disk contents into the write buffer (for a/a+/r+). */
-static int rfs_preload(struct rfs_fh *h, int required)
+static int rfs_preload(struct rfs_inst *inst, struct rfs_fh *h, int required)
 {
-	struct realfs_file rf;
-	int rc = realfs_open(&g_rfs, h->path, &rf);
-	if (rc) {
-		return required ? -1 : 0;      /* not found */
+	/* struct realfs_file holds a 4 KB inode buffer: keep it off the (possibly small) caller stack */
+	struct realfs_file *rf = (struct realfs_file *)rtos_mem_malloc(sizeof(*rf));
+	if (!rf) {
+		return -1;
 	}
-	uint32_t sz = rf.file_size;
+	int ret = 0;
+	if (realfs_open(&inst->rfs, h->path, rf)) {
+		ret = required ? -1 : 0;      /* not found */
+		goto out;
+	}
+	uint32_t sz = rf->file_size;
 	if (sz) {
 		h->wbuf = (uint8_t *)rtos_mem_malloc(sz);
 		if (!h->wbuf) {
-			realfs_close(&rf);
-			return -1;
-		}
-		int n = realfs_read(&rf, h->wbuf, 0, sz);
-		realfs_close(&rf);
-		if (n != (int)sz) {
+			ret = -1;
+		} else if (realfs_read(rf, h->wbuf, 0, sz) != (int)sz) {
 			rtos_mem_free(h->wbuf);
 			h->wbuf = NULL;
-			return -1;
+			ret = -1;
+		} else {
+			h->wsize = sz;
+			h->wcap  = sz;
 		}
-		h->wsize = sz;
-		h->wcap  = sz;
-	} else {
-		realfs_close(&rf);
 	}
-	return 0;
+	realfs_close(rf);
+out:
+	rtos_mem_free(rf);
+	return ret;
+}
+
+/* Directories are only name prefixes here, but a name cannot be a file and a directory at once (POSIX ENOTDIR).
+ * Returns 1 when a proper prefix of `path` ("a", "a/b" for "a/b/c") is an existing file. Caller holds the lock.
+ * Costs one realfs_stat per path separator, none for a name without '/'. */
+static int rfs_parent_is_file(struct rfs_inst *inst, const char *path)
+{
+	size_t len = strlen(path);
+	if (len > REALFS_MAX_NAME || strchr(path, '/') == NULL) {
+		return 0;
+	}
+	/* heap, not stack: the name buffer is ~256 bytes and this runs on deep fopen/mkdir/rename paths */
+	char *tmp = (char *)rtos_mem_malloc(len + 1);
+	if (!tmp) {
+		return 1;   /* out of memory: refuse the operation rather than skip the check */
+	}
+	memcpy(tmp, path, len + 1);
+	int hit = 0;
+	for (size_t i = 1; i < len && !hit; i++) {
+		if (tmp[i] == '/' && tmp[i - 1] != '/') {
+			struct realfs_stat st;
+			tmp[i] = '\0';
+			hit = (realfs_stat(&inst->rfs, tmp, &st) == 0);
+			tmp[i] = '/';
+		}
+	}
+	rtos_mem_free(tmp);
+	return hit;
 }
 
 /* ---- file ops ------------------------------------------------------------- */
 static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs_file *finfo)
 {
-	(void)fs;
-	if (!realfs_mount_flag || !filename || !mode) {
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	if (!inst->mounted || !filename || !mode) {
 		return -1;
 	}
 	size_t pl = strlen(filename);
@@ -185,8 +303,22 @@ static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs
 	int has_p = (strchr(mode, '+') != NULL);
 
 	rfs_lock();
-	if (!realfs_mount_flag) {            /* re-check under lock vs a racing unmount */
+	if (!inst->mounted) {            /* re-check under lock vs a racing unmount */
 		rfs_unlock();
+		rtos_mem_free(h);
+		return -1;
+	}
+	if (strchr(mode, 'x')) {         /* exclusive create (POSIX "wx"): fail if the file already exists */
+		struct realfs_stat st;
+		if (realfs_stat(&inst->rfs, h->path, &st) == 0) {
+			rfs_unlock();
+			rtos_mem_free(h);
+			return -1;
+		}
+	}
+
+	if ((has_w || has_a || has_p) && strchr(h->path, '/') && rfs_parent_is_file(inst, h->path)) {
+		rfs_unlock();                /* a path component is a file: the new file cannot live below it */
 		rtos_mem_free(h);
 		return -1;
 	}
@@ -199,7 +331,7 @@ static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs
 			rtos_mem_free(h);
 			return -1;
 		}
-		if (realfs_open(&g_rfs, h->path, h->rf)) {
+		if (realfs_open(&inst->rfs, h->path, h->rf)) {
 			rfs_unlock();
 			rtos_mem_free(h->rf);
 			rtos_mem_free(h);
@@ -210,8 +342,9 @@ static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs
 	} else {
 		h->can_read = (has_r || has_p);
 
-		if (has_w && !has_p) {
-			/* pure "w": streaming write — data blocks written eagerly, commit at fclose */
+		if (has_w && !has_p && !strchr(mode, 'x')) {
+			/* pure "w": streaming write — data blocks written eagerly, commit at fclose.
+			 * Streaming cannot seek, so exclusive create ("wx", used by KV before an fseek) is buffered. */
 			h->write_mode = 1;
 			h->wctx = (struct realfs_write_ctx *)rtos_mem_malloc(sizeof(*h->wctx));
 			if (!h->wctx) {
@@ -219,7 +352,7 @@ static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs
 				rtos_mem_free(h);
 				return -1;
 			}
-			if (realfs_write_begin(&g_rfs, filename, h->wctx)) {
+			if (realfs_write_begin(&inst->rfs, filename, h->wctx)) {
 				rfs_unlock();
 				rtos_mem_free(h->wctx);
 				rtos_mem_free(h);
@@ -229,20 +362,26 @@ static int realfs_vfs_open(void *fs, const char *filename, const char *mode, vfs
 			/* w+, a, a+, r+: buffered write */
 			h->write_mode = 2;
 			if (has_w) {
-				/* w+ : truncate to empty, nothing to preload */
+				/* w+ / wx : truncate to empty, nothing to preload (wx: the file is known to be missing) */
+				h->dirty = 1;
 			} else if (has_a) {
-				if (rfs_preload(h, 0)) {   /* a / a+ : keep existing if any */
+				if (rfs_preload(inst, h, 0)) {   /* a / a+ : keep existing if any */
 					rfs_unlock();
 					rtos_mem_free(h);
 					return -1;
 				}
 				h->pos = h->wsize;         /* append at end */
 			} else {
-				/* r+ : update in place, file must exist */
-				if (rfs_preload(h, 1)) {
+				/* "r+": update in place, file must exist. Any other mode that gets here ("+") is
+				 * created when missing and never truncated, same as littlefs/fatfs. */
+				if (rfs_preload(inst, h, mode[0] == 'r')) {
 					rfs_unlock();
 					rtos_mem_free(h);
 					return -1;
+				}
+				if (mode[0] != 'r') {
+					struct realfs_stat st;
+					h->dirty = (realfs_stat(&inst->rfs, h->path, &st) != 0);   /* missing: create an empty file on close */
 				}
 			}
 		}
@@ -333,10 +472,10 @@ static int realfs_vfs_write(void *fs, unsigned char *buf, unsigned int size,
 
 /* Commit a buffered-write handle to flash.  Caller MUST hold g_rfs_lock (so it
  * can be reused by realfs_vfs_close without re-taking a non-recursive lock). */
-static int rfs_flush_locked(struct rfs_fh *h)
+static int rfs_flush_locked(struct rfs_inst *inst, struct rfs_fh *h)
 {
 	if (h->write_mode == 2 && h->dirty) {
-		int rc = realfs_write(&g_rfs, h->path, h->wsize ? h->wbuf : NULL, h->wsize);
+		int rc = realfs_write(&inst->rfs, h->path, h->wsize ? h->wbuf : NULL, h->wsize);
 		if (rc == REALFS_ERR_FRAGMENTED) {
 			VFS_DBG(VFS_ERROR, "realfs: write failed - filesystem too fragmented, defrag needed");
 		}
@@ -350,7 +489,7 @@ static int rfs_flush_locked(struct rfs_fh *h)
 
 static int realfs_vfs_fflush(void *fs, vfs_file *finfo)
 {
-	(void)fs;
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
 	struct rfs_fh *h = (struct rfs_fh *)finfo->file;
 	if (!h) {
 		return -1;
@@ -360,14 +499,14 @@ static int realfs_vfs_fflush(void *fs, vfs_file *finfo)
 		return 0;
 	}
 	rfs_lock();
-	int rc = rfs_flush_locked(h);
+	int rc = rfs_flush_locked(inst, h);
 	rfs_unlock();
 	return rc;
 }
 
 static int realfs_vfs_close(void *fs, vfs_file *finfo)
 {
-	(void)fs;
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
 	struct rfs_fh *h = (struct rfs_fh *)finfo->file;
 	if (!h) {
 		return -1;
@@ -387,7 +526,7 @@ static int realfs_vfs_close(void *fs, vfs_file *finfo)
 		}
 		rtos_mem_free(h->wctx);
 	} else if (h->write_mode == 2) {
-		ret = rfs_flush_locked(h);   /* already holding the lock */
+		ret = rfs_flush_locked(inst, h);   /* already holding the lock */
 		if (h->wbuf) {
 			rtos_mem_free(h->wbuf);
 		}
@@ -437,7 +576,12 @@ static int realfs_vfs_seek(void *fs, long int offset, int origin, vfs_file *finf
 	if (np < 0) {
 		return -1;
 	}
-	/* read mode cannot seek past EOF; write mode may (creates a hole on write) */
+	/* Streaming write ("w") appends blocks as they come and cannot reposition: only a seek to
+	 * the current offset is a no-op, anything else would silently write at the wrong place. */
+	if (h->write_mode == 1 && (uint32_t)np != h->pos) {
+		return -1;
+	}
+	/* read mode cannot seek past EOF; buffered write may (the gap is zero filled on write) */
 	if (!h->write_mode && (uint32_t)np > rfs_cur_size(h)) {
 		np = (long)rfs_cur_size(h);
 	}
@@ -449,7 +593,7 @@ static void realfs_vfs_rewind(void *fs, vfs_file *finfo)
 {
 	(void)fs;
 	struct rfs_fh *h = (struct rfs_fh *)finfo->file;
-	if (h) {
+	if (h && h->write_mode != 1) {   /* streaming write cannot reposition (see realfs_vfs_seek) */
 		h->pos = 0;
 	}
 }
@@ -470,7 +614,7 @@ static int realfs_vfs_fsetpos(void *fs, unsigned int offset, vfs_file *finfo)
 {
 	(void)fs;
 	struct rfs_fh *h = (struct rfs_fh *)finfo->file;
-	if (!h) {
+	if (!h || (h->write_mode == 1 && offset != h->pos)) {
 		return -1;
 	}
 	h->pos = offset;
@@ -517,51 +661,58 @@ static int realfs_vfs_ftruncate(void *fs, vfs_file *finfo, off_t length)
 
 static int realfs_vfs_remove(void *fs, const char *name)
 {
-	(void)fs;
-	if (!realfs_mount_flag) {
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	if (!inst->mounted) {
 		return -1;
 	}
 	rfs_lock();
-	int rc = realfs_mount_flag ? realfs_delete(&g_rfs, name) : REALFS_ERR_IO;
+	int rc = inst->mounted ? realfs_delete(&inst->rfs, name) : REALFS_ERR_IO;
 	rfs_unlock();
 	return rc ? -1 : 0;
 }
 
 static int realfs_vfs_rename(void *fs, const char *old_name, const char *new_name)
 {
-	(void)fs;
-	if (!realfs_mount_flag) {
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	if (!inst->mounted) {
 		return -1;
 	}
-	struct realfs_file rf;
+	/* struct realfs_file holds a 4 KB inode buffer: keep it off the caller stack */
+	struct realfs_file *rf = (struct realfs_file *)rtos_mem_malloc(sizeof(*rf));
+	if (!rf) {
+		return -1;
+	}
 	uint8_t *buf = NULL;
 	int ret = -1;
 
 	rfs_lock();
-	if (!realfs_mount_flag || realfs_open(&g_rfs, old_name, &rf)) {
+	if (!inst->mounted || rfs_parent_is_file(inst, new_name) || realfs_open(&inst->rfs, old_name, rf)) {
 		rfs_unlock();
+		rtos_mem_free(rf);
 		return -1;
 	}
-	uint32_t sz = rf.file_size;
+	uint32_t sz = rf->file_size;
 	if (sz) {
 		buf = (uint8_t *)rtos_mem_malloc(sz);
 		if (!buf) {
-			realfs_close(&rf);
+			realfs_close(rf);
 			rfs_unlock();
+			rtos_mem_free(rf);
 			return -1;
 		}
-		if (realfs_read(&rf, buf, 0, sz) != (int)sz) {
+		if (realfs_read(rf, buf, 0, sz) != (int)sz) {
 			goto out;
 		}
 	}
-	if (realfs_write(&g_rfs, new_name, sz ? buf : NULL, sz)) {
+	if (realfs_write(&inst->rfs, new_name, sz ? buf : NULL, sz)) {
 		goto out;
 	}
-	realfs_delete(&g_rfs, old_name);
+	realfs_delete(&inst->rfs, old_name);
 	ret = 0;
 out:
-	realfs_close(&rf);
+	realfs_close(rf);
 	rfs_unlock();
+	rtos_mem_free(rf);
 	if (buf) {
 		rtos_mem_free(buf);
 	}
@@ -570,13 +721,13 @@ out:
 
 static int realfs_vfs_stat(void *fs, char *path, struct stat *buf)
 {
-	(void)fs;
-	if (!realfs_mount_flag) {
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	if (!inst->mounted) {
 		return -1;
 	}
 	struct realfs_stat s;
 	rfs_lock();
-	int rc = realfs_mount_flag ? realfs_stat(&g_rfs, path, &s) : REALFS_ERR_IO;
+	int rc = inst->mounted ? realfs_stat(&inst->rfs, path, &s) : REALFS_ERR_IO;
 	rfs_unlock();
 	if (rc) {
 		return -1;
@@ -590,25 +741,59 @@ static int realfs_vfs_stat(void *fs, char *path, struct stat *buf)
 
 static int realfs_vfs_access(void *fs, const char *pathname, int mode)
 {
-	(void)fs;
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
 	(void)mode;
-	if (!realfs_mount_flag) {
+	if (!inst->mounted) {
 		return -1;
 	}
 	struct realfs_stat s;
 	rfs_lock();
-	int rc = realfs_mount_flag ? realfs_stat(&g_rfs, pathname, &s) : REALFS_ERR_IO;
+	int rc = inst->mounted ? realfs_stat(&inst->rfs, pathname, &s) : REALFS_ERR_IO;
 	rfs_unlock();
 	return rc ? -1 : 0;
 }
 
-/* Directories are virtual (flat hash space): creating/removing them is a no-op
- * success; listing is not supported until the core grows an enumeration API. */
+/* Directories are virtual (a flat hash space, no directory objects), so:
+ *   - mkdir creates nothing. It succeeds unless it would clash with a file (POSIX EEXIST / ENOTDIR): the name is
+ *     already a file, or a parent component is a file. mkdir of a directory that "exists" also succeeds, there is
+ *     no way to tell;
+ *   - rmdir is a no-op success: it neither checks that the directory is empty nor removes anything;
+ *   - opendir lists the files whose name starts with "<dir>/" (a snapshot, so the FS lock is not held between
+ *     readdir calls). A directory that does not exist lists nothing instead of failing, and "." / ".." are not listed.
+ * Known gap: creating a file "a" while "a/x" exists is not refused (it would need a scan of every file); the listing
+ * then shows "a" once, as a directory. */
 static int realfs_vfs_mkdir(void *fs, const char *pathname)
 {
-	(void)fs;
-	(void)pathname;
-	return 0;
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	if (!inst->mounted || !pathname) {
+		return -1;
+	}
+	size_t l = strlen(pathname);
+	while (l && pathname[l - 1] == '/') {
+		l--;
+	}
+	if (l == 0) {
+		return 0;                    /* the root of the volume */
+	}
+	if (l > REALFS_MAX_NAME) {
+		return -1;
+	}
+	char *tmp = (char *)rtos_mem_malloc(l + 1);   /* heap: keep the ~256-byte name off the stack */
+	if (!tmp) {
+		return -1;
+	}
+	memcpy(tmp, pathname, l);
+	tmp[l] = '\0';
+
+	struct realfs_stat st;
+	int ret = 0;
+	rfs_lock();
+	if (!inst->mounted || realfs_stat(&inst->rfs, tmp, &st) == 0 || rfs_parent_is_file(inst, tmp)) {
+		ret = -1;
+	}
+	rfs_unlock();
+	rtos_mem_free(tmp);
+	return ret;
 }
 static int realfs_vfs_rmdir(void *fs, const char *path)
 {
@@ -616,99 +801,155 @@ static int realfs_vfs_rmdir(void *fs, const char *path)
 	(void)path;
 	return 0;
 }
+
+struct rfs_dir {
+	uint32_t n;
+	uint32_t pos;
+	uint32_t cap;
+	struct {
+		uint32_t size;
+		uint8_t  is_dir;     /* the entry stands for a "name/..." group, not a file */
+		char     name[REALFS_MAX_NAME + 1];
+	} *ent;
+	char prefix[REALFS_MAX_NAME + 2];
+	uint32_t plen;
+	uint8_t  oom;            /* the listing is incomplete: opendir must fail instead of returning it */
+};
+
+static int rfs_dir_cb(const struct realfs_dirent *e, void *user)
+{
+	struct rfs_dir *d = (struct rfs_dir *)user;
+	if (strncmp(e->name, d->prefix, d->plen) != 0 || e->name[d->plen] == '\0') {
+		return 0;
+	}
+	/* only the first path component below the directory is an entry (nested dirs collapse) */
+	const char *rest = e->name + d->plen;
+	size_t l = strcspn(rest, "/");
+	for (uint32_t i = 0; i < d->n; i++) {
+		if (strncmp(d->ent[i].name, rest, l) == 0 && d->ent[i].name[l] == '\0') {
+			/* a file "a" and files "a/..." can coexist here (flat namespace); a listing needs unique
+			 * names, so the directory wins: the file stays reachable by fopen, it is just not listed */
+			if (rest[l] != '\0' && !d->ent[i].is_dir) {
+				d->ent[i].is_dir = 1;
+				d->ent[i].size = 0;
+			}
+			return 0;
+		}
+	}
+	if (d->n == d->cap) {   /* grow only for a genuinely new entry */
+		uint32_t ncap = d->cap ? d->cap * 2 : 8;
+		void *nb = rtos_mem_malloc(ncap * sizeof(d->ent[0]));
+		if (!nb) {
+			d->oom = 1;
+			return 1;
+		}
+		if (d->ent) {
+			memcpy(nb, d->ent, d->n * sizeof(d->ent[0]));
+			rtos_mem_free(d->ent);
+		}
+		d->ent = nb;
+		d->cap = ncap;
+	}
+	memcpy(d->ent[d->n].name, rest, l);
+	d->ent[d->n].name[l] = '\0';
+	d->ent[d->n].is_dir = (rest[l] != '\0');
+	d->ent[d->n].size = d->ent[d->n].is_dir ? 0 : e->size;
+	d->n++;
+	return 0;
+}
+
 static int realfs_vfs_opendir(void *fs, const char *name, vfs_file *finfo)
 {
-	(void)fs;
-	(void)name;
-	(void)finfo;
-	return -1;
+	struct rfs_inst *inst = (struct rfs_inst *)fs;
+	size_t l = name ? strlen(name) : 0;
+	while (l && name[l - 1] == '/') {
+		l--;
+	}
+	if (!inst->mounted || l > REALFS_MAX_NAME) {
+		return -1;
+	}
+	struct rfs_dir *d = (struct rfs_dir *)rtos_mem_zmalloc(sizeof(*d));
+	if (!d) {
+		return -1;
+	}
+	if (l) {
+		memcpy(d->prefix, name, l);
+		d->prefix[l++] = '/';
+	}
+	d->plen = (uint32_t)l;
+	rfs_lock();
+	int rc = inst->mounted ? realfs_foreach(&inst->rfs, rfs_dir_cb, d) : REALFS_ERR_IO;
+	rfs_unlock();
+	/* an early stop returns the visited count (>= 0), so the allocation failure is carried by d->oom */
+	if (rc < 0 || d->oom) {
+		rtos_mem_free(d->ent);
+		rtos_mem_free(d);
+		return -1;
+	}
+	finfo->file = d;
+	return 0;
 }
+
 static struct dirent *realfs_vfs_readdir(void *fs, vfs_file *finfo)
 {
 	(void)fs;
-	(void)finfo;
-	return NULL;
+	struct rfs_dir *d = (struct rfs_dir *)finfo->file;
+	if (!d || d->pos >= d->n) {
+		return NULL;
+	}
+	finfo->ent.d_ino = 0;
+	finfo->ent.d_off = 0;
+	finfo->ent.d_reclen = d->ent[d->pos].size;
+	finfo->ent.d_type = d->ent[d->pos].is_dir ? DT_DIR : DT_REG;
+	strcpy(finfo->ent.d_name, d->ent[d->pos].name);
+	finfo->ent.d_namlen = strlen(finfo->ent.d_name);
+	d->pos++;
+	return &finfo->ent;
 }
+
 static int realfs_vfs_closedir(void *fs, vfs_file *finfo)
 {
 	(void)fs;
-	(void)finfo;
+	struct rfs_dir *d = (struct rfs_dir *)finfo->file;
+	if (d) {
+		rtos_mem_free(d->ent);
+		rtos_mem_free(d);
+		finfo->file = NULL;
+	}
 	return 0;
 }
 
 static int realfs_vfs_get_interface(int target)
 {
-	switch (target) {
-#if defined(CONFIG_REALFS_FLASH)
-	case VFS_TARGET_FLASH_VFS1:
-		return target;
-#endif
-#if defined(CONFIG_REALFS_SD_MODE)
-	case VFS_TARGET_SD:
-		return target;
-#endif
-#if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
-	case VFS_TARGET_SECOND_FLASH:
-		return target;
-#endif
-#if defined(VFS_RAM_REALFS)
-	case VFS_TARGET_RAM:
-		return target;
-#endif
-	default:
-		return -1;
-	}
+	return rfs_get_inst(target) ? target : -1;
 }
 
-/* Track which backend the active bdev came from so unmount tears down the
- * right one. -1 = none. */
-static int g_bdev_target = -1;
-
-/* Open a backend for the requested target.
- * On NAND targets (SHOULD_USE_NAND()) the erase-device path is taken and
- * realfs_ea_mount() is called directly; the bdev pointer is not used.
- * On NOR / SD targets the existing bdev path is used unchanged. */
-static int realfs_open_bdev(int target, struct realfs_bdev *bdev, int for_format)
+/* Open the backend of `target` into its instance. NAND/NOR-map flash use the erase
+ * device (inst->edev), NOR-direct / SD / RAM the rewritable-block device (inst->bdev). */
+static int realfs_open_bdev(int target, struct rfs_inst *inst)
 {
 #if defined(VFS_RAM_REALFS)
 	if (target == VFS_TARGET_RAM) {
-		(void)for_format;
-		return realfs_bdev_ram_open(bdev, CONFIG_VFS_RAM_REALFS_BLOCK_SIZE);
+		return realfs_bdev_ram_open(&inst->bdev, CONFIG_VFS_RAM_REALFS_BLOCK_SIZE);
 	}
 #endif
 #if defined(CONFIG_REALFS_SD_MODE)
 	if (target == VFS_TARGET_SD) {
-		return realfs_bdev_sd_open(bdev, RFS_BLOCK_SIZE);
+		return realfs_bdev_sd_open(&inst->bdev, RFS_BLOCK_SIZE);
 	}
 #endif
 #if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
 	if (target == VFS_TARGET_SECOND_FLASH) {
 		/* external SPI NAND, erase-aware (edev) path over its own LBM context */
-		if (realfs_erasedev_lbm_second_open(&g_edev) != 0) {
+		if (realfs_erasedev_lbm_second_open(&inst->edev) != 0) {
 			VFS_DBG(VFS_ERROR, "REALFS: second nand LBM init failed");
 			return -1;
 		}
-		(void)bdev;
-		(void)for_format;
 		return 0;
 	}
 #endif
 #if defined(CONFIG_REALFS_FLASH)
-	if (target == VFS_TARGET_FLASH_VFS1) {
-#if defined(CONFIG_REALFS_FLASH_NAND_LBM)
-		/* Runtime selection: NAND vs NOR (mirrors littlefs_adapter.c) */
-		if (SHOULD_USE_NAND()) {
-			int rc = realfs_erasedev_lbm_open(&g_edev);
-			if (rc != 0) {
-				VFS_DBG(VFS_ERROR, "REALFS: LBM init failed");
-				return -1;
-			}
-			/* Format path: realfs_ea_format; mount path handled in caller */
-			(void)bdev;
-			(void)for_format;
-			return 0;   /* signal: NAND path active, caller uses g_edev */
-		}
-#endif /* CONFIG_REALFS_FLASH_NAND_LBM */
+	if (target == RFS_FLASH_TARGET) {
 		u32 start = 0, end = 0;
 		flash_get_layout_info(RFS_FLASH_REGION, &start, &end);
 		if (start == 0xFFFFFFFF || end == 0xFFFFFFFF || end <= start) {
@@ -717,22 +958,29 @@ static int realfs_open_bdev(int target, struct realfs_bdev *bdev, int for_format
 		}
 		uint32_t off  = start - SPI_FLASH_BASE;
 		uint32_t size = (end - start) + 1;
+#if defined(CONFIG_REALFS_FLASH_NAND_LBM)
+		/* Runtime selection: NAND vs NOR (mirrors littlefs_adapter.c) */
+		if (SHOULD_USE_NAND()) {
+			if (realfs_erasedev_lbm_open(&inst->edev, off, size) != 0) {
+				VFS_DBG(VFS_ERROR, "REALFS: LBM init failed");
+				return -1;
+			}
+			return 0;
+		}
+#endif /* CONFIG_REALFS_FLASH_NAND_LBM */
 #if defined(CONFIG_REALFS_FLASH_NOR_MAP)
-		/* Erase-aware (route-B) 512 B map over raw NOR; edev path (uses g_edev). */
-		if (realfs_erasedev_nor_open(&g_edev, off, size, RFS_NOR_MAP_PAGE_SIZE) != 0) {
+		/* Erase-aware (route-B) 512 B map over raw NOR */
+		if (realfs_erasedev_nor_open(&inst->edev, off, size, RFS_NOR_MAP_PAGE_SIZE) != 0) {
 			VFS_DBG(VFS_ERROR, "REALFS: NOR map init failed");
 			return -1;
 		}
-		(void)bdev;
-		(void)for_format;
 		return 0;
 #else
-		(void)for_format;
-		return realfs_bdev_flash_open(bdev, off, size, RFS_BLOCK_SIZE);
+		return realfs_bdev_flash_open(&inst->bdev, off, size, RFS_BLOCK_SIZE);
 #endif
 	}
 #endif
-	(void)for_format;
+	(void)inst;
 	VFS_DBG(VFS_ERROR, "REALFS: unsupported target %d", target);
 	return -1;
 }
@@ -749,7 +997,8 @@ static int realfs_is_edev(int target)
 		return 1;   /* external SPI NAND always uses the erase-aware path */
 	}
 #endif
-	if (target != VFS_TARGET_FLASH_VFS1) {
+#if defined(CONFIG_REALFS_FLASH)
+	if (target != RFS_FLASH_TARGET) {
 		return 0;
 	}
 #if defined(CONFIG_REALFS_FLASH_NAND_LBM)
@@ -760,80 +1009,73 @@ static int realfs_is_edev(int target)
 #if defined(CONFIG_REALFS_FLASH_NOR_MAP)
 	return 1;   /* NOR-map targets have no NAND; edev is always used on flash */
 #endif
+#endif
 	return 0;
 }
-#endif  /* REALFS_EDEV_MODE */
 
-#if defined(REALFS_EDEV_MODE)
 /* Tear down whichever erase-device backend realfs_open_bdev opened for `target`. */
-static void realfs_edev_close(int target)
+static void realfs_edev_close(int target, struct rfs_inst *inst)
 {
 	(void)target;
+	(void)inst;
 #if defined(CONFIG_REALFS_SECOND_FLASH_NAND)
 	if (target == VFS_TARGET_SECOND_FLASH) {
-		realfs_erasedev_lbm_second_close(&g_edev);
+		realfs_erasedev_lbm_second_close(&inst->edev);
 		return;
 	}
 #endif
 #if defined(CONFIG_REALFS_FLASH_NAND_LBM)
 	if (SHOULD_USE_NAND()) {
-		realfs_erasedev_lbm_close(&g_edev);
+		realfs_erasedev_lbm_close(&inst->edev);
 		return;
 	}
 #endif
 #if defined(CONFIG_REALFS_FLASH_NOR_MAP)
-	realfs_erasedev_nor_close(&g_edev);
+	realfs_erasedev_nor_close(&inst->edev);
 #endif
 }
-#endif
+#endif  /* REALFS_EDEV_MODE */
 
-static void realfs_close_bdev(int target, struct realfs_bdev *bdev)
+/* Close a rewritable-block backend (the edev path closes through realfs_edev_close). */
+static void realfs_close_bdev(int target, struct rfs_inst *inst)
 {
-	/* Not called for the external-NAND edev path (see realfs_edev_close); in a
-	 * second-NAND-only build no branch below is compiled, so mark params used. */
 	(void)target;
-	(void)bdev;
+	(void)inst;
 #if defined(VFS_RAM_REALFS)
 	if (target == VFS_TARGET_RAM) {
-		realfs_bdev_ram_close(bdev);		/* frees the RAM disk, clears ram_mount_flag */
+		realfs_bdev_ram_close(&inst->bdev);		/* frees the RAM disk, clears ram_mount_flag */
 		return;
 	}
 #endif
 #if defined(CONFIG_REALFS_SD_MODE)
 	if (target == VFS_TARGET_SD) {
-		realfs_bdev_sd_close(bdev);
+		realfs_bdev_sd_close(&inst->bdev);
 		return;
 	}
 #endif
-#if defined(CONFIG_REALFS_FLASH)
-	if (target == VFS_TARGET_FLASH_VFS1) {
-#if defined(REALFS_EDEV_MODE)
-		if (realfs_is_edev(target)) {
-			realfs_edev_close(target);
-			return;
-		}
-#endif
-		realfs_bdev_flash_close(bdev);
+#if defined(CONFIG_REALFS_FLASH) && !defined(CONFIG_REALFS_FLASH_NOR_MAP)
+	if (target == RFS_FLASH_TARGET) {
+		realfs_bdev_flash_close(&inst->bdev);
 	}
 #endif
 }
 
 static int realfs_vfs_mount(int target)
 {
-	if (realfs_vfs_get_interface(target) < 0) {
+	struct rfs_inst *inst = rfs_get_inst(target);
+	if (!inst) {
 		return -1;
 	}
-	if (realfs_mount_flag) {
-		return target == g_bdev_target ? 0 : -1;
+	if (inst->mounted) {
+		return 0;
 	}
 	rfs_lock_init();
 	rfs_lock();
-	if (realfs_mount_flag) {          /* mounted by another thread while we waited */
-		int ret = target == g_bdev_target ? 0 : -1;
+	if (inst->mounted) {          /* mounted by another thread while we waited */
 		rfs_unlock();
-		return ret;
+		return 0;
 	}
-	if (realfs_open_bdev(target, &g_bdev, 0) != 0) {
+	if (realfs_open_bdev(target, inst) != 0) {
 		rfs_unlock();
 		return -1;
 	}
@@ -841,27 +1083,26 @@ static int realfs_vfs_mount(int target)
 	int rc;
 #if defined(REALFS_EDEV_MODE)
 	if (realfs_is_edev(target)) {
-		rc = realfs_ea_mount(&g_rfs, &g_edev);
+		rc = realfs_ea_mount(&inst->rfs, &inst->edev);
 		if (rc == REALFS_ERR_CORRUPT) {
 			/* Unformatted / no valid superblock: format once and retry, matching
 			 * the auto-format-on-first-mount that littlefs/fatfs do in the VFS
 			 * layer. Only CORRUPT triggers this — an IO error (transient/HW) or
 			 * INVAL (config) must never wipe the device. Reuse the already-open
-			 * edev and held lock; do NOT call realfs_flash_format() here (it
+			 * edev and held lock; do NOT call realfs_format_target() here (it
 			 * re-takes rfs_lock and re-opens the device). */
 			VFS_DBG(VFS_WARNING, "realfs(edev) unformatted; auto-formatting");
-			if (realfs_ea_format(&g_edev, 0) == 0) {
-				rc = realfs_ea_mount(&g_rfs, &g_edev);
+			if (realfs_ea_format(&inst->edev, 0) == 0) {
+				rc = realfs_ea_mount(&inst->rfs, &inst->edev);
 			}
 		}
 		if (rc) {
 			VFS_DBG(VFS_ERROR, "realfs edev mount failed (%d)", rc);
-			realfs_edev_close(target);
+			realfs_edev_close(target, inst);
 			rfs_unlock();
 			return -1;
 		}
-		g_bdev_target = target;
-		realfs_mount_flag = 1;
+		inst->mounted = 1;
 		rfs_unlock();
 		return 0;
 	}
@@ -869,102 +1110,99 @@ static int realfs_vfs_mount(int target)
 #if defined(VFS_RAM_REALFS)
 	if (target == VFS_TARGET_RAM) {
 		/* volatile disk: always start from a fresh format */
-		rc = realfs_format(&g_bdev, 0);
+		rc = realfs_format(&inst->bdev, 0);
 		if (rc == REALFS_ERR_INVAL) {
 			RTK_LOGE("VFS", "ram size invalid\n");
 		}
 		if (rc == 0) {
-			rc = realfs_mount(&g_rfs, &g_bdev);
+			rc = realfs_mount(&inst->rfs, &inst->bdev);
 		}
 		if (rc) {
 			RTK_LOGE("VFS", "ram mkfs fail %d\n", rc);
-			realfs_close_bdev(target, &g_bdev);
+			realfs_close_bdev(target, inst);
 			rfs_unlock();
 			return -1;
 		}
-		g_bdev_target = target;
-		realfs_mount_flag = 1;
+		inst->mounted = 1;
 		ram_mount_flag = 1;
 		rfs_unlock();
 		return 0;
 	}
 #endif
-	rc = realfs_mount(&g_rfs, &g_bdev);
+	rc = realfs_mount(&inst->rfs, &inst->bdev);
 	if (rc == REALFS_ERR_CORRUPT) {
 		/* See the edev branch: auto-format only on CORRUPT (unformatted / no
 		 * valid superblock), reusing the already-open bdev and held lock. */
 		VFS_DBG(VFS_WARNING, "realfs unformatted; auto-formatting");
-		if (realfs_format(&g_bdev, 0) == 0) {
-			rc = realfs_mount(&g_rfs, &g_bdev);
+		if (realfs_format(&inst->bdev, 0) == 0) {
+			rc = realfs_mount(&inst->rfs, &inst->bdev);
 		}
 	}
 	if (rc) {
 		VFS_DBG(VFS_ERROR, "realfs_mount failed (%d)", rc);
-		realfs_close_bdev(target, &g_bdev);
+		realfs_close_bdev(target, inst);
 		rfs_unlock();
 		return -1;
 	}
-	g_bdev_target = target;
-	realfs_mount_flag = 1;
+	inst->mounted = 1;
 	rfs_unlock();
 	return 0;
 }
 
 static int realfs_vfs_unmount(int target)
 {
-	if (realfs_vfs_get_interface(target) < 0) {
+	struct rfs_inst *inst = rfs_get_inst(target);
+	if (!inst) {
 		return -1;
 	}
 	rfs_lock();
-	if (realfs_mount_flag) {
-		if (target != g_bdev_target) {
-			rfs_unlock();
-			return -1;
-		}
+	if (inst->mounted) {
 #if defined(REALFS_EDEV_MODE)
-		if (realfs_is_edev(g_bdev_target)) {
-			realfs_ea_unmount(&g_rfs);
-			realfs_edev_close(g_bdev_target);
-			g_bdev_target = -1;
-			realfs_mount_flag = 0;
+		if (realfs_is_edev(target)) {
+			realfs_ea_unmount(&inst->rfs);
+			realfs_edev_close(target, inst);
+			inst->mounted = 0;
 			rfs_unlock();
 			return 0;
 		}
 #endif
-		realfs_unmount(&g_rfs);
-		realfs_close_bdev(g_bdev_target, &g_bdev);
-		g_bdev_target = -1;
-		realfs_mount_flag = 0;
+		realfs_unmount(&inst->rfs);
+		realfs_close_bdev(target, inst);
+		inst->mounted = 0;
 	}
 	rfs_unlock();
 	return 0;
 }
 
 #if defined(CONFIG_REALFS_SD_MODE) || defined(CONFIG_REALFS_FLASH)
-/* Format the device behind `target` (VFS_TARGET_SD / VFS_TARGET_FLASH_VFS1). */
+/* Format the device behind `target` (VFS_TARGET_SD / on-chip flash target). */
 static int realfs_format_target(int target, unsigned int hash_buckets)
 {
+	struct rfs_inst *inst = rfs_get_inst(target);
+	if (!inst) {
+		return -1;
+	}
 	rfs_lock_init();
 	rfs_lock();
-	if (realfs_mount_flag) {
+	if (inst->mounted) {
 		VFS_DBG(VFS_ERROR, "unmount REALFS before formatting");
 		rfs_unlock();
 		return -1;
 	}
-	if (realfs_open_bdev(target, &g_bdev, 1) != 0) {
+	if (realfs_open_bdev(target, inst) != 0) {
 		rfs_unlock();
 		return -1;
 	}
 #if defined(REALFS_EDEV_MODE)
 	if (realfs_is_edev(target)) {
-		int rc = realfs_ea_format(&g_edev, (uint32_t)hash_buckets);
-		realfs_edev_close(target);
+		int rc = realfs_ea_format(&inst->edev, (uint32_t)hash_buckets);
+		realfs_edev_close(target, inst);
 		rfs_unlock();
 		return rc ? -1 : 0;
 	}
 #endif
-	int rc = realfs_format(&g_bdev, hash_buckets);
-	realfs_close_bdev(target, &g_bdev);
+	int rc = realfs_format(&inst->bdev, hash_buckets);
+	realfs_close_bdev(target, inst);
 	rfs_unlock();
 	return rc ? -1 : 0;
 }
@@ -980,7 +1218,7 @@ int realfs_sd_format(unsigned int hash_buckets)
 #if defined(CONFIG_REALFS_FLASH)
 int realfs_flash_format(unsigned int hash_buckets)
 {
-	return realfs_format_target(VFS_TARGET_FLASH_VFS1, hash_buckets);
+	return realfs_format_target(RFS_FLASH_TARGET, hash_buckets);
 }
 #endif
 
@@ -989,44 +1227,60 @@ int realfs_flash_format(unsigned int hash_buckets)
  * with realfs_printf_t (int-returning, same varargs); cast at the call site. */
 #define REALFS_DBG_PF  ((realfs_printf_t)DiagPrintf)
 
+/* The dump / check helpers run on the shared erase-aware scratch buffers, so they take the same lock as every other
+ * entry (it also keeps the instance from being unmounted under them). They print a lot, so the lock is held for a while. */
 void realfs_vfs_dump(void)
 {
-	if (!realfs_mount_flag) {
+	rfs_lock();
+	struct rfs_inst *inst = rfs_primary();
+	if (!inst) {
+		rfs_unlock();
 		DiagPrintf("REALFS not mounted\r\n");
 		return;
 	}
-	realfs_dump_all(&g_rfs, REALFS_DBG_PF);
+	realfs_dump_all(&inst->rfs, REALFS_DBG_PF);
+	rfs_unlock();
 }
 
 int realfs_vfs_check(void)
 {
-	if (!realfs_mount_flag) {
+	rfs_lock();
+	struct rfs_inst *inst = rfs_primary();
+	if (!inst) {
+		rfs_unlock();
 		DiagPrintf("REALFS not mounted\r\n");
 		return -1;
 	}
-	return realfs_check(&g_rfs, REALFS_DBG_PF);
+	int rc = realfs_check(&inst->rfs, REALFS_DBG_PF);
+	rfs_unlock();
+	return rc;
 }
 #endif /* REALFS_ENABLE_DEBUG */
 
 #if defined(REALFS_EDEV_MODE)
 /* Erase-aware segment/GC accounting dump (NAND-LBM or NOR-map) -- available
  * regardless of REALFS_ENABLE_DEBUG so benchmark examples (fs_gc) can print
- * allocator state on ENOSPC. */
+ * allocator state on ENOSPC. Acts on the first mounted instance. */
 void realfs_vfs_ea_dump(void)
 {
-	if (!realfs_mount_flag) {
+	rfs_lock();
+	struct rfs_inst *inst = rfs_primary();
+	if (!inst) {
+		rfs_unlock();
 		DiagPrintf("REALFS not mounted\r\n");
 		return;
 	}
-	realfs_ea_dump(&g_rfs, (int (*)(const char *, ...))DiagPrintf);
+	realfs_ea_dump(&inst->rfs, (int (*)(const char *, ...))DiagPrintf);
+	rfs_unlock();
 }
 
 uint32_t realfs_vfs_ea_free_segs(void)
 {
-	if (!realfs_mount_flag || !g_rfs.edev) {
+	struct rfs_inst *inst = rfs_primary();
+	if (!inst || !inst->rfs.edev) {
 		return 0;
 	}
-	return g_rfs.ea_free_segs;
+	return inst->rfs.ea_free_segs;
 }
 #endif
 

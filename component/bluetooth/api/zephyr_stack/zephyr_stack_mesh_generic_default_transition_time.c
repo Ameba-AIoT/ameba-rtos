@@ -163,7 +163,7 @@ static int generic_default_transition_time_cli_status(const struct bt_mesh_model
 	(void)model;
 	if (buf->len) {
 		rtk_bt_mesh_generic_transition_time_t *time = (rtk_bt_mesh_generic_transition_time_t *)buf->data;
-		rtk_bt_mesh_generic_transition_time_client_status_t status;
+		rtk_bt_mesh_generic_transition_time_client_status_t status = {};
 		status.src = ctx->addr;
 		status.trans_time = *time;
 		rtk_bt_evt_t *p_evt = NULL;

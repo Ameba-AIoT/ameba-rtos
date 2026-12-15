@@ -203,13 +203,13 @@ ameba_list_append(private_sources
 ameba_list_append(private_sources
 	hw_alt/rtk_psa_hash.c
 	hw_alt/rtk_psa_cipher.c
-	hw_alt/rtk_psa_aead.c
 	hw_alt/rtk_psa_ecc_common.c
 	hw_alt/rtk_psa_ecdsa.c
 	hw_alt/rtk_psa_ecdh.c
-	hw_alt/rtk_psa_mac.c
 	hw_alt/rtk_pke_bignum.c
 )
+# amebagreen2 has no AES-GCM/CCM engine API (RTK_PSA_AEAD_DRIVER off)
+ameba_list_append_ifnot(CONFIG_AMEBAGREEN2 private_sources hw_alt/rtk_psa_aead.c)
 
 # Component private part, user config end
 #------------------------------#

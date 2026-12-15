@@ -66,6 +66,10 @@
 extern unsigned char get_bridge_portnum(void);
 #endif
 
+#if defined(CONFIG_LWIP_USB_ETHERNET)
+#include "usb_eth_adapter.h"
+#endif
+
 static const char *const TAG = "NETIF-ADP";
 
 #define NETIF_ADAPT_DEBUG		0
@@ -82,11 +86,14 @@ extern int eth_send(struct pbuf * p);
 #endif
 
 #if defined(CONFIG_LWIP_USB_ETHERNET)
-static rtos_mutex_t usb_eth_tx_mutex;
+static rtos_mutex_t netif_adapter_usb_eth_tx_mutex;
 static u8 TX_BUFFER[MAX_BUFFER_SIZE] __attribute__((aligned(CACHE_LINE_SIZE)));
 static u8 RX_BUFFER[MAX_BUFFER_SIZE];
 
-extern int usb_ethernet_transmit(u8 *buf, u32 len, u8 block); //tx
+/* RX of the USB netif, registered with the adapter once the netif exists */
+static const usb_eth_netif_cb_t netif_adapter_usb_eth_cb = {
+	.received = netif_adapter_usb_eth_recv,
+};
 #endif
 
 /**
@@ -231,9 +238,9 @@ static err_t low_level_output_usb_eth(struct netif *netif, struct pbuf *p)
 		size += q->len;
 	}
 
-	rtos_mutex_take(usb_eth_tx_mutex, MUTEX_WAIT_TIMEOUT);
-	ret = usb_ethernet_transmit(TX_BUFFER, size, 1);
-	rtos_mutex_give(usb_eth_tx_mutex);
+	rtos_mutex_take(netif_adapter_usb_eth_tx_mutex, MUTEX_WAIT_TIMEOUT);
+	ret = usb_eth_transmit(TX_BUFFER, size, 1);
+	rtos_mutex_give(netif_adapter_usb_eth_tx_mutex);
 
 	if (ret != 0) {
 		NETIF_ADAPT_LOG("%s err %d\n", __func__, ret);
@@ -241,21 +248,6 @@ static err_t low_level_output_usb_eth(struct netif *netif, struct pbuf *p)
 	}
 
 	return ERR_OK;
-}
-
-void rltk_usb_eth_init(void)
-{
-	if(usb_eth_tx_mutex == NULL) {
-		rtos_mutex_create(&usb_eth_tx_mutex);
-	}
-}
-
-void rltk_usb_eth_deinit(void)
-{
-	if(usb_eth_tx_mutex) {
-		rtos_mutex_delete(usb_eth_tx_mutex);
-		usb_eth_tx_mutex = NULL;
-	}
 }
 
 static void rltk_usb_eth_recv(struct eth_drv_sg *sg_list, int sg_len)
@@ -490,6 +482,14 @@ err_t netif_adapter_init(struct netif *netif)
 #if defined(CONFIG_LWIP_USB_ETHERNET)
 	if (netif_idx == NETIF_USB_ETH_INDEX) {
 		netif->linkoutput = low_level_output_usb_eth;
+		/* Created with the netif, which lives for the whole run, and never deleted: a USB app may come
+		   and go, the TX path of the netif stays */
+		if (netif_adapter_usb_eth_tx_mutex == NULL) {
+			rtos_mutex_create(&netif_adapter_usb_eth_tx_mutex);
+		}
+		if (usb_eth_netif_register(&netif_adapter_usb_eth_cb) != RTK_SUCCESS) {
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth netif register fail\n");
+		}
 	} else
 #endif
 #if defined(CONFIG_LWIP_ETHERNET)

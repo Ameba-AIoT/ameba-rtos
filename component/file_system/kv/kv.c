@@ -5,15 +5,13 @@
 /////////////////////////////////////////////////
 
 #include "platform_autoconf.h"
+#include <string.h>
+#include "os_wrapper.h"
 #include "kv.h"
 
-#if defined(CONFIG_VFS_ENABLED) && defined(CONFIG_VFS1_LITTLEFS)
+#if defined(CONFIG_VFS_ENABLED)
 #include "vfs.h"
-#ifdef CONFIG_VFS_FATFS_INCLUDED
-#include "ff.h"
-#endif
 #include "diag.h"
-#include "littlefs_adapter.h"
 
 int kv_init_done = 0;
 
@@ -28,25 +26,21 @@ int vfs_kv_init(void)
 		goto exit;
 	}
 
-	if (lfs_mount_flag != 1) {
-		VFS_DBG(VFS_ERROR, "KV init fail");
-		goto exit;
-	}
-
-	prefix = vfs_get_prefix(VFS_TARGET_FLASH_VFS1);
+	prefix = vfs_get_prefix(VFS_TARGET_FLASH_VFS1);   /* NULL unless VFS1 is mounted */
 	if (prefix == NULL) {
 		goto exit;
 	}
 
 	DiagSnPrintf(path, MAX_KEY_LENGTH + 1, "%s:KV", prefix);
 	ret = mkdir(path, 0);
-	if (ret == LFS_ERR_EXIST
-#ifdef CONFIG_VFS_FATFS_INCLUDED
-		|| ret == -FR_EXIST
-#endif
-	   ) {
-		VFS_DBG(VFS_INFO, "KV dir already exist");
-		ret = 0;
+	if (ret != 0) {
+		/* "already exists" has a different code on every backend: treat it as success if the dir can be opened */
+		void *dir = opendir(path);
+		if (dir) {
+			closedir(dir);
+			VFS_DBG(VFS_INFO, "KV dir already exist");
+			ret = 0;
+		}
 	}
 
 exit:
@@ -78,8 +72,8 @@ int32_t rt_kv_set(const char *key, const void *val, int32_t len)
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limit exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limit exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -99,7 +93,11 @@ int32_t rt_kv_set(const char *key, const void *val, int32_t len)
 	if (res != len) {
 		VFS_DBG(VFS_ERROR, "fwrite failed,err is %d!!", res);
 	}
-	fclose(finfo);
+	/* fclose is the commit point on REALFS (and syncs on littlefs): a failure means the data is not stored */
+	if (fclose(finfo) < 0) {
+		VFS_DBG(VFS_ERROR, "fclose failed");
+		res = -1;
+	}
 
 exit:
 	if (path) {
@@ -126,8 +124,8 @@ int32_t rt_kv_set_offset(const char *key, const void *val, int32_t len, int32_t 
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limit exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limit exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -159,7 +157,11 @@ int32_t rt_kv_set_offset(const char *key, const void *val, int32_t len, int32_t 
 	if (res != len) {
 		VFS_DBG(VFS_ERROR, "fwrite failed,err is %d!!", res);
 	}
-	fclose(finfo);
+	/* fclose is the commit point on REALFS (and syncs on littlefs): a failure means the data is not stored */
+	if (fclose(finfo) < 0) {
+		VFS_DBG(VFS_ERROR, "fclose failed");
+		res = -1;
+	}
 
 exit:
 	if (path) {
@@ -185,8 +187,8 @@ int32_t rt_kv_get(const char *key, void *buffer, int32_t len)
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -232,8 +234,8 @@ int32_t rt_kv_get_offset(const char *key, void *buffer, int32_t len, int32_t off
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -293,8 +295,8 @@ int32_t rt_kv_size(const char *key)
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -339,8 +341,8 @@ int32_t rt_kv_delete(const char *key)
 		goto exit;
 	}
 
-	if (strlen(key) > MAX_KEY_LENGTH - 3) {
-		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", MAX_KEY_LENGTH - 3);
+	if (strlen(key) > KV_KEY_MAX_LEN) {
+		VFS_DBG(VFS_ERROR, "key len limite exceed, max len is %d", KV_KEY_MAX_LEN);
 		goto exit;
 	}
 
@@ -431,7 +433,7 @@ exit:
 	return ret;
 }
 
-#else /* No LittleFS on VFS1: VFS disabled in menuconfig, every KV op fails */
+#else /* VFS disabled in menuconfig, every KV op fails */
 
 /* atcmd_service.c checks this directly; keep it "not initialized" */
 int kv_init_done = -1;
@@ -504,4 +506,4 @@ int rt_kv_list(char *buf, int32_t len)
 	return -1;
 }
 
-#endif /* CONFIG_VFS_ENABLED && CONFIG_VFS1_LITTLEFS */
+#endif /* CONFIG_VFS_ENABLED */

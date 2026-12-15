@@ -10,9 +10,9 @@
  *          its status register only reports engine faults. Feeding an invalid
  *          point to a scalar multiplication with a secret scalar is an
  *          invalid-curve attack that can leak the private key, so the peer
- *          point is validated with mbedtls_ecp_check_pubkey() before it ever
- *          reaches the engine. This mirrors what the software path gets for
- *          free via mbedtls_psa_ecp_load_representation().
+ *          point is validated (public psa_import_key() of the point) before it
+ *          ever reaches the engine. This is the same check the software path
+ *          runs when it loads the peer key.
  *
  * @note    Endianness: PSA passes the private scalar and the peer coordinates
  *          as big-endian byte strings while the engine expects little-endian,
@@ -33,43 +33,39 @@
  * *****************************************************************************
  */
 
-/* psa_crypto_ecp.h exposes mbedtls_ecp_keypair members and check_pubkey under
- * MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS. */
-#define MBEDTLS_ALLOW_PRIVATE_ACCESS
-
+/* Only public interfaces are used: psa/crypto.h for the peer-key check and the PKE ROM API for the point
+ * multiplication. No MBEDTLS_ALLOW_PRIVATE_ACCESS, no PSA core / builtin ECP headers. */
 #include "rtk_psa_ecdh.h"
 #include "rtk_psa_ecc_common.h"
 #include "rtk_psa_error.h"
 
-#include "psa_crypto_core.h"
-#include "psa_crypto_ecp.h"
-#include "mbedtls/platform.h"
+#include "mbedtls/platform_util.h"
 
 #include <string.h>
 
-/* Reject the peer point unless it is a valid uncompressed point on the curve.
- * mbedtls_psa_ecp_load_representation() parses and range-checks it, then
- * mbedtls_ecp_check_pubkey() confirms it satisfies the curve equation and is
- * not the point at infinity. */
+/* Reject the peer point unless it is a valid uncompressed point on the curve. psa_import_key() of an ECC public
+ * key checks the encoding, the coordinate range, the curve equation and that the point is not the identity
+ * (the same checks the builtin ECDH runs). The PSA core does not hold its key-store mutex while it calls a
+ * driver, so calling back into the public API here is allowed. */
 static psa_status_t rtk_ecdh_check_peer(psa_key_type_t our_type, size_t bits,
 										const uint8_t *peer_key, size_t peer_key_length)
 {
-	mbedtls_ecp_keypair *their_key = NULL;
-	psa_key_type_t peer_type =
-		PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_KEY_TYPE_ECC_GET_FAMILY(our_type));
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	mbedtls_svc_key_id_t id = MBEDTLS_SVC_KEY_ID_INIT;
 	psa_status_t status;
 
-	status = mbedtls_psa_ecp_load_representation(peer_type, bits,
-			 peer_key, peer_key_length,
-			 &their_key);
-	if (status == PSA_SUCCESS) {
-		status = mbedtls_to_psa_error(
-					 mbedtls_ecp_check_pubkey(&their_key->grp, &their_key->Q));
+	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_KEY_TYPE_ECC_GET_FAMILY(our_type)));
+	psa_set_key_bits(&attr, bits);
+	status = psa_import_key(&attr, peer_key, peer_key_length, &id);
+	psa_reset_key_attributes(&attr);
+	if (status == PSA_ERROR_INVALID_ARGUMENT) {
+		return PSA_ERROR_INVALID_ARGUMENT;   /* not a valid point on the curve */
 	}
-
-	mbedtls_ecp_keypair_free(their_key);
-	mbedtls_free(their_key);
-	return status;
+	if (status != PSA_SUCCESS) {
+		/* e.g. no free key slot: let the PSA core run the software ECDH, which validates the point itself */
+		return PSA_ERROR_NOT_SUPPORTED;
+	}
+	return psa_destroy_key(id);
 }
 
 psa_status_t rtk_transparent_key_agreement(

@@ -462,12 +462,17 @@ end:
 }
 #endif
 
-ATCMD_APONLY_TABLE_DATA_SECTION
-const log_item_t at_sys_items[] = {
 #ifndef CONFIG_INIC_NO_FLASH
+/* This file is AP-only and these two stay in the shrink MP image, so use the common section macro */
+ATCMD_TABLE_DATA_SECTION
+const log_item_t at_sys_ota_items[] = {
 	{"+OTACLEAR", at_otaclear},
 	{"+OTARECOVER", at_otarecover},
+};
 #endif
+
+ATCMD_APONLY_TABLE_DATA_SECTION
+const log_item_t at_sys_items[] = {
 	{"+TEST", at_test},
 	{"+LIST", at_list},
 #ifdef CONFIG_MP_INCLUDED
@@ -483,6 +488,13 @@ void print_system_at(void)
 {
 	int index;
 	int cmd_len = 0;
+
+#ifndef CONFIG_INIC_NO_FLASH
+	cmd_len = sizeof(at_sys_ota_items) / sizeof(at_sys_ota_items[0]);
+	for (index = 0; index < cmd_len; index++) {
+		at_printf("AT%s\r\n", at_sys_ota_items[index].log_cmd);
+	}
+#endif
 
 	cmd_len = sizeof(at_sys_items) / sizeof(at_sys_items[0]);
 	for (index = 0; index < cmd_len; index++) {

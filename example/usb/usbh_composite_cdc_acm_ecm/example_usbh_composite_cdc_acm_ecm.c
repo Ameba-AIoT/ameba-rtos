@@ -16,6 +16,7 @@
 #include "usbh_cdc_ecm.h"
 #include "atcmd_service.h"
 #include "usb_app.h"
+#include "usb_eth_adapter.h"
 #include "example_usbh_composite_cdc_acm_ecm.h"
 
 /* Private defines -----------------------------------------------------------*/
@@ -165,6 +166,7 @@ typedef struct {
 
 /* Private function prototypes -----------------------------------------------*/
 
+static int composite_eth_transmit(const u8 *buf, u32 len, u8 block);
 static int composite_cmd(u16 argc, char *argv[]);
 static void composite_atcmd(u16 argc, char **argv);
 static int composite_hotplug_test(void);
@@ -186,6 +188,11 @@ static int composite_set_vbus(usb_host_t *host, u8 on);
 /* Private variables ---------------------------------------------------------*/
 
 static const char *const TAG = "COMP";
+
+/* TX of the lwIP USB netif, registered with the adapter while the app runs */
+static const usb_eth_func_ops_t composite_eth_ops = {
+	.transmit = composite_eth_transmit,
+};
 
 #if USBH_COMP_ENABLE_USER_SET_DONGLE_MAC
 static const u16 composite_ecm_led_color[1] = {0x1122};
@@ -1795,7 +1802,7 @@ static int composite_dongle_diag_cmd(void)
   */
 static void composite_ecm_received(u8 *buf, u32 len)
 {
-	netif_adapter_usb_eth_recv(buf, len);
+	usb_eth_receive(buf, len);
 }
 
 #if USBH_COMP_GPIO_POWER_CTRL
@@ -2196,6 +2203,7 @@ static int composite_teardown_all(u32 workers)
 	}
 	composite_workers = 0U;
 	composite_net_busy = 0U;
+	usb_eth_func_unregister(&composite_eth_ops);
 	usb_app_ctx_end(&composite_app);
 
 	return RTK_SUCCESS;
@@ -2248,6 +2256,13 @@ static void example_usbh_composite_link_change_thread(void *param)
 		/* Park while USB stack is being torn down / re-initialized. Once
 		 * in_detach clears, the next iteration re-queries ECM state. */
 		if (dongle_ctx.in_detach != 0) {
+			if (ethernet_unplug >= ETH_STATUS_INIT) {
+				/* The dongle left while linked: hand the default route back to the STA, as in
+				   the link -> unlink branch below, which is not reached once in_detach is set */
+				netifapi_netif_set_default(pnetif_sta);
+				netifapi_netif_set_link_down(pnetif_usb_eth);
+				RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink (detach)\n");
+			}
 			ethernet_unplug = ETH_STATUS_IDLE;
 			rtos_time_delay_ms(500);
 			continue;
@@ -2320,6 +2335,7 @@ static void example_usbh_composite_link_change_thread(void *param)
 		} else if ((supported != 0U) && !link_is_up && (ethernet_unplug >= ETH_STATUS_INIT)) {  /* link -> unlink */
 			ethernet_unplug = ETH_STATUS_DEINIT;
 			netifapi_netif_set_default(pnetif_sta);
+			netifapi_netif_set_link_down(pnetif_usb_eth);
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink\n");
 		} else {
 			if (!link_is_up && (++link_down_log_cnt % 10 == 1)) {
@@ -2401,6 +2417,9 @@ static void example_usbh_composite_hotplug_thread(void *param)
 			composite_keep_stack = 0U;
 			dongle_ctx.in_detach = 1;
 			composite_stack_ready = 0U;
+			/* Drop the vendor state of the previous session (ip_ready, cereg_ready, ...), so the
+			   diag asks the dongle again; in_detach is not cleared and keeps the readers parked */
+			memset((void *)&dongle_ctx, 0, offsetof(dongle_ctx_t, vid));
 			if (composite_bring_up() != RTK_SUCCESS) {
 				if (composite_app.quit != 0U) {
 					break;
@@ -2448,7 +2467,7 @@ static void example_usbh_composite_hotplug_thread(void *param)
 
 /* Exported functions --------------------------------------------------------*/
 
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
+static int composite_eth_transmit(const u8 *buf, u32 len, u8 block)
 {
 	int ret;
 
@@ -2488,6 +2507,7 @@ static int composite_start(void)
 		ret = rtos_mutex_create(&composite_acm_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create acm mutex fail\n");
+			usb_eth_func_unregister(&composite_eth_ops);
 			usb_app_ctx_end(&composite_app);
 			return ret;
 		}
@@ -2496,6 +2516,7 @@ static int composite_start(void)
 		ret = rtos_mutex_create(&composite_ecm_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create ecm mutex fail\n");
+			usb_eth_func_unregister(&composite_eth_ops);
 			usb_app_ctx_end(&composite_app);
 			return ret;
 		}
@@ -2504,12 +2525,18 @@ static int composite_start(void)
 		ret = rtos_mutex_create(&composite_at_tx_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create at tx mutex fail\n");
+			usb_eth_func_unregister(&composite_eth_ops);
 			usb_app_ctx_end(&composite_app);
 			return ret;
 		}
 	}
 
-	rltk_usb_eth_init();
+	/* The lwIP USB netif sends through this app from here on, refused while another network app runs */
+	ret = usb_eth_func_register(&composite_eth_ops);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
+		goto exit_stop;
+	}
 
 #if USBH_COMP_GPIO_POWER_CTRL
 	composite_gpio_init();
@@ -2588,10 +2615,6 @@ exit_stop:
 	} else if (usb_app_ctx_wait_idle(&composite_app) != RTK_SUCCESS) {
 		return -RTK_ERR_TIMEOUT;
 	}
-#ifndef USB_APP_AGGREGATE
-	/* Not in the usb_drd image: another app may hold usb_eth_tx_mutex there */
-	rltk_usb_eth_deinit();
-#endif
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH ACM+ECM comp demo aborted\n");
 
 	return ret;

@@ -53,4 +53,7 @@ ifeq ($(CONFIG_WHC_CMD_PATH), y)
             ../whc_host_cmd_path_tx.o
 endif
 
+include $(src)/../usrcfg/Kbuild
+whc_spi-$(CONFIG_WHC_HCI_SPI) += $(addprefix ../usrcfg/, $(USRCFG_OBJS))
+
 obj-m += whc_spi.o

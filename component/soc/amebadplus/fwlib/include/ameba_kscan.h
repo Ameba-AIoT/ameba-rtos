@@ -81,7 +81,7 @@
 #define KS_FIFO_TH_LEVEL(x)                       (((u32)((x) & 0x0000000F) << 16))
 #define KS_GET_FIFO_TH_LEVEL(x)                   ((u32)(((x >> 16) & 0x0000000F)))
 #define KS_BIT_FIFO_OV_CTRL                       ((u32)0x00000001 << 1)          /*!<R/W 0x0  FIFO overflow control 0x0: rejects the new scan data when FIFO is full 0x1: discard the oldest scan data when FIFO is full */
-#define KS_BIT_FIFO_CLR                           ((u32)0x00000001 << 0)          /*!<WA0 0x0  Write 1to clear FIFO data */
+#define KS_BIT_FIFO_CLR                           ((u32)0x00000001 << 0)          /*!<WA0 0x0  Write 1 to clear FIFO data */
 /** @} */
 
 /** @defgroup KS_COL_CFG
@@ -191,7 +191,7 @@
  * @brief Key-Scan Stuck Configuration Register
  * @{
  **/
-#define KS_BIT_AUTO_CHECK_STUCK_ENABLE            ((u32)0x00000001 << 31)          /*!<R/W 0x0  Enable auto check stuck or not *0x1: Key-Scan auto chek stuck enabled. *0x0: Key-Scan auto check stuck disabled. */
+#define KS_BIT_AUTO_CHECK_STUCK_ENABLE            ((u32)0x00000001 << 31)          /*!<R/W 0x0  Enable auto check stuck or not *0x1: Key-Scan auto check stuck enabled. *0x0: Key-Scan auto check stuck disabled. */
 #define KS_MASK_STUCK_TIME_THRESHOLD              ((u32)0x7FFFFFFF << 0)          /*!<R/W 0x7FFFFFFF  When the threshold is exceeded, it is considered to be stuck event or release stuck key, this counter is in scan clk. */
 #define KS_STUCK_TIME_THRESHOLD(x)                (((u32)((x) & 0x7FFFFFFF) << 0))
 #define KS_GET_STUCK_TIME_THRESHOLD(x)            ((u32)(((x >> 0) & 0x7FFFFFFF)))
@@ -201,7 +201,7 @@
  * @brief Key-Scan Stuck Configuration Register 1
  * @{
  **/
-#define KS_MASK_ROW_DEFAULT_STATUS                ((u32)0x000000FF << 0)          /*!<R/W 0xFF  Keyboard row default status: *0b11111111: No key row is stucked *0b11111110: Key row 0 is stucked *0b11111101: Key row 1 is stucked *0b11111100: Key row 0 and column 1 are stucked *0b11111011: Key row 2 is stucked … */
+#define KS_MASK_ROW_DEFAULT_STATUS                ((u32)0x000000FF << 0)          /*!<R/W 0xFF  Keyboard row default status: *0b11111111: No key row is stucked *0b11111110: Key row 0 is stucked *0b11111101: Key row 1 is stucked *0b11111100: Key row 0 and row 1 are stucked *0b11111011: Key row 2 is stucked … */
 #define KS_ROW_DEFAULT_STATUS(x)                  (((u32)((x) & 0x000000FF) << 0))
 #define KS_GET_ROW_DEFAULT_STATUS(x)              ((u32)(((x >> 0) & 0x000000FF)))
 /** @} */
@@ -223,7 +223,7 @@
  * @brief Key-Scan Status Register 1
  * @{
  **/
-#define KS_MASK_KEY_STATUS1                       ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  Each bit means the corresponding key's stuck state *0x1: key stucked *0x0: key unstucked Corresponding: key_status1[7:0] - row0[7:0] key_status1[15:8] - row1[7:0] key_status1[13:16] - row2[7:0] key_status1[31:24] - row3[7:0] */
+#define KS_MASK_KEY_STATUS1                       ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  Each bit means the corresponding key's stuck state *0x1: key stucked *0x0: key unstucked Corresponding: key_status1[7:0] - row0[7:0] key_status1[15:8] - row1[7:0] key_status1[23:16] - row2[7:0] key_status1[31:24] - row3[7:0] */
 #define KS_KEY_STATUS1(x)                         (((u32)((x) & 0xFFFFFFFF) << 0))
 #define KS_GET_KEY_STATUS1(x)                     ((u32)(((x >> 0) & 0xFFFFFFFF)))
 /** @} */
@@ -232,7 +232,7 @@
  * @brief Key-Scan Status Register 2
  * @{
  **/
-#define KS_MASK_KEY_STATUS2                       ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  Each bit means the corresponding key's stuck state *0x1: key stucked *0x0: key unstucked Corresponding: key_status2[7:0] - row4[7:0] key_status2[15:8] - row5[7:0] key_status2[13:16] - row6[7:0] key_status2[31:24] - row7[7:0] */
+#define KS_MASK_KEY_STATUS2                       ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  Each bit means the corresponding key's stuck state *0x1: key stucked *0x0: key unstucked Corresponding: key_status2[7:0] - row4[7:0] key_status2[15:8] - row5[7:0] key_status2[23:16] - row6[7:0] key_status2[31:24] - row7[7:0] */
 #define KS_KEY_STATUS2(x)                         (((u32)((x) & 0xFFFFFFFF) << 0))
 #define KS_GET_KEY_STATUS2(x)                     ((u32)(((x >> 0) & 0xFFFFFFFF)))
 /** @} */

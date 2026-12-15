@@ -170,7 +170,14 @@ static uint8_t pa_data[] = {
 	0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0, 0xe0,
 	0xf0,
 };
-static rtk_bt_le_pa_param_t pa_param = {0, 64, 80, RTK_BT_LE_PA_ADV_PROP_INCLUDE_TX_POWER, (uint8_t *)pa_data, sizeof(pa_data)};
+static rtk_bt_le_pa_param_t pa_param = {
+	.adv_handle = 0,
+	.pa_interval_min = 64,
+	.pa_interval_max = 80,
+	.pa_prop = RTK_BT_LE_PA_ADV_PROP_INCLUDE_TX_POWER,
+	.pa_data = (uint8_t *)pa_data,
+	.pa_len = sizeof(pa_data),
+};
 #endif
 
 static cte_antenna_t cte_conn_antenna = {

@@ -2049,6 +2049,66 @@ int realfs_delete(struct realfs *fs, const char *path)
 	return rc;
 }
 
+/* Enumeration (always built: the VFS adapter lists directories with it). */
+static void dbg_name(const uint8_t *inode, char *out, uint32_t cap)
+{
+	uint32_t n = ld16(inode, IN_NAME_LEN);
+	if (n > cap - 1) {
+		n = cap - 1;
+	}
+	memcpy(out, inode + IN_HEADER, n);
+	out[n] = '\0';
+}
+
+int realfs_foreach(struct realfs *fs, realfs_iter_cb cb, void *user)
+{
+	if (!fs || !cb) {
+		return REALFS_ERR_INVAL;
+	}
+	char namebuf[REALFS_MAX_NAME + 1];
+	int count = 0;
+	for (uint32_t bi = 0; bi < fs->hash_buckets; bi++) {
+		uint32_t blk = fs->bucket_map[bi];
+		while (blk != REALFS_BLOCK_EMPTY) {
+			if (rd1(fs, blk, fs->io_buf)) {
+				return REALFS_ERR_IO;
+			}
+			if (!bk_valid(fs->io_buf, fs->bs)) {
+				return REALFS_ERR_CORRUPT;
+			}
+			uint32_t ec  = bk_entry_count(fs->io_buf);
+			uint32_t ovf = bk_overflow(fs->io_buf, fs->bs);
+			for (uint32_t e = 0; e < ec; e++) {
+				/* Re-read the bucket block: the callback may have used the
+				 * shared scratch buffers (e.g. realfs_open) since last entry. */
+				if (rd1(fs, blk, fs->io_buf)) {
+					return REALFS_ERR_IO;
+				}
+				uint32_t inblk = bk_entry_inode(fs->io_buf, e);
+				if (rd1(fs, inblk, fs->io_buf2)) {
+					return REALFS_ERR_IO;
+				}
+				struct inode_info ii;
+				if (inode_parse(fs->io_buf2, &ii)) {
+					return REALFS_ERR_CORRUPT;
+				}
+				dbg_name(fs->io_buf2, namebuf, sizeof(namebuf));
+				struct realfs_dirent ent;
+				ent.name         = namebuf;
+				ent.size         = ii.file_size;
+				ent.extent_count = ii.extent_count;
+				ent.inode_block  = inblk;
+				count++;
+				if (cb(&ent, user)) {
+					return count;
+				}
+			}
+			blk = ovf;
+		}
+	}
+	return count;
+}
+
 /* ========================================================================= */
 /* Debug / inspection helpers (compiled only when REALFS_ENABLE_DEBUG).      */
 /*                                                                            */
@@ -2060,15 +2120,6 @@ int realfs_delete(struct realfs *fs, const char *path)
 /* ========================================================================= */
 #ifdef REALFS_ENABLE_DEBUG
 
-static void dbg_name(const uint8_t *inode, char *out, uint32_t cap)
-{
-	uint32_t n = ld16(inode, IN_NAME_LEN);
-	if (n > cap - 1) {
-		n = cap - 1;
-	}
-	memcpy(out, inode + IN_HEADER, n);
-	out[n] = '\0';
-}
 
 void realfs_dump_super(struct realfs *fs, realfs_printf_t pf)
 {
@@ -2188,54 +2239,6 @@ void realfs_dump_files(struct realfs *fs, realfs_printf_t pf)
 	pf("  total files: %u\r\n", (unsigned)total);
 }
 
-int realfs_foreach(struct realfs *fs, realfs_iter_cb cb, void *user)
-{
-	if (!fs || !cb) {
-		return REALFS_ERR_INVAL;
-	}
-	char namebuf[REALFS_MAX_NAME + 1];
-	int count = 0;
-	for (uint32_t bi = 0; bi < fs->hash_buckets; bi++) {
-		uint32_t blk = fs->bucket_map[bi];
-		while (blk != REALFS_BLOCK_EMPTY) {
-			if (rd1(fs, blk, fs->io_buf)) {
-				return REALFS_ERR_IO;
-			}
-			if (!bk_valid(fs->io_buf, fs->bs)) {
-				return REALFS_ERR_CORRUPT;
-			}
-			uint32_t ec  = bk_entry_count(fs->io_buf);
-			uint32_t ovf = bk_overflow(fs->io_buf, fs->bs);
-			for (uint32_t e = 0; e < ec; e++) {
-				/* Re-read the bucket block: the callback may have used the
-				 * shared scratch buffers (e.g. realfs_open) since last entry. */
-				if (rd1(fs, blk, fs->io_buf)) {
-					return REALFS_ERR_IO;
-				}
-				uint32_t inblk = bk_entry_inode(fs->io_buf, e);
-				if (rd1(fs, inblk, fs->io_buf2)) {
-					return REALFS_ERR_IO;
-				}
-				struct inode_info ii;
-				if (inode_parse(fs->io_buf2, &ii)) {
-					return REALFS_ERR_CORRUPT;
-				}
-				dbg_name(fs->io_buf2, namebuf, sizeof(namebuf));
-				struct realfs_dirent ent;
-				ent.name         = namebuf;
-				ent.size         = ii.file_size;
-				ent.extent_count = ii.extent_count;
-				ent.inode_block  = inblk;
-				count++;
-				if (cb(&ent, user)) {
-					return count;
-				}
-			}
-			blk = ovf;
-		}
-	}
-	return count;
-}
 
 void realfs_dump_bitmap(struct realfs *fs, realfs_printf_t pf)
 {

@@ -59,7 +59,6 @@ extern "C" {
 #define DBG_LS_SYSON_ENTRY15                         0x5E
 #define DBG_LS_SYSON_ENTRY16                         0x5F
 #define DBG_ADC                                      0x92
-#define DBG_CAPTOUCH                                 0x94
 #define DBG_AIP_ARB_ENTRY1                           0x80
 #define DBG_AIP_ARB_ENTRY2                           0x81
 #define DBG_AIP_ARB_ENTRY3                           0x82

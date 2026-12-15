@@ -16,6 +16,7 @@
   */
 #include "rtw_inic_common.h"
 #include "whc_ipc_host_nan.h"
+#include "whc_host_regd.h"
 #ifndef ZEPHYR_WIFI
 #include "lwip_netconf.h"
 #ifdef CONFIG_WIFI_TUNNEL
@@ -278,6 +279,11 @@ static void whc_ipc_host_api_wifi_event_handler(struct whc_ipc_host_unblk_api_no
 	wifi_event_handle(event, evt_info);
 }
 
+static void whc_ipc_host_api_update_regd_req_handler(struct whc_ipc_host_unblk_api_node *p_unblk_api_node)
+{
+	wifi_set_regd_info_from_country_code((u8 *)&p_unblk_api_node->param_buf[0], 1);
+}
+
 static void whc_ipc_host_api_set_netif_info_handler(struct whc_ipc_host_unblk_api_node *p_unblk_api_node)
 {
 #if !defined(CONFIG_MP_SHRINK) && defined(CONFIG_LWIP_LAYER) && CONFIG_LWIP_LAYER
@@ -435,6 +441,10 @@ static struct whc_ipc_host_unblk_api_node *whc_ipc_host_api_unblk_api_msg_to_nod
 	case WHC_API_AP_CH_SWITCH:
 		p_unblk_api_node->param_buf[0] = param_buf[0];
 		p_unblk_api_node->param_buf[1] = param_buf[1];
+		break;
+	case WHC_API_UPDATE_REGD_REQ:
+		/* country code by value */
+		p_unblk_api_node->param_buf[0] = param_buf[0];
 		break;
 	case WHC_API_WIFI_EVENT:
 		p_unblk_api_node->param_buf[0] = param_buf[0];
@@ -649,6 +659,7 @@ const struct ipc_host_unblk_api_func_t whc_ipc_host_unblk_api_handlers[] = {
 	{WHC_API_SCAN_EACH_REPORT_USER_CALLBACK, whc_ipc_host_api_scan_each_report_callback_handler, 0},
 	{WHC_API_IP_ACS, whc_ipc_host_api_acs_report_callback_handler, BIT(0)},
 	{WHC_API_AP_CH_SWITCH, whc_ipc_host_api_ap_ch_switch_handler, 0},
+	{WHC_API_UPDATE_REGD_REQ, whc_ipc_host_api_update_regd_req_handler, 0},
 	{WHC_API_WIFI_EVENT, whc_ipc_host_api_wifi_event_handler, BIT(1)},
 	{WHC_API_SET_NETIF_INFO, whc_ipc_host_api_set_netif_info_handler, BIT(1)},
 #ifdef CONFIG_WHC_DEV_TCPIP_KEEPALIVE

@@ -1056,8 +1056,12 @@ int create_socket_server_tls(struct _node *current_node)
 	tls_server_cert_pem = NULL;
 	RTK_LOGI(AT_SOCKET_TAG, "[create_socket_server_tls] server_cert_%d.crt parse successful\r\n", current_node->cert_index);
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	if ((ret = mbedtls_pk_parse_key(current_node->private_key, (const unsigned char *)tls_server_pkey_pem, strlen(tls_server_pkey_pem) + 1, NULL, 0)) != 0) {
+#else
 	if ((ret = mbedtls_pk_parse_key(current_node->private_key, (const unsigned char *)tls_server_pkey_pem, strlen(tls_server_pkey_pem) + 1, NULL, 0, NULL,
 									NULL)) != 0) {
+#endif
 		RTK_LOGI(AT_SOCKET_TAG, "[create_socket_server_tls] mbedtls_pk_parse_key() failed ret = -0x%04x\r\n", -ret);
 		error_no = 9;
 		goto end;
@@ -1757,8 +1761,13 @@ int create_socket_client_tls(struct _node *current_node)
 		tls_client_cert_pem = NULL;
 		RTK_LOGI(AT_SOCKET_TAG, "[create_socket_client_tls] client_cert_%d.crt parse successful\r\n", current_node->cert_index);
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+		if ((ret = mbedtls_pk_parse_key(current_node->private_key, (const unsigned char *)tls_client_pkey_pem, strlen(tls_client_pkey_pem) + 1, NULL,
+										0)) != 0) {
+#else
 		if ((ret = mbedtls_pk_parse_key(current_node->private_key, (const unsigned char *)tls_client_pkey_pem, strlen(tls_client_pkey_pem) + 1, NULL, 0, NULL,
 										NULL)) != 0) {
+#endif
 			RTK_LOGI(AT_SOCKET_TAG, "[create_socket_client_tls] mbedtls_pk_parse_key() failed ret = -0x%04x\r\n", -ret);
 			error_no = 9;
 			goto end;

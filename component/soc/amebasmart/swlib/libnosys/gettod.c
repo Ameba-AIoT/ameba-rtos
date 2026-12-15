@@ -52,7 +52,7 @@ _gettimeofday(struct timeval  *ptimeval,
 		return -1;
 	}
 
-	uint64_t current_ms = (uint64_t)rtos_time_get_current_system_time_ms();
+	uint64_t current_ms = rtos_time_get_current_system_time_ms_64bit();
 	uint64_t delta_ticks = current_ms - system_time.last_tick;
 	uint64_t delta_us = delta_ticks * 1000;
 
@@ -85,7 +85,7 @@ _settimeofday(struct timeval  *ptimeval,
 		return -1;
 	}
 
-	system_time.last_tick = (uint64_t)rtos_time_get_current_system_time_ms();
+	system_time.last_tick = rtos_time_get_current_system_time_ms_64bit();
 	system_time.sec = (uint64_t)ptimeval->tv_sec;
 	system_time.usec = ptimeval->tv_usec;
 

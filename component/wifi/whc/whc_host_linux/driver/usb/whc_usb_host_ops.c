@@ -45,9 +45,11 @@ static void whc_usb_host_tx_complete_cb(struct urb *urb)
 	struct whc_usb *priv = &whc_usb_host_priv;
 	struct rtw_usbreq *req = (struct rtw_usbreq *)urb->context;
 
+	/* A failed or cancelled transfer must still hand the req back: returning here would leak the req, its skb
+	 * and the tx_inflight count, and the pool is only RTW_USB_TXQ_NUM deep, shared by WiFi and ETH (EP3 OUT).
+	 * disconnect only frees the reqs that sit on tx_freeq, so a req dropped here would never be freed either. */
 	if (urb->status != 0) {
 		printk("tx urb sts=%d\n", urb->status);
-		return;
 	}
 
 	if (req->skb) {
@@ -100,6 +102,21 @@ void whc_usb_host_send_data(u8 *buf, u32 len, struct sk_buff *pskb)
 	}
 	mutex_lock(&priv->lock);
 
+#ifdef CONFIG_WHC_ETH
+	/* ETH frames carry a WHC_ETH_EVT_* id at offset 0 (SIZE_TX_DESC==0) and must go out on the dedicated
+	 * EP3 OUT. Without an ETH pipe (WiFi-only device, claim failed, or the ETH interface already torn down:
+	 * the CTRL_STOP sent by ndo_stop on unregister always lands here) they would fall back to a WiFi
+	 * endpoint, where the device parses them as a WiFi message. Drop them instead; checked before a tx
+	 * req is taken so nothing has to be handed back. */
+	if (!priv->eth_tx_pipe && len >= sizeof(u32)) {
+		u32 ev = *(u32 *)buf;
+
+		if (ev == WHC_ETH_EVT_XMIT || ev == WHC_ETH_EVT_CTRL) {
+			goto exit_free_buf;
+		}
+	}
+#endif
+
 dequeue_again:
 	req = whc_usb_host_dequeue(&priv->tx_freeq, NULL);
 	if (req == NULL) {
@@ -120,9 +137,22 @@ dequeue_again:
 	}
 
 	req->urb->transfer_flags |= URB_ZERO_PACKET;
-	usb_fill_bulk_urb(req->urb, priv->usb_dev, priv->tx_pipe[priv->out_pipe_idx],
-					  buf, len, whc_usb_host_tx_complete_cb, req);
-	priv->out_pipe_idx = (priv->out_pipe_idx + 1) % WIFI_OUT_EP_NUM_TOTAL;
+	{
+		unsigned int pipe;
+#ifdef CONFIG_WHC_ETH
+		u32 event = (len >= sizeof(u32)) ? *(u32 *)buf : 0;
+		/* ETH frames carry a WHC_ETH_EVT_* id at offset 0 (SIZE_TX_DESC==0) -> dedicated EP3 OUT */
+		if (event == WHC_ETH_EVT_XMIT || event == WHC_ETH_EVT_CTRL) {
+			pipe = priv->eth_tx_pipe;	/* non-zero: ETH msgs were dropped above otherwise */
+		} else
+#endif
+		{
+			pipe = priv->tx_pipe[priv->out_pipe_idx];
+			priv->out_pipe_idx = (priv->out_pipe_idx + 1) % WIFI_OUT_EP_NUM_TOTAL;
+		}
+		usb_fill_bulk_urb(req->urb, priv->usb_dev, pipe,
+						  buf, len, whc_usb_host_tx_complete_cb, req);
+	}
 	ret = usb_submit_urb(req->urb, GFP_ATOMIC);
 	if (ret) {
 		printk("%s: Failed to resubmit TX URB: %d\n", __func__, ret);
@@ -242,26 +272,60 @@ void whc_usb_host_rx_complete(struct urb *urb)
 	struct whc_usb *priv = &whc_usb_host_priv;
 	int	 ret;
 	unsigned long flags;
-	unsigned long addr;
+	unsigned int pipe = urb->pipe;	/* resubmit on the same pipe (WiFi EP4 IN or ETH EP2 IN) */
+#ifdef CONFIG_WHC_ETH
+	bool is_eth_rx = (pipe == priv->eth_rx_pipe);
+#endif
 
 	req = (struct rtw_usbreq *)urb->context;
 
 
 	if (urb->status != 0) {
 		printk("urb sts=%d\n", urb->status);
+#ifdef CONFIG_WHC_ETH
+		/* The ETH pipe has no recovery of its own: every req lost here is one RX URB less, and the pool is
+		 * only a few deep. Resubmit only -EOVERFLOW (device sent more than the buffer), which a retry can
+		 * clear; short transfers do not show up as errors since URB_SHORT_NOT_OK is not set. Everything else is
+		 * not retried here: cancel/unplug (teardown kills the urbs), and -EPIPE (halted endpoint), -EPROTO,
+		 * -EILSEQ, -ETIME, which the HCD completes again at once, so resubmitting would spin in this softirq
+		 * callback. This callback can not sleep, so it can not usb_clear_halt() either: such a URB stays out
+		 * until the next probe.
+		 * Limited to ETH to leave the WiFi error behaviour as it was; the retry itself is not ETH specific. */
+		if (is_eth_rx && urb->status == -EOVERFLOW && req->skb) {
+			goto resubmit;
+		}
+#endif
 		return;
 	}
 
-	skb = dev_alloc_skb(WHC_USB_RX_MAX_BUF_SIZE);
-	addr = (unsigned long)(skb->data);
+#ifdef CONFIG_WHC_ETH
+	/* The dispatcher reads an event first: reject short ETH transfers before it can read stale bytes.
+	 * The receive skb is empty until handed over, so tailroom is the DMA buffer capacity. */
+	if (is_eth_rx && (urb->actual_length < (int)sizeof(u32) || urb->actual_length > skb_tailroom(req->skb))) {
+		goto resubmit;
+	}
+#endif
 
+	skb = dev_alloc_skb(WHC_USB_RX_MAX_BUF_SIZE);
 	if (!skb) {
+		/* No new buffer: drop this frame and receive into the old one again, otherwise this URB
+		 * is never resubmitted and the pipe loses one RX slot for good. */
 		printk("cannot alloc skb, drop this packet\n");
+		if (req->skb) {
+			goto resubmit;
+		}
 		return;
 	}
 
 	skb_copy = req->skb;
 	req->skb = skb;
+#ifdef CONFIG_WHC_ETH
+	/* WHY(76896): capacity is not received length. Record the ETH transfer length so a truncated
+	 * message cannot expose stale buffer contents through a device-supplied data_len. WiFi is unchanged. */
+	if (is_eth_rx) {
+		skb_put(skb_copy, urb->actual_length);
+	}
+#endif
 
 	spin_lock_irqsave(&priv->usb_rxskb_lock, flags);
 	skb_queue_tail(&priv->rxnode_list, skb_copy);
@@ -269,12 +333,16 @@ void whc_usb_host_rx_complete(struct urb *urb)
 	//printk("acutul rcv=%d\n", urb->actual_length);
 	whc_host_recv_notify();
 
-	usb_fill_bulk_urb(req->urb, priv->usb_dev, priv->rx_pipe,
+resubmit:
+	/* Receive into req->skb again: the new buffer on the normal path (installed above), or, from a goto,
+	 * the buffer whose frame was not handed over (error, or no replacement buffer). req->skb is a void *,
+	 * so go through a typed pointer to reach ->data. */
+	skb = req->skb;
+	usb_fill_bulk_urb(req->urb, priv->usb_dev, pipe,
 					  skb->data, WHC_USB_RX_MAX_BUF_SIZE, whc_usb_host_rx_complete, req);
 	ret = usb_submit_urb(req->urb, GFP_ATOMIC);
 	if (ret) {
 		printk("%s: Failed to resubmit URB: %d\n", __func__, ret);
-		return;
 	}
 }
 

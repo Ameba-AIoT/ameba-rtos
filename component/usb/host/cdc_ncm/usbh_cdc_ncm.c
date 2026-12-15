@@ -165,9 +165,10 @@ static u16 usbh_cdc_ncm_get_eth_status_check_time(void)
   */
 static int usbh_cdc_ncm_check_enum_status(void)
 {
-	usbh_cdc_ncm_host_t *cdc = &usbh_cdc_ncm_host;
+	/* Read once: a deinit or detach on another core may clear it between two reads */
+	usb_host_t *host = usbh_cdc_ncm_host.host;
 
-	if ((cdc->host != NULL) && (usbh_dev_is_ready(cdc->host))) {
+	if ((host != NULL) && (usbh_dev_is_ready(host))) {
 		return RTK_SUCCESS;
 	}
 
@@ -1043,6 +1044,9 @@ static void usbh_cdc_ncm_detach(usb_host_t *host)
 	}
 
 	usbh_cdc_ncm_deinit_all_pipe();
+	/* As in attach_fail: usbh_cdc_ncm_is_ready() must not report this class ready on the setup
+	 * of the next device, which may be of another class */
+	cdc->host = NULL;
 
 	/* The closed pipe withdrew its transfer, no completion clears the claim */
 #if defined(CONFIG_USBH_CDC_NCM_TX_AGGREGATION)
@@ -1735,6 +1739,13 @@ int usbh_cdc_ncm_init(const usbh_cdc_ncm_cb_t *cb, const usbh_cdc_ncm_config_t *
 		return -RTK_ERR_BADARG;
 	}
 
+	/* dongle_ctrl_buf is only allocated by a successful init and freed by deinit: a second init
+	   would leak it and the sema, and register the driver twice */
+	if (cdc->dongle_ctrl_buf != NULL) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Already init\n");
+		return -RTK_ERR_BADARG;
+	}
+
 	if (usb_os_sema_create(&(cdc->bulk_tx_sema)) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create bulk_tx_sema fail\n");
 		return -RTK_ERR_NOMEM;
@@ -1892,6 +1903,10 @@ void usbh_cdc_ncm_deinit(void)
 	 * before the TX buffers go, a transfer submitted earlier (aggregation, a non-blocking send)
 	 * may still be read by the DMA */
 	usbh_cdc_ncm_deinit_all_pipe();
+	/* No detach runs after the unregister: forget the device here, as detach does */
+	cdc->host = NULL;
+	cdc->state = CDC_NCM_STATE_IDLE;
+	cdc->mac_valid = 0;
 
 	usb_os_sema_delete(cdc->bulk_tx_sema);
 
@@ -1913,6 +1928,7 @@ void usbh_cdc_ncm_deinit(void)
 	if ((cdc->cb != NULL) && (cdc->cb->deinit != NULL)) {
 		cdc->cb->deinit();
 	}
+	cdc->cb = NULL;
 }
 
 /**
@@ -2095,13 +2111,4 @@ const u8 *usbh_cdc_ncm_get_mac(void)
 	}
 
 	return cdc->mac;
-}
-
-/* Weak default for the lwIP USB Ethernet TX hook. The host CDC ECM class defines the same weak symbol, and the
- * linker keeps one of the two without a warning, so CONFIG_USBH_CDC_ECM_MENU and CONFIG_USBH_CDC_NCM_MENU shall not
- * be enabled together, or the application shall provide its own strong usb_ethernet_transmit(). */
-__attribute__((weak))
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbh_cdc_ncm_transmit(buf, len, block);
 }

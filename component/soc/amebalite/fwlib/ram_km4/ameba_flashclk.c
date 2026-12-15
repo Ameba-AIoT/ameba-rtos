@@ -76,7 +76,7 @@ void flash_clksrc_sel(FlashDivInt_E div, u8 isCPUPLL, u8 is_handshake)
 }
 
 SRAMDRAM_ONLY_TEXT_SECTION
-int flash_handshake_highspeed(FlashDivInt_E div, u32 flash_clk)
+int flash_handshake_highspeed(FlashDivInt_E div, u32 flash_clk, u8 isCPUPLL)
 {
 	int Ret = RTK_SUCCESS;
 	u8 spic_mode = flash_init_para.FLASH_cur_bitmode;
@@ -90,7 +90,7 @@ int flash_handshake_highspeed(FlashDivInt_E div, u32 flash_clk)
 	}
 
 	flash_init_para.debug = FLASH_CALIBRATION_DEBUG;
-	flash_clksrc_sel(div, BIT_LSYS_CKSL_SPIC_CPUPLL, TRUE);
+	flash_clksrc_sel(div, isCPUPLL, TRUE);
 
 	RSIP_MMU_Cache_Clean(); 	/* Clean Cache in RSIP when otf enabled */
 
@@ -194,9 +194,36 @@ int flash_rx_mode_switch(u32 spic_mode, u32 flash_clk)
 }
 
 /**
+  * @brief  Pick the PLL the SPIC runs on: the one giving the higher SPIC clock under spic_max.
+  * @param  spic_max: the SPIC bus clock upper limit in Hz.
+  * @param  flash_speed: the lower bound of the divider, from Flash_Speed.
+  * @param  pll_clk: output, the clock in Hz of the selected PLL.
+  * @param  div: output, the SPIC divider for the selected PLL.
+  * @note   On a tie the CPU PLL is kept.
+  * @retval BIT_LSYS_CKSL_SPIC_CPUPLL or BIT_LSYS_CKSL_SPIC_DSPPLL
+  */
+static u8 flash_spic_pll_select(u32 spic_max, u8 flash_speed, u32 *pll_clk, u32 *div)
+{
+	u32 cpu_pll = PLL_ClkGet(CLK_CPU_MPLL);
+	u32 dsp_pll = PLL_ClkGet(CLK_CPU_DPLL);
+	u32 cpu_ckd = MAX(MIN(CLKDIV_ROUND_UP(cpu_pll, spic_max) - 1, FLASH_DIV_INT_MAX), flash_speed);
+	u32 dsp_ckd = MAX(MIN(CLKDIV_ROUND_UP(dsp_pll, spic_max) - 1, FLASH_DIV_INT_MAX), flash_speed);
+
+	if (dsp_pll / (dsp_ckd + 1) > cpu_pll / (cpu_ckd + 1)) {
+		*pll_clk = dsp_pll;
+		*div = dsp_ckd;
+		return BIT_LSYS_CKSL_SPIC_DSPPLL;
+	}
+
+	*pll_clk = cpu_pll;
+	*div = cpu_ckd;
+	return BIT_LSYS_CKSL_SPIC_CPUPLL;
+}
+
+/**
   * @brief  Set the flash read mode and clock.
   * @param  read_mode: the read bitmode to set.
-  * @param  spic_max: the SPIC bus clock upper limit in Hz. The fastest PLL divider not above it is used.
+  * @param  spic_max: the SPIC bus clock upper limit in Hz. The PLL and divider giving the fastest clock not above it are used.
   * @note   Fail leaves the flash readable (fallback bitmode and/or boot clock), the request is not met.
   * @retval RTK_SUCCESS if the flash is in read_mode and calibrated at the selected clock, RTK_FAIL otherwise
   */
@@ -206,13 +233,14 @@ int flash_highspeed_setup(u32 read_mode, u32 spic_max)
 	u8 flash_speed;
 	u32 spic_ckd;
 	int Ret;
-	u32 pllm_clk = PLL_ClkGet(CLK_CPU_MPLL);
+	u32 pll_clk;
+	u8 spic_src;
 	u32 flash_clk;
 
 	flash_speed = flash_get_option(Flash_Speed, TRUE);
 
-	spic_ckd = MIN(CLKDIV_ROUND_UP(pllm_clk, spic_max) - 1, FLASH_DIV_INT_MAX);
-	flash_speed = MAX(flash_speed, spic_ckd);
+	spic_src = flash_spic_pll_select(spic_max, flash_speed, &pll_clk, &spic_ckd);
+	flash_speed = spic_ckd;
 
 	irq_status = irq_disable_save();
 
@@ -246,7 +274,7 @@ int flash_highspeed_setup(u32 read_mode, u32 spic_max)
 		goto exit;
 	}
 
-	flash_clk = pllm_clk / (2 * (flash_speed + 1));
+	flash_clk = pll_clk / (2 * (flash_speed + 1));
 	RTK_LOGI(TAG, "FLASH CLK: %d Hz\n", flash_clk);
 
 	/* The flash cannot run at that clock even with its DC bit set: stay on the boot clock */
@@ -260,7 +288,7 @@ int flash_highspeed_setup(u32 read_mode, u32 spic_max)
 	flash_cs_timing_config(flash_clk * 2 * flash_init_para.FLASH_baud_rate);
 
 	/* A failure leaves the flash on the boot clock */
-	if (flash_handshake_highspeed(flash_speed, flash_clk) != RTK_SUCCESS) {
+	if (flash_handshake_highspeed(flash_speed, flash_clk, spic_src) != RTK_SUCCESS) {
 		Ret = RTK_FAIL;
 	}
 

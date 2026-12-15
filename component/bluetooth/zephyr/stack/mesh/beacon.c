@@ -401,7 +401,11 @@ static int unprovisioned_beacon_send(void)
 	return 0;
 }
 
+#if ZEPHYR_RTK_PATCH
+static void unprovisioned_beacon_recv(const bt_addr_le_t *addr, int8_t rssi, struct net_buf_simple *buf)
+#else
 static void unprovisioned_beacon_recv(struct net_buf_simple *buf)
+#endif
 {
 	const struct bt_mesh_prov *prov;
 	uint8_t *uuid;
@@ -430,9 +434,15 @@ static void unprovisioned_beacon_recv(struct net_buf_simple *buf)
 
 	LOG_DBG("uuid %s", bt_hex(uuid, 16));
 
+#if ZEPHYR_RTK_PATCH
+	prov->unprovisioned_beacon(uuid,
+				   (bt_mesh_prov_oob_info_t)oob_info,
+				   uri_hash, addr, rssi);
+#else
 	prov->unprovisioned_beacon(uuid,
 				   (bt_mesh_prov_oob_info_t)oob_info,
 				   uri_hash);
+#endif
 }
 
 static void sub_update_beacon_observation(struct bt_mesh_subnet *sub)
@@ -686,9 +696,16 @@ static void net_beacon_resolve(struct beacon_params *params,
 	net_beacon_register(beacon, params->private);
 }
 
+#if ZEPHYR_RTK_PATCH
+static void secure_beacon_recv(const bt_addr_le_t *addr, int8_t rssi, struct net_buf_simple *buf)
+#else
 static void secure_beacon_recv(struct net_buf_simple *buf)
+#endif
 {
 	struct beacon_params params;
+#if ZEPHYR_RTK_PATCH
+	const struct bt_mesh_prov *prov = bt_mesh_prov_get();
+#endif
 
 	if (buf->len < 21) {
 		LOG_ERR("Too short secure beacon (len %u)", buf->len);
@@ -700,6 +717,13 @@ static void secure_beacon_recv(struct net_buf_simple *buf)
 	params.net_id = net_buf_simple_pull_mem(buf, 8);
 	params.iv_index = net_buf_simple_pull_be32(buf);
 	params.auth = buf->data;
+
+#if ZEPHYR_RTK_PATCH
+	/* Report the beacon before the authentication, whether it matches a local subnet or not */
+	if (prov && prov->secure_beacon) {
+		prov->secure_beacon(addr, rssi, params.flags, params.net_id, params.iv_index, params.auth);
+	}
+#endif
 
 	net_beacon_resolve(&params, secure_beacon_authenticate);
 }
@@ -721,7 +745,12 @@ static void private_beacon_recv(struct net_buf_simple *buf)
 	net_beacon_resolve(&params, priv_beacon_decrypt);
 }
 
+#if ZEPHYR_RTK_PATCH
+/* addr is NULL when the beacon is not received from the advertising channel, e.g. from a GATT Proxy connection */
+static void beacon_recv(const bt_addr_le_t *addr, int8_t rssi, struct net_buf_simple *buf)
+#else
 void bt_mesh_beacon_recv(struct net_buf_simple *buf)
+#endif
 {
 	uint8_t type;
 
@@ -736,11 +765,19 @@ void bt_mesh_beacon_recv(struct net_buf_simple *buf)
 	switch (type) {
 	case BEACON_TYPE_UNPROVISIONED:
 		if (IS_ENABLED(CONFIG_BT_MESH_PB_ADV)) {
+#if ZEPHYR_RTK_PATCH
+			unprovisioned_beacon_recv(addr, rssi, buf);
+#else
 			unprovisioned_beacon_recv(buf);
+#endif
 		}
 		break;
 	case BEACON_TYPE_SECURE:
+#if ZEPHYR_RTK_PATCH
+		secure_beacon_recv(addr, rssi, buf);
+#else
 		secure_beacon_recv(buf);
+#endif
 		break;
 	case BEACON_TYPE_PRIVATE:
 		private_beacon_recv(buf);
@@ -750,6 +787,18 @@ void bt_mesh_beacon_recv(struct net_buf_simple *buf)
 		break;
 	}
 }
+
+#if ZEPHYR_RTK_PATCH
+void bt_mesh_beacon_recv(struct net_buf_simple *buf)
+{
+	beacon_recv(NULL, 0, buf);
+}
+
+void bt_mesh_beacon_adv_recv(const bt_addr_le_t *addr, int8_t rssi, struct net_buf_simple *buf)
+{
+	beacon_recv(addr, rssi, buf);
+}
+#endif
 
 void bt_mesh_beacon_update(struct bt_mesh_subnet *sub)
 {

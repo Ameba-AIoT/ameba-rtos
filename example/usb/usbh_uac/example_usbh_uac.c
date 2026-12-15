@@ -13,15 +13,8 @@
 #include "usbh_uac.h"
 #include "atcmd_service.h"
 #include "usb_app.h"
+#include "usb_audio_adapter.h"
 #include "example_usbh_uac.h"
-
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-#include "audio/audio_control.h"
-#include "audio/audio_equalizer.h"
-#include "audio/audio_track.h"
-#include "audio/audio_service.h"
-#include "common/audio_errnos.h"
-#endif
 
 /* Private defines -----------------------------------------------------------*/
 
@@ -59,7 +52,7 @@
 #define USBH_UAC_RECOVER_DELAY_MS               500U
 
 /**
- * @brief Record capture buffer size (bytes) per usbh_uac_read() call.
+ * @brief Record capture buffer size (bytes) per usbh_uac_record_dequeue() call.
  */
 #define USBH_UAC_RECORD_BUFFER_SIZE             1024
 
@@ -67,11 +60,11 @@
  * The PCM data in the audio header file uses this format.  The UAC device must
  * support the same format or the demo will fall back gracefully.
  */
-#define USBH_UAC_PLAY_CHANNELS                  2       /* Stereo */
-#define USBH_UAC_PLAY_BITWIDTH                  16      /* 16-bit samples */
-#define USBH_UAC_PLAY_SAMPLING_FREQ             48000   /* 48 kHz */
+#define USBH_UAC_PLAYBACK_CHANNELS                  2       /* Stereo */
+#define USBH_UAC_PLAYBACK_BITWIDTH                  16      /* 16-bit samples */
+#define USBH_UAC_PLAYBACK_SAMPLING_FREQ             48000   /* 48 kHz */
 
-/* Volume in percent: value assumed after attach, and the step of AT+USBHUAC=vol,up|down */
+/* Volume in percent: the step of AT+USBHUAC=vol,up|down, and the start value while the device volume can not be read */
 #define USBH_UAC_VOL_INIT                       50U
 #define USBH_UAC_VOL_STEP                       10U
 
@@ -79,19 +72,15 @@
 #define USBH_UAC_INIT_THREAD_PRIORITY           5
 #define USBH_UAC_MAIN_TASK_PRIORITY             5
 #define USBH_UAC_HOTPLUG_THREAD_PRIORITY        6
-#define USBH_UAC_PLAY_THREAD_PRIORITY           4
+#define USBH_UAC_PLAYBACK_THREAD_PRIORITY           4
 #define USBH_UAC_RECORD_THREAD_PRIORITY         4
 
 /* Thread stack sizes */
 #define USBH_UAC_INIT_THREAD_STACK_SIZE         (1024U * 2)
 #define USBH_UAC_MAIN_TASK_STACK_SIZE           1024U
 #define USBH_UAC_HOTPLUG_THREAD_STACK_SIZE      (1024U * 2)
-#define USBH_UAC_PLAY_THREAD_STACK_SIZE         (1024U * 2)
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
+#define USBH_UAC_PLAYBACK_THREAD_STACK_SIZE         (1024U * 2)
 #define USBH_UAC_RECORD_THREAD_STACK_SIZE       (1024U * 3)
-#else
-#define USBH_UAC_RECORD_THREAD_STACK_SIZE       (1024U)
-#endif
 
 /**
  * @brief Fill playback buffer with a fixed pattern (0x88) for TX validation
@@ -124,13 +113,13 @@ typedef struct {
  */
 typedef struct {
 	/* ---- Playback state ---- */
-	uac_chan_ctx_t play;
+	uac_chan_ctx_t playback;
 	/* ---- Record state ---- */
 	uac_chan_ctx_t record;
 
 	/* ---- Synchronisation ---- */
 	rtos_sema_t detach_sema;        /*!< Given by cb_detached; taken by hotplug thread */
-	rtos_sema_t play_start_sema;    /*!< Given when setup completes; wakes play thread */
+	rtos_sema_t playback_start_sema;    /*!< Given when setup completes; wakes play thread */
 	rtos_sema_t record_start_sema;  /*!< Given when setup completes; wakes record thread */
 
 #if USBH_UAC_HOT_PLUG_TEST
@@ -171,7 +160,7 @@ static u8 uac_record_buffer[USBH_UAC_RECORD_BUFFER_SIZE];
 
 /* Serializes the USB stack bring up / tear down against the class API callers.
    usbh_uac_deinit() frees the ISOC ring buffers and the per-direction format
-   tables that usbh_uac_write()/usbh_uac_read()/usbh_uac_set_format() dereference, and
+   tables that usbh_uac_playback_queue()/usbh_uac_record_dequeue()/usbh_uac_set_format() dereference, and
    usbh_deinit() memset()s the whole host handle; the class API only checks its own
    ready state on entry, so under SMP a worker on core 1 can be past that check
    while core 0 frees what it walks. The workers must be excluded by lock, not by
@@ -184,7 +173,7 @@ static u8 uac_record_buffer[USBH_UAC_RECORD_BUFFER_SIZE];
    example, so there is no point in time at which these mutexes are provably
    unreferenced. uac_stack_ready is the gate that keeps callers off the stack
    instead. */
-static rtos_mutex_t uac_play_mutex = NULL;
+static rtos_mutex_t uac_playback_mutex = NULL;
 static rtos_mutex_t uac_record_mutex = NULL;
 static rtos_mutex_t uac_ctrl_mutex = NULL;
 
@@ -217,11 +206,6 @@ static const usbh_config_t usbh_cfg = {
 #elif defined(CONFIG_RLE1509)
 	/*FIFO total 1024 DWORD, resv 48 DWORD */
 	.rx_fifo_depth = 464,
-	.nptx_fifo_depth = 256,
-	.ptx_fifo_depth = 256,
-#elif defined (CONFIG_AMEBAL2)
-	/*FIFO total depth is 1024 DWORD, reserve 11 DWORD for DMA addr*/
-	.rx_fifo_depth = 501,
 	.nptx_fifo_depth = 256,
 	.ptx_fifo_depth = 256,
 #elif defined (CONFIG_AMEBAPRO3)
@@ -267,7 +251,7 @@ const log_item_t usbh_uac_cmd_table[] = {
   *         still NULL if the example never started, and the flag is already cleared
   *         if a teardown is pending. A hotplug right after this check is harmless,
   *         the mutex stays valid and the re-check under it catches the loss.
-  * @param  lock: One of uac_play_mutex / _record_mutex / _ctrl_mutex
+  * @param  lock: One of uac_playback_mutex / _record_mutex / _ctrl_mutex
   * @retval RTK_SUCCESS when the lock is held and the stack is usable, -RTK_ERR_IO when
   *         the caller must give up without unlocking
   */
@@ -326,11 +310,11 @@ static void uac_cb_attached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "ATTACH\n");
 	/* Defaults of every new device: play on, record off, the volume and mute values the AT commands assume */
-	uac_ctx.play.on = 1U;
+	uac_ctx.playback.on = 1U;
 	uac_ctx.record.on = 0U;
-	uac_ctx.play.cur_volume = USBH_UAC_VOL_INIT;
+	uac_ctx.playback.cur_volume = USBH_UAC_VOL_INIT;
 	uac_ctx.record.cur_volume = USBH_UAC_VOL_INIT;
-	uac_ctx.play.mute = 0U;
+	uac_ctx.playback.mute = 0U;
 	uac_ctx.record.mute = 0U;
 }
 
@@ -341,15 +325,15 @@ static void uac_cb_attached(void)
 static void uac_cb_detached(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "DETACH play=%u rec=%u\n",
-			 uac_ctx.play.count, uac_ctx.record.count);
+			 uac_ctx.playback.count, uac_ctx.record.count);
 
 	uac_ctx.is_ready = 0;
 	/* Deliberately NOT under the play/record locks: this callback runs on the USB
 	   main task, and the hotplug thread calls usbh_uac_deinit() while holding them,
 	   which reaches this same callback - taking them here would self-deadlock. The
 	   workers are kept off the stack by is_ready and the gate instead. */
-	usbh_uac_stop_playback();
-	usbh_uac_stop_record();
+	usbh_uac_playback_stop();
+	usbh_uac_record_stop();
 
 #if USBH_UAC_HOT_PLUG_TEST
 	rtos_sema_give(uac_ctx.detach_sema);
@@ -364,7 +348,7 @@ static void uac_cb_setup(void)
 {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "SETUP\n");
 	uac_ctx.is_ready = 1;
-	rtos_sema_give(uac_ctx.play_start_sema);
+	rtos_sema_give(uac_ctx.playback_start_sema);
 	rtos_sema_give(uac_ctx.record_start_sema);
 }
 
@@ -415,20 +399,20 @@ static void uac_recover(rtos_sema_t start_sema, const uac_chan_ctx_t *chan)
   *
   *         Resident thread that lives for the duration of the demo.  Each
   *         iteration:
-  *           1. Blocks on play_start_sema until the device is set up.
+  *           1. Blocks on playback_start_sema until the device is set up.
   *           2. Queries OUT alt-settings and selects the matching format.
   *           3. Streams the embedded PCM buffer in random-sized chunks for
   *              USBH_UAC_TEST_CNT iterations.
   *           4. Stops the OUT pipeline and loops back to step 1.
   * @param  param: Unused
   */
-static void example_usbh_uac_play_thread(void *param)
+static void example_usbh_uac_playback_thread(void *param)
 {
 	const unsigned char *uac_audio_data_handle = uac_audio_data;
 	const usbh_uac_audio_fmt_t *fmt_info = NULL;
 	const usbh_uac_audio_fmt_t *audio_fmt = NULL;
 	u32 audio_total_data_len = uac_data_len;
-	u32 play_loop_count = 0;
+	u32 playback_loop_count = 0;
 	u32 frame_size = 0;
 	u32 total_len = 0;
 	u32 send_len = 0;
@@ -455,7 +439,7 @@ static void example_usbh_uac_play_thread(void *param)
 		}
 		show_wait = 1U;
 
-		if (rtos_sema_take(uac_ctx.play_start_sema, RTOS_SEMA_MAX_COUNT) != RTK_SUCCESS) {
+		if (rtos_sema_take(uac_ctx.playback_start_sema, RTOS_SEMA_MAX_COUNT) != RTK_SUCCESS) {
 			continue;
 		}
 
@@ -472,18 +456,18 @@ static void example_usbh_uac_play_thread(void *param)
 			continue;
 		}
 
-		if (uac_ctx.play.on == 0U) {
+		if (uac_ctx.playback.on == 0U) {
 			/* Switched off by AT+USBHUAC=play,0: park here until play,1 gives the sema again */
 			show_wait = 0U;
 			continue;
 		}
 
-		if (uac_lock(uac_play_mutex) != RTK_SUCCESS) {
+		if (uac_lock(uac_playback_mutex) != RTK_SUCCESS) {
 			continue;
 		}
 
 		if (!usbh_uac_is_playback_supported()) {
-			uac_unlock(uac_play_mutex);
+			uac_unlock(uac_playback_mutex);
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Play not support\n");
 			show_wait = 0U;
 			continue;
@@ -492,10 +476,10 @@ static void example_usbh_uac_play_thread(void *param)
 		/*
 		 * PHASE 2: AUDIO FORMAT SELECTION
 		 */
-		fmt_info = usbh_uac_get_formats(USBH_UAC_ISOC_OUT_DIR, &fmt_cnt);
+		fmt_info = usbh_uac_get_formats(USBH_UAC_PLAYBACK, &fmt_cnt);
 
 		if ((fmt_info == NULL) || (fmt_cnt == 0)) {
-			uac_unlock(uac_play_mutex);
+			uac_unlock(uac_playback_mutex);
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Play get fmt fail\n");
 			continue;
 		}
@@ -514,20 +498,20 @@ static void example_usbh_uac_play_thread(void *param)
 
 		/* The class matches the format, a discrete rate or one within a continuous range (FREQ=min-max
 		   above), and fails on a mismatch */
-		if (usbh_uac_set_format(USBH_UAC_ISOC_OUT_DIR,
-								USBH_UAC_PLAY_CHANNELS,
-								USBH_UAC_PLAY_BITWIDTH,
-								USBH_UAC_PLAY_SAMPLING_FREQ) != RTK_SUCCESS) {
-			uac_unlock(uac_play_mutex);
+		if (usbh_uac_set_format(USBH_UAC_PLAYBACK,
+								USBH_UAC_PLAYBACK_CHANNELS,
+								USBH_UAC_PLAYBACK_BITWIDTH,
+								USBH_UAC_PLAYBACK_SAMPLING_FREQ) != RTK_SUCCESS) {
+			uac_unlock(uac_playback_mutex);
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Play set alt fail\n");
 			continue;
 		}
 
-		frame_size = usbh_uac_get_frame_size(USBH_UAC_ISOC_OUT_DIR);
+		frame_size = usbh_uac_get_frame_size(USBH_UAC_PLAYBACK);
 		/* Release before the sleep and the playback loop below: the loop re-takes
-		   the lock per buffer, so a teardown only waits for one usbh_uac_write()
+		   the lock per buffer, so a teardown only waits for one usbh_uac_playback_queue()
 		   rather than for the whole playback session. */
-		uac_unlock(uac_play_mutex);
+		uac_unlock(uac_playback_mutex);
 		rtos_time_delay_ms(100);
 
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Play start, data=%d frame=%d test_cnt=%d\n",
@@ -541,28 +525,28 @@ static void example_usbh_uac_play_thread(void *param)
 		 * PHASE 3: CONTINUOUS PLAYBACK
 		 */
 		if (uac_ctx.is_ready != 0) {
-			if (uac_lock(uac_play_mutex) != RTK_SUCCESS) {
+			if (uac_lock(uac_playback_mutex) != RTK_SUCCESS) {
 				continue;
 			}
-			usbh_uac_start_playback();
-			uac_unlock(uac_play_mutex);
+			usbh_uac_playback_start();
+			uac_unlock(uac_playback_mutex);
 			is_playing = 1;
-			play_loop_count = 0;
-			uac_ctx.play.err_count = 0;
+			playback_loop_count = 0;
+			uac_ctx.playback.err_count = 0;
 			last_err = 0;
 		}
 
 		total_len = audio_total_data_len;
 
-		while ((uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.play.on != 0U)) {
+		while ((uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.playback.on != 0U)) {
 			offset = 0;
-			play_loop_count++;
-			uac_ctx.play.count++;
+			playback_loop_count++;
+			uac_ctx.playback.count++;
 
 			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Play loop %d total %d\n",
-					 play_loop_count, uac_ctx.play.count);
+					 playback_loop_count, uac_ctx.playback.count);
 
-			while ((offset < total_len) && (uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.play.on != 0U)) {
+			while ((offset < total_len) && (uac_ctx.is_ready != 0) && (uac_app.quit == 0U) && (uac_ctx.playback.on != 0U)) {
 				send_len = 0;
 				if (TRNG_get_random_bytes(&send_len, 2) != RTK_SUCCESS) {
 					send_len = 0;
@@ -579,25 +563,25 @@ static void example_usbh_uac_play_thread(void *param)
 					send_len = total_len - offset;
 				}
 
-				if (uac_lock(uac_play_mutex) != RTK_SUCCESS) {
-					goto play_stop;
+				if (uac_lock(uac_playback_mutex) != RTK_SUCCESS) {
+					goto playback_stop;
 				}
-				ret = usbh_uac_write(uac_audio_data_handle + offset, send_len, 10);
-				uac_unlock(uac_play_mutex);
+				ret = usbh_uac_playback_queue(uac_audio_data_handle + offset, send_len, 10);
+				uac_unlock(uac_playback_mutex);
 
 				if (ret < 0) {
 					/* Stream stopped or device gone: end this session. A device still attached gets
 					   it set up again below, a gone one by its next setup. */
 					RTK_LOGS(TAG, RTK_LOG_WARN, "Play write err %d\n", -ret);
 					recover = 1U;
-					goto play_stop;
+					goto playback_stop;
 				}
 
 				/* Keep what was queued and retry only the rest: resending it would play it twice */
 				offset += (u32)ret;
 				if ((u32)ret != send_len) {
 					/* Ring stayed full: the device consumes slower than expected, back off */
-					uac_ctx.play.err_count++;
+					uac_ctx.playback.err_count++;
 					rtos_time_delay_ms(2);
 				}
 			}
@@ -605,48 +589,48 @@ static void example_usbh_uac_play_thread(void *param)
 			/* Every USBH_UAC_DEBUG_TRACE_STEP, or sooner once err moves */
 			now = usb_os_get_timestamp_ms();
 			if (((now - debug_time) >= USBH_UAC_DEBUG_TRACE_STEP) ||
-				((uac_ctx.play.err_count != last_err) && ((now - debug_time) >= USBH_UAC_DEBUG_TRACE_ERR_STEP))) {
+				((uac_ctx.playback.err_count != last_err) && ((now - debug_time) >= USBH_UAC_DEBUG_TRACE_ERR_STEP))) {
 				debug_time = now;
-				last_err = uac_ctx.play.err_count;
+				last_err = uac_ctx.playback.err_count;
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Play status loop=%d err=%d\n",
-						 play_loop_count, uac_ctx.play.err_count);
+						 playback_loop_count, uac_ctx.playback.err_count);
 			}
 
 			/* Honour test count limit when HOT_PLUG_TEST is disabled */
 #if !USBH_UAC_HOT_PLUG_TEST
-			if (play_loop_count >= (u32)USBH_UAC_TEST_CNT) {
+			if (playback_loop_count >= (u32)USBH_UAC_TEST_CNT) {
 				break;
 			}
 #endif
 		}
 
-play_stop:
+playback_stop:
 		if (is_playing != 0) {
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Play stop loops=%d\n", play_loop_count);
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Play stop loops=%d\n", playback_loop_count);
 			/* Best effort: on a closed gate the stack is already down and the
 			   class has stopped the stream itself in the detach callback. */
-			if (uac_lock(uac_play_mutex) == RTK_SUCCESS) {
-				usbh_uac_stop_playback();
-				uac_unlock(uac_play_mutex);
+			if (uac_lock(uac_playback_mutex) == RTK_SUCCESS) {
+				usbh_uac_playback_stop();
+				uac_unlock(uac_playback_mutex);
 			}
 			is_playing = 0;
 			rtos_time_delay_ms(50);
 		}
 		if (recover != 0U) {
 			recover = 0U;
-			uac_recover(uac_ctx.play_start_sema, &uac_ctx.play);
+			uac_recover(uac_ctx.playback_start_sema, &uac_ctx.playback);
 		}
 	}
 
 	if (is_playing != 0) {
-		if (uac_lock(uac_play_mutex) == RTK_SUCCESS) {
-			usbh_uac_stop_playback();
-			uac_unlock(uac_play_mutex);
+		if (uac_lock(uac_playback_mutex) == RTK_SUCCESS) {
+			usbh_uac_playback_stop();
+			uac_unlock(uac_playback_mutex);
 		}
 	}
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Play exit\n");
-	uac_ctx.play.task = NULL;
+	uac_ctx.playback.task = NULL;
 	usb_app_ctx_leave(&uac_app);
 	rtos_task_delete(NULL);
 }
@@ -658,11 +642,10 @@ play_stop:
   *         iteration:
   *           1. Blocks on record_start_sema until the device is set up.
   *           2. Queries IN alt-settings and selects the first advertised one.
-  *           3. (Optional) Creates an AudioTrack for local monitoring when
-  *              CONFIG_SUPPORT_AUDIO_FOR_USB is enabled.
+  *           3. Opens the local playback for monitoring, when the SDK has one.
   *           4. Pulls ISOC IN data into uac_record_buffer until the
   *              device disappears or the demo is shutting down.
-  *           5. Tears down the IN pipeline / AudioTrack and returns to step 1.
+  *           5. Tears down the IN pipeline / local playback and returns to step 1.
   * @param  param: Unused
   */
 static void example_usbh_uac_record_thread(void *param)
@@ -684,14 +667,11 @@ static void example_usbh_uac_record_thread(void *param)
 	u8 i = 0;
 	u8 show_wait = 1U;
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-	struct AudioTrack *audio_track = NULL;
-	uint32_t format;
-	int32_t track_buf_size;
-	uint32_t g_track_rate = 0;
-	uint32_t g_track_channel = 0;
-	uint32_t g_track_format = 0;
-#endif
+	usb_audio_playback_config_t playback_config;
+	u32 track_rate = 0U;
+	u32 track_channel = 0U;
+	u32 track_format = 0U;
+	u8 monitoring = 0U;
 
 	UNUSED(param);
 
@@ -736,7 +716,7 @@ static void example_usbh_uac_record_thread(void *param)
 			continue;
 		}
 
-		fmt_info = usbh_uac_get_formats(USBH_UAC_ISOC_IN_DIR, &fmt_cnt);
+		fmt_info = usbh_uac_get_formats(USBH_UAC_RECORD, &fmt_cnt);
 
 		if ((fmt_info == NULL) || (fmt_cnt == 0)) {
 			uac_unlock(uac_record_mutex);
@@ -757,7 +737,7 @@ static void example_usbh_uac_record_thread(void *param)
 		}
 
 		/* Select the first advertised IN format */
-		if (usbh_uac_set_format(USBH_UAC_ISOC_IN_DIR,
+		if (usbh_uac_set_format(USBH_UAC_RECORD,
 								fmt_info[0].ch_cnt,
 								fmt_info[0].bit_width,
 								fmt_info[0].sampling_freq) != RTK_SUCCESS) {
@@ -766,81 +746,50 @@ static void example_usbh_uac_record_thread(void *param)
 			continue;
 		}
 
-		frame_size = usbh_uac_get_frame_size(USBH_UAC_ISOC_IN_DIR);
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
+		frame_size = usbh_uac_get_frame_size(USBH_UAC_RECORD);
 		/* Copy the format fields out while still holding the lock: fmt_info points
 		   into the class format table, which usbh_uac_deinit() frees once the lock
 		   is released. Everything below uses only the copies. */
-		g_track_rate    = fmt_info[0].sampling_freq;
-		g_track_channel = fmt_info[0].ch_cnt;
-		g_track_format  = fmt_info[0].bit_width;
-#endif
+		track_rate    = fmt_info[0].sampling_freq;
+		track_channel = fmt_info[0].ch_cnt;
+		track_format  = fmt_info[0].bit_width;
 		fmt_info = NULL;
-		/* Release before the AudioTrack setup and the capture loop: both can run
+		/* Release before the local playback setup and the capture loop: both can run
 		   for a long time, and the loop re-takes the lock per read so a teardown
-		   only waits for one usbh_uac_read(). */
+		   only waits for one usbh_uac_record_dequeue(). */
 		uac_unlock(uac_record_mutex);
 		rtos_time_delay_ms(100);
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Rec init ch=%d rate=%d bits=%d\n",
-				 g_track_channel, g_track_rate, g_track_format);
+				 track_channel, track_rate, track_format);
 
-		AudioService_Init();
-
-		switch (g_track_format) {
-		case 16:
-			format = AUDIO_FORMAT_PCM_16_BIT;
-			break;
-		case 24:
-			format = AUDIO_FORMAT_PCM_24_BIT;
-			break;
-		case 32:
-			format = AUDIO_FORMAT_PCM_32_BIT;
-			break;
-		default:
-			format = AUDIO_FORMAT_PCM_16_BIT;
-			break;
-		}
-
-		/* Local monitoring output is optional. On any failure below, audio_track is left NULL
-		   and capture still starts: the IN alt setting is already selected, and the data is
-		   read and dropped instead. */
-		audio_track = AudioTrack_Create();
-		if (audio_track == NULL) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Rec track create fail, drain without output\n");
+		/* Local monitoring output is optional. On any failure below the capture still starts: the IN alt
+		   setting is already selected, and the data is read and dropped instead. */
+		playback_config.sample_rate = track_rate;
+		playback_config.channels = (u8)track_channel;
+		playback_config.format = (track_format == 24U) ? USB_AUDIO_FORMAT_PCM_24 :
+								 ((track_format == 32U) ? USB_AUDIO_FORMAT_PCM_32 : USB_AUDIO_FORMAT_PCM_16);
+		playback_config.buffer_bytes = usb_audio_playback_get_min_buffer_bytes(playback_config.sample_rate, playback_config.channels, playback_config.format) * 10U;
+		if (playback_config.buffer_bytes == 0U) {
+			playback_config.buffer_bytes = track_rate * track_format / 8U * track_channel / 1000U * 100U;
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track buf resize %d\n", playback_config.buffer_bytes);
 		} else {
-			AudioTrackConfig track_config;
-
-			track_buf_size = AudioTrack_GetMinBufferBytes(audio_track, AUDIO_CATEGORY_MEDIA,
-							 g_track_rate, format, g_track_channel) * 10;
-			if (track_buf_size == 0) {
-				track_buf_size = (int32_t)(g_track_rate * g_track_format / 8
-										   * g_track_channel / 1000 * 100);
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track buf resize %d\n", track_buf_size);
-			} else {
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track buf %d\n", track_buf_size);
-			}
-
-			track_config.category_type  = AUDIO_CATEGORY_MEDIA;
-			track_config.sample_rate    = g_track_rate;
-			track_config.format         = format;
-			track_config.channel_count  = g_track_channel;
-			track_config.buffer_bytes   = track_buf_size;
-			AudioTrack_Init(audio_track, &track_config, AUDIO_OUTPUT_FLAG_NONE);
-
-			AudioTrack_SetVolume(audio_track, 1.0, 1.0);
-			AudioTrack_SetStartThresholdBytes(audio_track, track_buf_size);
-
-			if (AudioTrack_Start(audio_track) != AUDIO_OK) {
-				RTK_LOGS(TAG, RTK_LOG_ERROR, "Rec track start fail, drain without output\n");
-				AudioTrack_Destroy(audio_track);
-				audio_track = NULL;
-			} else {
-				RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track started\n");
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track buf %d\n", playback_config.buffer_bytes);
+		}
+		playback_config.start_threshold_bytes = playback_config.buffer_bytes;
+		ret = usb_audio_playback_open(&playback_config);
+		if (ret == RTK_SUCCESS) {
+			ret = usb_audio_playback_start();
+			if (ret != RTK_SUCCESS) {
+				usb_audio_playback_close();
 			}
 		}
-#endif
+		if (ret == RTK_SUCCESS) {
+			monitoring = 1U;
+			RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track started\n");
+		} else {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Rec track fail, drain without output\n");
+		}
 
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Rec start, frame=%d\n", frame_size);
 
@@ -848,7 +797,7 @@ static void example_usbh_uac_record_thread(void *param)
 			if (uac_lock(uac_record_mutex) != RTK_SUCCESS) {
 				goto record_stop;
 			}
-			usbh_uac_start_record();
+			usbh_uac_record_start();
 			uac_unlock(uac_record_mutex);
 			is_recording = 1;
 			record_loop_count = 0;
@@ -862,7 +811,7 @@ static void example_usbh_uac_record_thread(void *param)
 			if (uac_lock(uac_record_mutex) != RTK_SUCCESS) {
 				goto record_stop;
 			}
-			ret = usbh_uac_read(uac_record_buffer, read_len, 1000);
+			ret = usbh_uac_record_dequeue(uac_record_buffer, read_len, 1000);
 			uac_unlock(uac_record_mutex);
 
 			if (ret < 0) {
@@ -877,11 +826,9 @@ static void example_usbh_uac_record_thread(void *param)
 				uac_ctx.record.count++;
 				total_read += (u32)ret;
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-				if (audio_track != NULL) {
-					AudioTrack_Write(audio_track, (u8 *)uac_record_buffer, (u32)ret, true);
+				if (monitoring != 0U) {
+					usb_audio_playback_queue(uac_record_buffer, (u32)ret, true);
 				}
-#endif
 			} else {
 				/* Running stream, no data within the timeout: count it and keep waiting */
 				uac_ctx.record.err_count++;
@@ -907,23 +854,18 @@ record_stop:
 			/* Best effort: on a closed gate the stack is already down and the class
 			   has stopped the stream itself in the detach callback. */
 			if (uac_lock(uac_record_mutex) == RTK_SUCCESS) {
-				usbh_uac_stop_record();
+				usbh_uac_record_stop();
 				uac_unlock(uac_record_mutex);
 			}
 			is_recording = 0;
 			rtos_time_delay_ms(50);
 		}
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-		if (audio_track != NULL) {
+		if (monitoring != 0U) {
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Rec track stop\n");
-			AudioTrack_Pause(audio_track);
-			AudioTrack_Flush(audio_track);
-			AudioTrack_Stop(audio_track);
-			AudioTrack_Destroy(audio_track);
-			audio_track = NULL;
+			usb_audio_playback_close();
+			monitoring = 0U;
 		}
-#endif
 		if (recover != 0U) {
 			recover = 0U;
 			uac_recover(uac_ctx.record_start_sema, &uac_ctx.record);
@@ -932,20 +874,14 @@ record_stop:
 
 	if (is_recording != 0) {
 		if (uac_lock(uac_record_mutex) == RTK_SUCCESS) {
-			usbh_uac_stop_record();
+			usbh_uac_record_stop();
 			uac_unlock(uac_record_mutex);
 		}
 	}
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-	if (audio_track != NULL) {
-		AudioTrack_Pause(audio_track);
-		AudioTrack_Flush(audio_track);
-		AudioTrack_Stop(audio_track);
-		AudioTrack_Destroy(audio_track);
-		audio_track = NULL;
+	if (monitoring != 0U) {
+		usb_audio_playback_close();
 	}
-#endif
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Rec exit\n");
 	uac_ctx.record.task = NULL;
@@ -968,7 +904,7 @@ static void uac_stack_deinit(void)
 	/* All three locks, always in this order (play, record, ctrl). The workers
 	 * and the shell each take exactly one, never two, so a fixed order here is
 	 * enough to rule out a cycle. */
-	rtos_mutex_take(uac_play_mutex, RTOS_MAX_TIMEOUT);
+	rtos_mutex_take(uac_playback_mutex, RTOS_MAX_TIMEOUT);
 	rtos_mutex_take(uac_record_mutex, RTOS_MAX_TIMEOUT);
 	rtos_mutex_take(uac_ctrl_mutex, RTOS_MAX_TIMEOUT);
 	/* Close the gate under the locks: no class API call is in flight here, and
@@ -981,7 +917,7 @@ static void uac_stack_deinit(void)
 	}
 	rtos_mutex_give(uac_ctrl_mutex);
 	rtos_mutex_give(uac_record_mutex);
-	rtos_mutex_give(uac_play_mutex);
+	rtos_mutex_give(uac_playback_mutex);
 }
 
 /**
@@ -994,9 +930,9 @@ static void uac_free_resource(void)
 		rtos_sema_delete(uac_ctx.detach_sema);
 		uac_ctx.detach_sema = NULL;
 	}
-	if (uac_ctx.play_start_sema != NULL) {
-		rtos_sema_delete(uac_ctx.play_start_sema);
-		uac_ctx.play_start_sema = NULL;
+	if (uac_ctx.playback_start_sema != NULL) {
+		rtos_sema_delete(uac_ctx.playback_start_sema);
+		uac_ctx.playback_start_sema = NULL;
 	}
 	if (uac_ctx.record_start_sema != NULL) {
 		rtos_sema_delete(uac_ctx.record_start_sema);
@@ -1053,18 +989,18 @@ static void example_usbh_uac_hotplug_thread(void *param)
 
 		/* Drain stale semaphore counts so play/record threads don't unblock
 		 * with is_ready == 0 on the next plug-in. */
-		while (rtos_sema_take(uac_ctx.play_start_sema, 0) == RTK_SUCCESS) {}
+		while (rtos_sema_take(uac_ctx.playback_start_sema, 0) == RTK_SUCCESS) {}
 		while (rtos_sema_take(uac_ctx.record_start_sema, 0) == RTK_SUCCESS) {}
 
 		if (uac_app.quit != 0U) {
 			/* Stop requested during the teardown: leave the stack down, stop sees uac_stack_ready = 0.
 			   The drain above may have eaten the wakeups stop gave the workers: give them again. */
-			rtos_sema_give(uac_ctx.play_start_sema);
+			rtos_sema_give(uac_ctx.playback_start_sema);
 			rtos_sema_give(uac_ctx.record_start_sema);
 			break;
 		}
 
-		rtos_mutex_take(uac_play_mutex, RTOS_MAX_TIMEOUT);
+		rtos_mutex_take(uac_playback_mutex, RTOS_MAX_TIMEOUT);
 		rtos_mutex_take(uac_record_mutex, RTOS_MAX_TIMEOUT);
 		rtos_mutex_take(uac_ctrl_mutex, RTOS_MAX_TIMEOUT);
 
@@ -1072,7 +1008,7 @@ static void example_usbh_uac_hotplug_thread(void *param)
 		if (ret != RTK_SUCCESS) {
 			rtos_mutex_give(uac_ctrl_mutex);
 			rtos_mutex_give(uac_record_mutex);
-			rtos_mutex_give(uac_play_mutex);
+			rtos_mutex_give(uac_playback_mutex);
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Reinit fail %d\n", ret);
 			fatal = 1U;
 			break;
@@ -1083,7 +1019,7 @@ static void example_usbh_uac_hotplug_thread(void *param)
 			usbh_deinit();
 			rtos_mutex_give(uac_ctrl_mutex);
 			rtos_mutex_give(uac_record_mutex);
-			rtos_mutex_give(uac_play_mutex);
+			rtos_mutex_give(uac_playback_mutex);
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Reinit fail %d\n", ret);
 			fatal = 1U;
 			break;
@@ -1099,7 +1035,7 @@ static void example_usbh_uac_hotplug_thread(void *param)
 
 		rtos_mutex_give(uac_ctrl_mutex);
 		rtos_mutex_give(uac_record_mutex);
-		rtos_mutex_give(uac_play_mutex);
+		rtos_mutex_give(uac_playback_mutex);
 
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Reinit done\n");
 	}
@@ -1110,7 +1046,7 @@ static void example_usbh_uac_hotplug_thread(void *param)
 		if (usb_app_ctx_claim_stop(&uac_app) != 0U) {
 			/* No stop is in flight: wake the workers through quit, join them and free on our own.
 			   The stack is down, so no class callback can give a sema any more. */
-			rtos_sema_give(uac_ctx.play_start_sema);
+			rtos_sema_give(uac_ctx.playback_start_sema);
 			rtos_sema_give(uac_ctx.record_start_sema);
 			if (usb_app_ctx_join(&uac_app, 2U) != RTK_SUCCESS) {
 				/* A worker may still touch the shared objects: leak them, the app stays STOPPING */
@@ -1146,15 +1082,15 @@ static int uac_start(void)
 	}
 
 	uac_ctx.is_ready = 0U;
-	uac_ctx.play.on = 1U;
+	uac_ctx.playback.on = 1U;
 	uac_ctx.record.on = 0U;
-	uac_ctx.play.cur_volume = USBH_UAC_VOL_INIT;
+	uac_ctx.playback.cur_volume = USBH_UAC_VOL_INIT;
 	uac_ctx.record.cur_volume = USBH_UAC_VOL_INIT;
 	uac_teardown = 0U;
 
 	/* Created by the first start and never deleted, see the declarations */
-	if (uac_play_mutex == NULL) {
-		ret = rtos_mutex_create(&uac_play_mutex);
+	if (uac_playback_mutex == NULL) {
+		ret = rtos_mutex_create(&uac_playback_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create play mutex fail\n");
 			goto free_sema_exit;
@@ -1181,7 +1117,7 @@ static int uac_start(void)
 		goto free_sema_exit;
 	}
 
-	ret = rtos_sema_create(&uac_ctx.play_start_sema, 0U, 1U);
+	ret = rtos_sema_create(&uac_ctx.playback_start_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create play sema fail\n");
 		goto free_sema_exit;
@@ -1194,9 +1130,9 @@ static int uac_start(void)
 	}
 
 	/* Create resident play thread. */
-	ret = rtos_task_create(&uac_ctx.play.task, "usbh_uac_play_thread",
-						   example_usbh_uac_play_thread, NULL,
-						   USBH_UAC_PLAY_THREAD_STACK_SIZE, USBH_UAC_PLAY_THREAD_PRIORITY);
+	ret = rtos_task_create(&uac_ctx.playback.task, "usbh_uac_play_thread",
+						   example_usbh_uac_playback_thread, NULL,
+						   USBH_UAC_PLAYBACK_THREAD_STACK_SIZE, USBH_UAC_PLAYBACK_THREAD_PRIORITY);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create play thread fail\n");
 		goto free_sema_exit;
@@ -1254,7 +1190,7 @@ static int uac_start(void)
 stop_workers_exit:
 	/* Wake the workers blocked on their sema so they observe quit, and join them */
 	uac_app.quit = 1U;
-	rtos_sema_give(uac_ctx.play_start_sema);
+	rtos_sema_give(uac_ctx.playback_start_sema);
 	rtos_sema_give(uac_ctx.record_start_sema);
 	if (usb_app_ctx_join(&uac_app, workers) != RTK_SUCCESS) {
 		/* A worker may still touch the semas: keep them, the app stays not idle */
@@ -1302,12 +1238,12 @@ static void usbh_uac_cmd_usage(void)
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  play,<0|1|on|off>         Playback switch, on after attach\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  record,<0|1|on|off>       Record switch, off after attach\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  vol,<0..100|up|down>[,<play|record>]\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "                            Volume in percent, or step it by %u; %u after attach\n", USBH_UAC_VOL_STEP, USBH_UAC_VOL_INIT);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "                            Volume in percent, or step it by %u from the device volume\n", USBH_UAC_VOL_STEP);
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  mute[,<0|1|on|off>][,<play|record>]\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "                            Mute, toggle it when no value is given\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  status                    Print the state\n");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "  help                      Print this help\n");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "play/record: a switch as the first token, the direction (default play) as the last one of vol/mute\n");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play/record: a switch as the first token, the stream (default play) as the last one of vol/mute\n");
 }
 
 /**
@@ -1357,20 +1293,20 @@ static int usbh_uac_parse_bool(const char *arg, u8 *val)
 }
 
 /**
-  * @brief  Parse an AT direction: play|record
-  * @param  arg: Argument string
-  * @param  dir: Output USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR, written only on success
+  * @brief  Parse an AT audio stream: play|record
+  * @param  arg:    Argument string
+  * @param  stream: Output USBH_UAC_PLAYBACK or USBH_UAC_RECORD, written only on success
   * @retval RTK_SUCCESS, or -RTK_ERR_BADARG
   */
-static int usbh_uac_parse_dir(const char *arg, u8 *dir)
+static int usbh_uac_parse_stream(const char *arg, u8 *stream)
 {
 	if (arg == NULL) {
 		return -RTK_ERR_BADARG;
 	}
 	if (_stricmp(arg, "play") == 0) {
-		*dir = USBH_UAC_ISOC_OUT_DIR;
+		*stream = USBH_UAC_PLAYBACK;
 	} else if (_stricmp(arg, "record") == 0) {
-		*dir = USBH_UAC_ISOC_IN_DIR;
+		*stream = USBH_UAC_RECORD;
 	} else {
 		return -RTK_ERR_BADARG;
 	}
@@ -1378,22 +1314,22 @@ static int usbh_uac_parse_dir(const char *arg, u8 *dir)
 }
 
 /**
-  * @brief  Find the channel a control request of one direction goes to
+  * @brief  Find the channel a control request of one audio stream goes to
   * @note   Called under uac_ctrl_mutex: the Feature Unit info is only valid while the stack is up
-  * @param  dir: USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR
-  * @param  ctrl: USB_UAC1_CONTROL_MUTE or USB_UAC1_CONTROL_VOLUME
+  * @param  stream: USBH_UAC_PLAYBACK or USBH_UAC_RECORD
+  * @param  ctrl:   USB_UAC1_CONTROL_MUTE or USB_UAC1_CONTROL_VOLUME
   * @retval The first channel with the control, the master first, or -1 when the stream or the control is missing
   */
-static int usbh_uac_ctrl_ch(u8 dir, u16 ctrl)
+static int usbh_uac_ctrl_ch(u8 stream, u16 ctrl)
 {
 	const usbh_uac_fu_info_t *info;
 	u8 ch;
 
-	if (!((dir == USBH_UAC_ISOC_OUT_DIR) ? usbh_uac_is_playback_supported() : usbh_uac_is_record_supported())) {
+	if (!((stream == USBH_UAC_PLAYBACK) ? usbh_uac_is_playback_supported() : usbh_uac_is_record_supported())) {
 		return -1;
 	}
 
-	info = usbh_uac_get_volume_ctrl_info(dir);
+	info = usbh_uac_get_volume_ctrl_info(stream);
 	for (ch = 0U; (info != NULL) && (ch <= info->num_channels); ch++) {
 		if ((info->bma_controls[ch] & ctrl) != 0U) {
 			return (int)ch;
@@ -1415,12 +1351,12 @@ static int usbh_uac_ctrl_ch(u8 dir, u16 ctrl)
   */
 static int usbh_uac_cmd_switch(uac_chan_ctx_t *chan, rtos_sema_t sema, const char *arg)
 {
-	const char *name = (chan == &uac_ctx.play) ? "Play" : "Record";
+	const char *name = (chan == &uac_ctx.playback) ? "Play" : "Record";
 	u8 val;
 	u8 supported;
 
 	if (usbh_uac_parse_bool(arg, &val) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=%s,<0|1|on|off>\n", (chan == &uac_ctx.play) ? "play" : "record");
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=%s,<0|1|on|off>\n", (chan == &uac_ctx.playback) ? "play" : "record");
 		return -RTK_ERR_BADARG;
 	}
 
@@ -1428,7 +1364,7 @@ static int usbh_uac_cmd_switch(uac_chan_ctx_t *chan, rtos_sema_t sema, const cha
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
 		return -RTK_ERR_IO;
 	}
-	supported = (chan == &uac_ctx.play) ? (u8)usbh_uac_is_playback_supported() : (u8)usbh_uac_is_record_supported();
+	supported = (chan == &uac_ctx.playback) ? (u8)usbh_uac_is_playback_supported() : (u8)usbh_uac_is_record_supported();
 	if (supported == 0U) {
 		uac_unlock(uac_ctrl_mutex);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
@@ -1456,18 +1392,14 @@ static int usbh_uac_cmd_vol(u16 argc, u8 *argv[])
 {
 	uac_chan_ctx_t *chan;
 	const char *arg = (const char *)argv[1];
-	s16 cur;
-	s16 min;
-	s16 max;
-	s32 range;
-	s32 pct;
 	u32 val = 0U;
-	u8 dir = USBH_UAC_ISOC_OUT_DIR;
+	u8 stream = USBH_UAC_PLAYBACK;
 	u8 step = 0U;
+	u8 percent;
 	int ch;
 	int ret;
 
-	if ((argc < 2U) || (argc > 3U) || ((argc == 3U) && (usbh_uac_parse_dir((const char *)argv[2], &dir) != RTK_SUCCESS))) {
+	if ((argc < 2U) || (argc > 3U) || ((argc == 3U) && (usbh_uac_parse_stream((const char *)argv[2], &stream) != RTK_SUCCESS))) {
 		ret = -RTK_ERR_BADARG;
 	} else if (_stricmp(arg, "up") == 0) {
 		step = 1U;
@@ -1482,28 +1414,38 @@ static int usbh_uac_cmd_vol(u16 argc, u8 *argv[])
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=vol,<0..100|up|down>[,<play|record>]\n");
 		return -RTK_ERR_BADARG;
 	}
-	chan = (dir == USBH_UAC_ISOC_OUT_DIR) ? &uac_ctx.play : &uac_ctx.record;
+	chan = (stream == USBH_UAC_PLAYBACK) ? &uac_ctx.playback : &uac_ctx.record;
 
 	/* Shell context, i.e. a thread of its own: excluded from a concurrent teardown like the workers */
 	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
 		return -RTK_ERR_IO;
 	}
-	ch = usbh_uac_ctrl_ch(dir, USB_UAC1_CONTROL_VOLUME);
+	ch = usbh_uac_ctrl_ch(stream, USB_UAC1_CONTROL_VOLUME);
 	if (ch < 0) {
 		uac_unlock(uac_ctrl_mutex);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
 		return -RTK_ERR_BADARG;
 	}
 
-	/* A step starts from the last volume the device accepted, saturated at both ends */
+	/* A step starts from the volume the device holds, not from one assumed at attach: a device keeps its own
+	   volume, e.g. 0 dB, and stepping from an assumed 50% would drop it at once. The last value the device
+	   accepted when it can not be read. Saturated at both ends */
+	if (step != 0U) {
+		ret = usbh_uac_get_volume_percent(stream, &percent);
+		if (ret == RTK_SUCCESS) {
+			chan->cur_volume = percent;
+		} else {
+			RTK_LOGS(TAG, RTK_LOG_WARN, "Get vol fail %d, use local\n", ret);
+		}
+	}
 	if (step == 1U) {
 		val = (chan->cur_volume > (100U - USBH_UAC_VOL_STEP)) ? 100U : (chan->cur_volume + USBH_UAC_VOL_STEP);
 	} else if (step == 2U) {
 		val = (chan->cur_volume < USBH_UAC_VOL_STEP) ? 0U : (chan->cur_volume - USBH_UAC_VOL_STEP);
 	}
 
-	ret = usbh_uac_set_volume(dir, (u8)val);
+	ret = usbh_uac_set_volume(stream, (u8)val);
 	if (ret != RTK_SUCCESS) {
 		uac_unlock(uac_ctrl_mutex);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Vol fail %d\n", ret);
@@ -1511,17 +1453,16 @@ static int usbh_uac_cmd_vol(u16 argc, u8 *argv[])
 	}
 	chan->cur_volume = (u8)val;
 
-	/* Read back and map the raw dB value onto the percent scale, rounded, when the range is known */
-	if (usbh_uac_get_volume(dir, (u8)ch, &cur, &min, &max) != RTK_SUCCESS) {
+	/* Read back what the device took */
+	ret = usbh_uac_get_volume_percent(stream, &percent);
+	if (ret == RTK_SUCCESS) {
+		val = percent;
+	} else {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Vol readback fail\n");
-	} else if (max > min) {
-		range = (s32)max - (s32)min;
-		pct = ((((s32)cur - (s32)min) * 100) + (range / 2)) / range;
-		val = (pct < 0) ? 0U : ((pct > 100) ? 100U : (u32)pct);
 	}
 	uac_unlock(uac_ctrl_mutex);
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "%s vol %u\n", (dir == USBH_UAC_ISOC_OUT_DIR) ? "Play" : "Record", val);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s vol %u\n", (stream == USBH_UAC_PLAYBACK) ? "Play" : "Record", val);
 	return RTK_SUCCESS;
 }
 
@@ -1534,37 +1475,37 @@ static int usbh_uac_cmd_vol(u16 argc, u8 *argv[])
 static int usbh_uac_cmd_mute(u16 argc, u8 *argv[])
 {
 	uac_chan_ctx_t *chan;
-	u8 dir = USBH_UAC_ISOC_OUT_DIR;
+	u8 stream = USBH_UAC_PLAYBACK;
 	u8 toggle = 0U;
 	u8 val = 0U;
 	u8 cur;
 	int ch;
 	int ret = RTK_SUCCESS;
 
-	/* A bool second token is the value, else it must be the direction; with both the order is fixed */
+	/* A bool second token is the value, else it must be the stream; with both the order is fixed */
 	if (argc == 1U) {
 		toggle = 1U;
 	} else if (argc == 2U) {
 		if (usbh_uac_parse_bool((const char *)argv[1], &val) != RTK_SUCCESS) {
 			toggle = 1U;
-			ret = usbh_uac_parse_dir((const char *)argv[1], &dir);
+			ret = usbh_uac_parse_stream((const char *)argv[1], &stream);
 		}
 	} else if ((argc != 3U) || (usbh_uac_parse_bool((const char *)argv[1], &val) != RTK_SUCCESS)) {
 		ret = -RTK_ERR_BADARG;
 	} else {
-		ret = usbh_uac_parse_dir((const char *)argv[2], &dir);
+		ret = usbh_uac_parse_stream((const char *)argv[2], &stream);
 	}
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Usage: AT+USBHUAC=mute[,<0|1|on|off>][,<play|record>]\n");
 		return -RTK_ERR_BADARG;
 	}
-	chan = (dir == USBH_UAC_ISOC_OUT_DIR) ? &uac_ctx.play : &uac_ctx.record;
+	chan = (stream == USBH_UAC_PLAYBACK) ? &uac_ctx.playback : &uac_ctx.record;
 
 	if (uac_lock(uac_ctrl_mutex) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "No device\n");
 		return -RTK_ERR_IO;
 	}
-	ch = usbh_uac_ctrl_ch(dir, USB_UAC1_CONTROL_MUTE);
+	ch = usbh_uac_ctrl_ch(stream, USB_UAC1_CONTROL_MUTE);
 	if (ch < 0) {
 		uac_unlock(uac_ctrl_mutex);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Not support\n");
@@ -1573,7 +1514,7 @@ static int usbh_uac_cmd_mute(u16 argc, u8 *argv[])
 
 	if (toggle != 0U) {
 		/* Toggle the device state; the last one it accepted when it can not be read */
-		ret = usbh_uac_get_mute(dir, (u8)ch, &cur);
+		ret = usbh_uac_get_mute(stream, (u8)ch, &cur);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_WARN, "Get mute fail %d, use local\n", ret);
 			cur = chan->mute;
@@ -1581,7 +1522,7 @@ static int usbh_uac_cmd_mute(u16 argc, u8 *argv[])
 		val = (cur != 0U) ? 0U : 1U;
 	}
 
-	ret = usbh_uac_set_mute(dir, val);
+	ret = usbh_uac_set_mute(stream, val);
 	if (ret != RTK_SUCCESS) {
 		uac_unlock(uac_ctrl_mutex);
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Mute fail %d\n", ret);
@@ -1589,27 +1530,59 @@ static int usbh_uac_cmd_mute(u16 argc, u8 *argv[])
 	}
 	chan->mute = val;
 
-	if (usbh_uac_get_mute(dir, (u8)ch, &cur) != RTK_SUCCESS) {
+	if (usbh_uac_get_mute(stream, (u8)ch, &cur) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "Mute readback fail\n");
 		cur = val;
 	}
 	uac_unlock(uac_ctrl_mutex);
 
-	RTK_LOGS(TAG, RTK_LOG_INFO, "%s mute %s\n", (dir == USBH_UAC_ISOC_OUT_DIR) ? "Play" : "Record", (cur != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "%s mute %s\n", (stream == USBH_UAC_PLAYBACK) ? "Play" : "Record", (cur != 0U) ? "on" : "off");
 	return RTK_SUCCESS;
 }
 
 /**
+  * @brief  Refresh the volume and mute of one stream from the device
+  * @note   Under the ctrl lock. A stream or control the device lacks, or a read that fails, keeps the last value.
+  * @param  chan:   Stream state
+  * @param  stream: USBH_UAC_PLAYBACK or USBH_UAC_RECORD
+  * @retval None
+  */
+static void usbh_uac_sync_ctrl(uac_chan_ctx_t *chan, u8 stream)
+{
+	u8 val;
+	int ch;
+	int ret;
+
+	ret = usbh_uac_get_volume_percent(stream, &val);
+	if (ret == RTK_SUCCESS) {
+		chan->cur_volume = val;
+	}
+	ch = usbh_uac_ctrl_ch(stream, USB_UAC1_CONTROL_MUTE);
+	if (ch >= 0) {
+		ret = usbh_uac_get_mute(stream, (u8)ch, &val);
+		if (ret == RTK_SUCCESS) {
+			chan->mute = (val != 0U) ? 1U : 0U;
+		}
+	}
+}
+
+/**
   * @brief  AT+USBHUAC=status: print the state, also without a device
+  * @note   The volume and mute are read from an attached device, a device keeps its own across an attach
   * @retval RTK_SUCCESS
   */
 static int usbh_uac_cmd_status(void)
 {
+	if ((uac_ctx.is_ready != 0U) && (uac_lock(uac_ctrl_mutex) == RTK_SUCCESS)) {
+		usbh_uac_sync_ctrl(&uac_ctx.playback, USBH_UAC_PLAYBACK);
+		usbh_uac_sync_ctrl(&uac_ctx.record, USBH_UAC_RECORD);
+		uac_unlock(uac_ctrl_mutex);
+	}
 	RTK_LOGS(TAG, RTK_LOG_INFO, "attached: %s\n", (uac_ctx.is_ready != 0U) ? "yes" : "no");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "play: %s\n", (uac_ctx.play.on != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play: %s\n", (uac_ctx.playback.on != 0U) ? "on" : "off");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "record: %s\n", (uac_ctx.record.on != 0U) ? "on" : "off");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "play mute: %s\n", (uac_ctx.play.mute != 0U) ? "on" : "off");
-	RTK_LOGS(TAG, RTK_LOG_INFO, "play vol: %u\n", uac_ctx.play.cur_volume);
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play mute: %s\n", (uac_ctx.playback.mute != 0U) ? "on" : "off");
+	RTK_LOGS(TAG, RTK_LOG_INFO, "play vol: %u\n", uac_ctx.playback.cur_volume);
 	RTK_LOGS(TAG, RTK_LOG_INFO, "record mute: %s\n", (uac_ctx.record.mute != 0U) ? "on" : "off");
 	RTK_LOGS(TAG, RTK_LOG_INFO, "record vol: %u\n", uac_ctx.record.cur_volume);
 	return RTK_SUCCESS;
@@ -1653,7 +1626,7 @@ static int usbh_uac_cmd(u16 argc, u8 *argv[])
 	}
 
 	if (_stricmp(cmd, "play") == 0) {
-		return usbh_uac_cmd_switch(&uac_ctx.play, uac_ctx.play_start_sema, (argc == 2U) ? (const char *)argv[1] : NULL);
+		return usbh_uac_cmd_switch(&uac_ctx.playback, uac_ctx.playback_start_sema, (argc == 2U) ? (const char *)argv[1] : NULL);
 	}
 	if (_stricmp(cmd, "record") == 0) {
 		return usbh_uac_cmd_switch(&uac_ctx.record, uac_ctx.record_start_sema, (argc == 2U) ? (const char *)argv[1] : NULL);
@@ -1705,7 +1678,7 @@ int example_usbh_uac_stop(void)
 	}
 
 	/* Play/record threads: parked on their start sema, or failing fast on the closed gate */
-	rtos_sema_give(uac_ctx.play_start_sema);
+	rtos_sema_give(uac_ctx.playback_start_sema);
 	rtos_sema_give(uac_ctx.record_start_sema);
 #if USBH_UAC_HOT_PLUG_TEST
 	/* Hotplug thread: parked on detach, or inside a rebuild that checks quit */

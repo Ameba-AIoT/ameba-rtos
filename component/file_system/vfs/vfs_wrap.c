@@ -826,8 +826,8 @@ int vfs_target_fs(int target)
 	return -1;
 }
 
-/* Shared by the VFS-disabled stubs here and by the KV / FTL / AT stubs. Only needed while VFS is off: with VFS on, VFS1 is
- * always LittleFS so KV / FTL are real. Make it unconditional again once VFS1_REALFS is opened and they turn into stubs.
+/* Shared by the VFS-disabled stubs here and by the KV / FTL / AT stubs. Only needed while VFS is off: with VFS on, KV / FTL
+ * run on whatever VFS1 holds (LittleFS or REALFS).
  * stdio stubs must not log: printf/getopt reach them via fflush/fputs */
 void vfs_stub_log(void)
 {

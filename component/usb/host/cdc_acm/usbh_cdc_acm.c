@@ -32,6 +32,7 @@ static void usbh_cdc_acm_detach(usb_host_t *host);
 static void usbh_cdc_acm_intr_in_done(usb_host_t *host, usbh_xfer_t *xfer);
 #endif
 static int usbh_cdc_acm_setup(usb_host_t *host);
+static bool usbh_cdc_acm_dev_is_configured(const usb_host_t *host);
 static int usbh_cdc_acm_ctrl(usb_host_t *host, u8 request, u16 value, u8 *buf, u16 len, u32 *rx_len);
 static int usbh_cdc_acm_ctrl_get_line_coding(usb_host_t *host);
 static void usbh_cdc_acm_bulk_out_done(usb_host_t *host, usbh_xfer_t *xfer);
@@ -329,6 +330,19 @@ static void usbh_cdc_acm_set_line_coding_valid(void)
 }
 
 /**
+  * @brief  Tell whether the device of the class is configured, Ref USB 2.0 9.1.1.5
+  * @note   True from setup() on, not only once the core marks the device ready: usbh_cdc_acm_cb_t::setup runs
+  *         at the end of setup(), once the requests of the class are done, and the application starts its
+  *         requests from there.
+  * @param  host: Host handle the caller read
+  * @retval true if the device is configured, being set up or set up
+  */
+static bool usbh_cdc_acm_dev_is_configured(const usb_host_t *host)
+{
+	return (host != NULL) && (usbh_dev_is_ready(host) || (usbh_dev_get_state(host) == USBH_STATE_ATTACH));
+}
+
+/**
   * @brief  Release the class requests of the application, see usbh_cdc_acm_claim_ctrl()
   * @retval None
   */
@@ -352,7 +366,7 @@ static int usbh_cdc_acm_claim_ctrl(usb_host_t *host)
 	int ret = -RTK_ERR_BUSY;
 
 	usb_os_enter_critical();
-	if ((cdc->host != host) || (!usbh_dev_is_ready(host))) {
+	if ((cdc->host != host) || (!usbh_cdc_acm_dev_is_configured(host))) {
 		ret = -RTK_ERR_BADARG;
 	} else if (cdc->ctrl_busy == 0U) {
 		cdc->ctrl_busy = 1U;
@@ -807,7 +821,7 @@ static void usbh_cdc_acm_detach(usb_host_t *host)
 	usbh_cdc_acm_close_pipes(host);
 
 	/* Device gone: drop the stale host handle and reset state so post-detach
-	   transmit/receive calls are rejected by their host/usbh_dev_is_ready() checks. The closed
+	   transmit/receive calls are rejected by their host/usbh_cdc_acm_dev_is_configured() checks. The closed
 	   pipes withdrew their transfers, so no completion clears the busy flags. An application class
 	   request in flight was ended by the core with -RTK_ERR_IO before this detach, its caller
 	   releases ctrl_busy. */
@@ -1349,7 +1363,7 @@ int usbh_cdc_acm_get_line_coding(usb_cdc_acm_line_coding_t *line_coding)
 		return -RTK_ERR_BADARG;
 	}
 
-	if ((usbh_dev_is_ready(host)) || (usbh_dev_get_state(host) == USBH_STATE_ATTACH)) {
+	if (usbh_cdc_acm_dev_is_configured(host)) {
 		usb_cdc_acm_line_coding_t *lc = cdc->line_coding;
 		usb_cdc_acm_line_coding_t *ulc = line_coding;
 		/* line_coding is the DMA target of GET_LINE_CODING: a copy taken while usbh_cdc_acm_set_line_coding()
@@ -1392,7 +1406,7 @@ int usbh_cdc_acm_transmit(u8 *buf, u32 len)
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
+	if (usbh_cdc_acm_dev_is_configured(host)) {
 		ret = usbh_cdc_acm_submit(host, &cdc->bulk_out_xfer, &cdc->bulk_out_busy, buf, len, len);
 	}
 
@@ -1422,7 +1436,7 @@ int usbh_cdc_acm_receive(u8 *buf, u32 len)
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
+	if (usbh_cdc_acm_dev_is_configured(host)) {
 		/* The controller receives whole packets, each adjusted to the DWORD boundary, so ask for
 		   no more than the packets that fit in buf; the device keeps the rest for the next one */
 		xfer_len = usb_get_max_payload_len(len, pipe->ep_mps);
@@ -1466,7 +1480,7 @@ int usbh_cdc_acm_receive_notification(u8 *buf, u32 len)
 		return -RTK_ERR_BADARG;
 	}
 
-	if (usbh_dev_is_ready(host)) {
+	if (usbh_cdc_acm_dev_is_configured(host)) {
 		/* One notification fits in one MPS packet, and the controller may fill all of it */
 		xfer_len = pipe->ep_mps;
 		if (len < usb_get_dma_len(xfer_len, pipe->ep_mps)) {

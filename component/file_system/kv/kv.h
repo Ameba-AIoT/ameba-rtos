@@ -21,6 +21,11 @@ extern  "C" {
 
 #define MAX_KEY_LENGTH 256
 
+/* Longest key accepted by rt_kv_*. The path handed to the file system is "<prefix>:KV/<key>"; once the prefix is
+ * stripped it is "KV/<key>", and REALFS limits a name to 252 bytes (REALFS_MAX_NAME), so 252 - 3 = 249. Using the
+ * same limit on every back end keeps a key that works on LittleFS from failing on REALFS. */
+#define KV_KEY_MAX_LEN 249
+
 /*============================================================================*
   *                                Functions
   *============================================================================*/

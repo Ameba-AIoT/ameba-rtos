@@ -26,10 +26,12 @@ extern "C" {
 #endif
 
 /*
- * Initialise LBM for the VFS1 NAND partition and populate *dev.
+ * Initialise LBM for the NAND partition [base, base+size) (flash offsets, i.e.
+ * without SPI_FLASH_BASE) and populate *dev. The caller resolves the partition
+ * (VFS1 or VFS2), so this does not depend on littlefs globals.
  * Returns 0 on success, -1 on LBM init failure.
  */
-int  realfs_erasedev_lbm_open(struct realfs_erasedev *dev);
+int  realfs_erasedev_lbm_open(struct realfs_erasedev *dev, uint32_t base, uint32_t size);
 void realfs_erasedev_lbm_close(struct realfs_erasedev *dev);
 
 #if defined(CONFIG_REALFS_SECOND_FLASH_NAND)

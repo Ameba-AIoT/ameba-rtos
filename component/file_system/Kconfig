@@ -20,15 +20,34 @@ if VFS_MENU
         default VFS1_LITTLEFS
         config VFS1_LITTLEFS
             bool "LittleFS"
+        config VFS1_REALFS
+            bool "REALFS"
+            help
+                REALFS keeps one instance per storage medium, so the on-chip flash
+                holds at most one REALFS volume: VFS1 or VFS2, not both (VFS2 REALFS
+                is hidden while this is selected).
     endchoice
-    # REALFS on VFS1 is not offered yet: KV / BT FTL do not work on it. Hidden and always n;
-    # move it back into the choice above (with a prompt) once KV / BT FTL are adapted.
-    config VFS1_REALFS
-        bool
-        default n
-        help
-            REALFS is single instance: no other target can use REALFS.
-    if VFS1_REALFS
+    choice
+        prompt "VFS2 partition, prefix \"vfs2\""
+        default VFS2_NONE
+        config VFS2_NONE
+            bool "Not used"
+        config VFS2_LITTLEFS
+            bool "LittleFS"
+            depends on VFS1_REALFS
+            help
+                VFS1 and VFS2 share one LittleFS instance, so VFS2 can use LittleFS
+                only when VFS1 does not.
+        config VFS2_FATFS
+            bool "FATFS"
+        config VFS2_REALFS
+            bool "REALFS"
+            depends on !VFS1_REALFS
+            help
+                REALFS keeps one instance per storage medium, so the on-chip flash
+                holds at most one REALFS volume: VFS1 or VFS2, not both.
+    endchoice
+    if VFS1_REALFS || VFS2_REALFS
         choice
             prompt "REALFS NOR backend"
             default REALFS_FLASH_DIRECT
@@ -66,21 +85,6 @@ if VFS_MENU
                 same firmware image works on boards that boot from either
                 flash type.
     endif
-    choice
-        prompt "VFS2 partition, prefix \"vfs2\""
-        default VFS2_NONE
-        config VFS2_NONE
-            bool "Not used"
-        config VFS2_LITTLEFS
-            bool "LittleFS"
-            depends on VFS1_REALFS
-            help
-                VFS1 and VFS2 share one LittleFS instance, so VFS2 can use LittleFS
-                only when VFS1 does not. VFS1 offers LittleFS only for now, so this
-                option is unavailable until VFS1_REALFS is opened up.
-        config VFS2_FATFS
-            bool "FATFS"
-    endchoice
     config FATFS_WITHIN_APP_IMG
         bool "Read-only FATFS image within APP image, prefix \"fat1\""
         depends on !VFS2_FATFS
@@ -127,7 +131,7 @@ if VFS_MENU
                 depends on !VFS_SECOND_FLASH_NAND
             config VFS_SECOND_FLASH_REALFS
                 bool "REALFS"
-                depends on VFS_SECOND_FLASH_NAND && !VFS1_REALFS
+                depends on VFS_SECOND_FLASH_NAND
         endchoice
     endif
     config VFS_SD_CARD
@@ -142,7 +146,6 @@ if VFS_MENU
                 bool "FATFS"
             config VFS_SD_REALFS
                 bool "REALFS"
-                depends on !VFS1_REALFS
         endchoice
         config VFS_SD_CARD_HOTPLUG
             bool "SD card hotplug"
@@ -183,7 +186,6 @@ if VFS_MENU
                 depends on !FATFS_READ_ONLY
             config VFS_RAM_REALFS
                 bool "REALFS"
-                depends on !VFS1_REALFS
         endchoice
         choice
             prompt "RAM disk medium"
@@ -252,7 +254,7 @@ config VFS_FATFS_INCLUDED
     def_bool VFS2_FATFS || FATFS_WITHIN_APP_IMG || VFS_SECOND_FLASH_FATFS || VFS_SD_FATFS || VFS_SD_SPI || FATFS_USB_HOST || VFS_RAM_FATFS
 
 config VFS_REALFS_INCLUDED
-    def_bool VFS1_REALFS || VFS_SECOND_FLASH_REALFS || VFS_SD_REALFS || VFS_RAM_REALFS
+    def_bool VFS1_REALFS || VFS2_REALFS || VFS_SECOND_FLASH_REALFS || VFS_SD_REALFS || VFS_RAM_REALFS
 
 config LITTLEFS_SECOND_FLASH
     def_bool VFS_SECOND_FLASH_LITTLEFS
@@ -275,7 +277,7 @@ config FATFS_USB_HOST
     def_bool VFS_USB_HOST && (USB_HOST_EN || USB_DRD_EN) && USBH_MSC
 
 config REALFS_FLASH
-    def_bool VFS1_REALFS
+    def_bool VFS1_REALFS || VFS2_REALFS
 
 config REALFS_SD_MODE
     def_bool VFS_SD_REALFS

@@ -319,7 +319,7 @@ static int scheduler_cli_action_status(const struct bt_mesh_model *model,
 	(void)model;
 	if (buf->len) {
 		rtk_bt_mesh_scheduler_register_t *scheduler = (rtk_bt_mesh_scheduler_register_t *)buf->data;
-		rtk_bt_mesh_scheduler_client_status_action_t status_data;
+		rtk_bt_mesh_scheduler_client_status_action_t status_data = {};
 		status_data.src = ctx->addr;
 		status_data.scheduler = *scheduler;
 
@@ -342,7 +342,7 @@ static int scheduler_cli_status(const struct bt_mesh_model *model,
 {
 	(void)model;
 	if (buf->len) {
-		rtk_bt_mesh_scheduler_client_status_t status;
+		rtk_bt_mesh_scheduler_client_status_t status = {};
 		status.src = ctx->addr;
 		status.schedulers = net_buf_simple_pull_le16(buf);
 

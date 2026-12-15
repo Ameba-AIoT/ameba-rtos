@@ -36,19 +36,19 @@ extern "C" {
  *        ZLP filler nodes. Prevents readers from stalling when the host silences
  *        the ISOC stream (e.g. switching tracks).
  */
-#define USBD_UAC_PLAY_FILLER_THRESHOLD   3U
+#define USBD_UAC_PLAYBACK_FILLER_THRESHOLD   3U
 
 #if USBD_UAC_DEBUG && (USBD_TP_TRACE_DEBUG == 0)
 #error "Please set USBD_TP_TRACE_DEBUG in usbd.h"
 #endif
 
 /* Defaults applied when the matching @ref usbd_uac_config_t field is left 0. */
-#define USBD_UAC_DEFAULT_PLAY_BUF_COUNT    20U    /**< Default playback ring buffer slot count. */
+#define USBD_UAC_DEFAULT_PLAYBACK_BUF_COUNT    20U    /**< Default playback ring buffer slot count. */
 #define USBD_UAC_DEFAULT_RECORD_BUF_COUNT  20U    /**< Default record ring buffer slot count. */
 #ifdef CONFIG_SUPPORT_USB_FS_ONLY
-#define USBD_UAC_BUFFER_COUNT_MAX          255U   /**< Largest play_buf_count / record_buf_count: full speed uses 1 node per slot. */
+#define USBD_UAC_BUFFER_COUNT_MAX          255U   /**< Largest playback_buf_count / record_buf_count: full speed uses 1 node per slot. */
 #else
-#define USBD_UAC_BUFFER_COUNT_MAX          31U    /**< Largest UAC 2.0 play_buf_count / record_buf_count: high speed uses 8 nodes per slot. */
+#define USBD_UAC_BUFFER_COUNT_MAX          31U    /**< Largest UAC 2.0 playback_buf_count / record_buf_count: high speed uses 8 nodes per slot. */
 #endif
 /* Volume range reported to the host, two's complement 1/256 dB (Ref UAC 1.0 5.2.2.4.3.2 / UAC 2.0
  * 5.2.5.7.2), the defaults of the Linux UAC gadget: -100 dB to 0 dB in 1 dB steps. The class scales
@@ -58,7 +58,7 @@ extern "C" {
 #define USBD_UAC_DEFAULT_VOLUME      0x0000U /**< Default initial volume, 0 dB. */
 #define USBD_UAC_VOLUME_RES          0x0100U /**< Volume resolution reported to the host, 1 dB. */
 #define USBD_UAC_VOLUME_SILENCE      0x8000U /**< wVolume / wCUR of -inf dB, Ref UAC 1.0 5.2.2.4.3.2 / UAC 2.0 5.2.5.7.2. */
-#define USBD_UAC_GAIN_UNITY          0x40000000U /**< Q30 gain of 0 dB, refer to @ref usbd_uac_get_play_gain. */
+#define USBD_UAC_GAIN_UNITY          0x40000000U /**< Q30 gain of 0 dB, refer to @ref usbd_uac_playback_get_gain. */
 
 /* Uac Endpoint parameters */
 /* Audio channel count */
@@ -87,32 +87,32 @@ extern "C" {
  * time and the ISOC rings are sized for them once, so they are plain integers usable in #if. */
 
 /* Playback: one alt setting per channel count from 2 up to this value */
-#if defined(CONFIG_USBD_UAC_PLAY_CH_8)
-#define USBD_UAC_PLAY_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_8 /**< Playback max channel count. */
-#elif defined(CONFIG_USBD_UAC_PLAY_CH_6)
-#define USBD_UAC_PLAY_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_6 /**< Playback max channel count. */
-#elif defined(CONFIG_USBD_UAC_PLAY_CH_4)
-#define USBD_UAC_PLAY_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_4 /**< Playback max channel count. */
+#if defined(CONFIG_USBD_UAC_PLAYBACK_CH_8)
+#define USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_8 /**< Playback max channel count. */
+#elif defined(CONFIG_USBD_UAC_PLAYBACK_CH_6)
+#define USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_6 /**< Playback max channel count. */
+#elif defined(CONFIG_USBD_UAC_PLAYBACK_CH_4)
+#define USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_4 /**< Playback max channel count. */
 #else
-#define USBD_UAC_PLAY_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_2 /**< Playback max channel count. */
+#define USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT  USBD_UAC_CHANNEL_COUNT_2 /**< Playback max channel count. */
 #endif
 
 /* Playback byte width, shared by every alt setting */
-#if defined(CONFIG_USBD_UAC_PLAY_BIT_32)
-#define USBD_UAC_PLAY_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_4 /**< Playback byte width. */
-#elif defined(CONFIG_USBD_UAC_PLAY_BIT_24)
-#define USBD_UAC_PLAY_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_3 /**< Playback byte width. */
+#if defined(CONFIG_USBD_UAC_PLAYBACK_BIT_32)
+#define USBD_UAC_PLAYBACK_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_4 /**< Playback byte width. */
+#elif defined(CONFIG_USBD_UAC_PLAYBACK_BIT_24)
+#define USBD_UAC_PLAYBACK_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_3 /**< Playback byte width. */
 #else
-#define USBD_UAC_PLAY_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_2 /**< Playback byte width. */
+#define USBD_UAC_PLAYBACK_BYTE_WIDTH         USBD_UAC_BYTE_WIDTH_2 /**< Playback byte width. */
 #endif
 
 /* Playback highest sampling frequency, UAC 2.0 only: UAC 1.0 declares 44.1 and 48 kHz */
-#if defined(CONFIG_USBD_UAC2) && defined(CONFIG_USBD_UAC_PLAY_FREQ_192K)
-#define USBD_UAC_PLAY_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_192K /**< Playback max sampling frequency. */
-#elif defined(CONFIG_USBD_UAC2) && defined(CONFIG_USBD_UAC_PLAY_FREQ_96K)
-#define USBD_UAC_PLAY_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_96K /**< Playback max sampling frequency. */
+#if defined(CONFIG_USBD_UAC2) && defined(CONFIG_USBD_UAC_PLAYBACK_FREQ_192K)
+#define USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_192K /**< Playback max sampling frequency. */
+#elif defined(CONFIG_USBD_UAC2) && defined(CONFIG_USBD_UAC_PLAYBACK_FREQ_96K)
+#define USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_96K /**< Playback max sampling frequency. */
 #else
-#define USBD_UAC_PLAY_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_48K /**< Playback max sampling frequency. */
+#define USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ  USBD_UAC_SAMPLING_FREQ_48K /**< Playback max sampling frequency. */
 #endif
 
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -150,7 +150,7 @@ extern "C" {
 
 /*
  * ISOC IN endpoint budget. The record (microphone) stream and the playback feedback (asynchronous
- * playback, CONFIG_USBD_UAC_PLAY_FEEDBACK) each take one ISOC IN endpoint. A SoC with a shared
+ * playback, CONFIG_USBD_UAC_PLAYBACK_FEEDBACK) each take one ISOC IN endpoint. A SoC with a shared
  * DFIFO (CONFIG_SUPPORT_USB_SHARED_DFIFO: RTL8730E, RTL8721Dx) has only EP1/EP3/EP5 usable as IN
  * and a single periodic TxFIFO, so it supports one ISOC IN endpoint at most: enable either the
  * record or the playback feedback there, not both. A SoC with dedicated TxFIFOs (RTL8721F,
@@ -158,15 +158,15 @@ extern "C" {
  * usbd_config_t::ptx_fifo_depth. An application combining UAC with other classes shall count its
  * IN endpoints, the ISOC IN ones in particular, against the limits of the SoC.
  * The feedback is sent from the SOF interrupt once per ms: set USBD_SOF_INTR in
- * usbd_config_t::ext_intr_enable when CONFIG_USBD_UAC_PLAY_FEEDBACK is on.
+ * usbd_config_t::ext_intr_enable when CONFIG_USBD_UAC_PLAYBACK_FEEDBACK is on.
  */
-#if defined(CONFIG_USBD_UAC_RECORD) && defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_USB_SHARED_DFIFO)
+#if defined(CONFIG_USBD_UAC_RECORD) && defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK) && defined(CONFIG_SUPPORT_USB_SHARED_DFIFO)
 #error "UAC: this SoC (shared DFIFO, e.g. RTL8730E/RTL8721Dx) supports one ISOC IN endpoint only, but the record (microphone) and the playback feedback are both ISOC IN. Under CONFIG USB > UAC enable only one of 'Enable record (microphone)' and 'Enable playback feedback endpoint'"
 #endif
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /* Ref USB 2.0 5.12.4.2: the feedback value is the number of audio frames per (micro)frame */
-#define USBD_UAC_PLAY_FEEDBACK_FRACTION_BITS 16U  /**< Fraction bits of the value returned by usbd_uac_cb_t::get_play_feedback. */
+#define USBD_UAC_PLAYBACK_FEEDBACK_FRACTION_BITS 16U  /**< Fraction bits of the value returned by usbd_uac_cb_t::get_playback_feedback. */
 #endif
 
 /** @} End of Device_UAC_Constants group */
@@ -189,8 +189,8 @@ extern "C" {
  * @note  The structure is stored by pointer, not copied, so it shall remain valid until
  *        @ref usbd_uac_deinit.
  * @note  The stream formats are baked into the `const` descriptor tables at build time from the
- *        menuconfig formats: the playback ones the host selects from, refer to `USBD_UAC_PLAY_MAX_CHANNEL_COUNT`,
- *        `USBD_UAC_PLAY_BYTE_WIDTH` and `USBD_UAC_PLAY_MAX_SAMPLING_FREQ`, and with CONFIG_USBD_UAC_RECORD the
+ *        menuconfig formats: the playback ones the host selects from, refer to `USBD_UAC_PLAYBACK_MAX_CHANNEL_COUNT`,
+ *        `USBD_UAC_PLAYBACK_BYTE_WIDTH` and `USBD_UAC_PLAYBACK_MAX_SAMPLING_FREQ`, and with CONFIG_USBD_UAC_RECORD the
  *        single record one, refer to `USBD_UAC_RECORD_CHANNEL_COUNT`, `USBD_UAC_RECORD_BYTE_WIDTH` and
  *        `USBD_UAC_RECORD_SAMPLING_FREQ`. The host reports the playback format it selected through
  *        @ref usbd_uac_cb_t::format_changed.
@@ -205,13 +205,13 @@ typedef struct {
 	                              A volume above 0 dB plays as 0 dB, the PCM is not amplified. */
 	u16 volume_default;      /**< Initial volume, 1/256 dB, 0 uses @ref USBD_UAC_DEFAULT_VOLUME, limited to the range. */
 	u8 mute_default;         /**< Initial mute state (0: unmuted, 1: muted). */
-	u8 play_ep_addr;         /**< Playback ISOC OUT endpoint address. */
+	u8 playback_ep_addr;         /**< Playback ISOC OUT endpoint address. */
 	u8 record_ep_addr;       /**< Record ISOC IN endpoint address, CONFIG_USBD_UAC_RECORD only. */
-	u8 play_feedback_ep_addr; /**< Playback feedback ISOC IN endpoint address, CONFIG_USBD_UAC_PLAY_FEEDBACK only.
+	u8 playback_feedback_ep_addr; /**< Playback feedback ISOC IN endpoint address, CONFIG_USBD_UAC_PLAYBACK_FEEDBACK only.
 	                              A shared DFIFO SoC builds it without the record, so both may use the same IN
 	                              endpoint number there; a dedicated TxFIFO SoC needs a distinct one with its
 	                              own TxFIFO, refer to the ISOC IN endpoint budget above. */
-	u8 play_buf_count;       /**< Playback ring buffer slot count in ms, 0 uses @ref USBD_UAC_DEFAULT_PLAY_BUF_COUNT.
+	u8 playback_buf_count;       /**< Playback ring buffer slot count in ms, 0 uses @ref USBD_UAC_DEFAULT_PLAYBACK_BUF_COUNT.
 	                              UAC 2.0: at most @ref USBD_UAC_BUFFER_COUNT_MAX, init fails otherwise. */
 	u8 record_buf_count;     /**< Record ring buffer slot count in ms, 0 uses @ref USBD_UAC_DEFAULT_RECORD_BUF_COUNT.
 	                              CONFIG_USBD_UAC_RECORD only. UAC 2.0: at most @ref USBD_UAC_BUFFER_COUNT_MAX, init fails otherwise. */
@@ -274,8 +274,8 @@ typedef struct {
 	 *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
 	 * @param[in] volume: Position of the volume in the reported dB range, 0 (minimum) to 100 (maximum). It is
 	 *            not the volume slider of the host, which maps its position to dB by its own curve: show
-	 *            @ref usbd_uac_get_play_volume instead. The class applies the dB volume itself, refer to
-	 *            @ref usbd_uac_get_play_gain.
+	 *            @ref usbd_uac_playback_get_volume instead. The class applies the dB volume itself, refer to
+	 *            @ref usbd_uac_playback_get_gain.
 	 */
 	void (*volume_changed)(u8 volume);
 
@@ -298,7 +298,7 @@ typedef struct {
 	void (*sof)(void);
 
 	/**
-	 * @brief Called to get the playback feedback value, CONFIG_USBD_UAC_PLAY_FEEDBACK only.
+	 * @brief Called to get the playback feedback value, CONFIG_USBD_UAC_PLAYBACK_FEEDBACK only.
 	 * @details Ref USB 2.0 5.12.4.2: the host adjusts the rate it sends playback frames at to the
 	 *          value, so that the device clock paces the stream. Return the frames the device
 	 *          consumes per ms in 16.16 fixed point, e.g. (48 << 16) at 48 kHz, raised when the
@@ -310,19 +310,19 @@ typedef struct {
 	 *         (e.g., `malloc`, `rtos_sema_take`) are not permitted.
 	 * @return Feedback value, frames per ms in 16.16 fixed point.
 	 */
-	u32(*get_play_feedback)(void);
+	u32(*get_playback_feedback)(void);
 } usbd_uac_cb_t;
 
 /* One ISOC stream, playback (ISOC OUT) or record (ISOC IN): its ring of packets, the DMA buffer of
    the packet in flight and the gates between the ISR and the task APIs */
 typedef struct {
 	u8 *dma_buf;                 /**< DMA buffer of one packet, allocated by usbd_uac_init(). */
-	rtos_sema_t sema;            /**< Wakes the reader blocked in usbd_uac_read(). */
+	rtos_sema_t sema;            /**< Wakes the reader blocked in usbd_uac_playback_dequeue(). */
 
 	/*
 	 * Underrun filler: sof_count counts SOF frames while streaming is on, data_count is bumped
 	 * by every real packet and by every appended filler. When sof_count - data_count >=
-	 * USBD_UAC_PLAY_FILLER_THRESHOLD a filler node is synthesised so consumers do not stall.
+	 * USBD_UAC_PLAYBACK_FILLER_THRESHOLD a filler node is synthesised so consumers do not stall.
 	 */
 	__IO u32 sof_count;
 	__IO u32 data_count;
@@ -345,16 +345,16 @@ typedef struct {
 	u8 binterval;                /**< bInterval the ring is paced at. */
 	u8 sema_valid;               /**< sema created. */
 	__IO u8 read_wait_sema;      /**< The reader waits on sema. */
-	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_start_playback() / usbd_uac_start_record(). */
-	__IO u8 is_closing;          /**< Set by the stream teardown: usbd_uac_read() (playback) or
-	                                  usbd_uac_write() (record) rejects new callers.
+	__IO u8 streaming;           /**< Stream started, refer to usbd_uac_playback_start() / usbd_uac_record_start(). */
+	__IO u8 is_closing;          /**< Set by the stream teardown: usbd_uac_playback_dequeue() (playback) or
+	                                  usbd_uac_record_queue() (record) rejects new callers.
 	                                  Written under the USB critical section. */
 	__IO u8 user_count;          /**< Number of tasks inside those APIs on this stream; the teardown
 	                                  waits for it to drop to 0. Updated under the USB critical section. */
 } usbd_uac_stream_t;
 
 /* Record packetizer: splits the PCM stream the application submits into one packet per bInterval
-   of the nominal size, refer to usbd_uac_write() */
+   of the nominal size, refer to usbd_uac_record_queue() */
 typedef struct {
 	u8 *buf;            /**< One packet being assembled, max_packet_size bytes. */
 	u32 rate_rem;       /**< sampling_freq % packets_per_second. */
@@ -365,7 +365,7 @@ typedef struct {
 	u16 target;         /**< Length of the packet being assembled. */
 	u8 frame_len;       /**< Bytes per audio frame: channel_count * byte_width. */
 	__IO u8 restart;    /**< Set by the ISR or the task APIs, consumed by the single producer in
-	                         usbd_uac_write(): only it touches buf/fill/target while streaming. */
+	                         usbd_uac_record_queue(): only it touches buf/fill/target while streaming. */
 } usbd_uac_record_packetizer_t;
 
 /** @} End of Device_UAC_Types group */
@@ -394,17 +394,17 @@ typedef struct {
 	usb_setup_req_t ctrl_req;          /**< Stores the current control request. */
 
 	/* Playback (ISOC OUT) */
-	u32 play_sampling_freq;            /**< Current playback (headphone) sample frequency. */
-	u16 play_volume;                   /**< Current playback volume. */
-	u8 play_byte_width;                /**< Current playback byte width. */
-	u8 play_channel_count;             /**< Current playback channel count. */
-	u8 play_alt_setting;               /**< Current alternate setting of the headphone AS interface. */
-	u8 play_mute;                      /**< Current playback mute value. */
-	usbd_uac_stream_t play_stream;     /**< Playback stream. */
-	usbd_ep_t play_ep;                 /**< ISOC OUT endpoint. */
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	u8 *play_feedback_buf;             /**< DMA buffer of the feedback packet, allocated by usbd_uac_init(). */
-	usbd_ep_t play_feedback_ep;        /**< Feedback ISOC IN endpoint. */
+	u32 playback_sampling_freq;            /**< Current playback (headphone) sample frequency. */
+	u16 playback_volume;                   /**< Current playback volume. */
+	u8 playback_byte_width;                /**< Current playback byte width. */
+	u8 playback_channel_count;             /**< Current playback channel count. */
+	u8 playback_alt_setting;               /**< Current alternate setting of the headphone AS interface. */
+	u8 playback_mute;                      /**< Current playback mute value. */
+	usbd_uac_stream_t playback_stream;     /**< Playback stream. */
+	usbd_ep_t playback_ep;                 /**< ISOC OUT endpoint. */
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	u8 *playback_feedback_buf;             /**< DMA buffer of the feedback packet, allocated by usbd_uac_init(). */
+	usbd_ep_t playback_feedback_ep;        /**< Feedback ISOC IN endpoint. */
 #endif
 
 	/* Record (ISOC IN) */
@@ -419,7 +419,7 @@ typedef struct {
 	usbd_ep_t record_ep;               /**< ISOC IN endpoint. */
 
 #if USBD_UAC_DEBUG
-	u32 read_data_len;                 /**< Total bytes read by usbd_uac_read(). */
+	u32 read_data_len;                 /**< Total bytes read by usbd_uac_playback_dequeue(). */
 	__IO u8 dump_thread_running;       /**< Audio dump thread running flag. */
 #endif
 } usbd_uac_dev_t;
@@ -458,13 +458,13 @@ int usbd_composite_uac_init(const usbd_uac_cb_t *cb, const usbd_uac_config_t *cf
 /**
   * @brief  DeInitialize UAC device
   * @note   Call it in task context, without holding the USB critical section, and never from a
-  *         task that calls usbd_uac_read() or usbd_uac_write(): it waits, without a bound,
+  *         task that calls usbd_uac_playback_dequeue() or usbd_uac_record_queue(): it waits, without a bound,
   *         for every task inside them to leave before the ring buffers are released, so such a
-  *         task calling it would wait for itself. Stop them first (usbd_uac_stop_playback() /
-  *         usbd_uac_stop_record() or an application lock held across the loop), as the examples
-  *         do. Never delete a task while it is inside usbd_uac_read() or usbd_uac_write():
+  *         task calling it would wait for itself. Stop them first (usbd_uac_playback_stop() /
+  *         usbd_uac_record_stop() or an application lock held across the loop), as the examples
+  *         do. Never delete a task while it is inside usbd_uac_playback_dequeue() or usbd_uac_record_queue():
   *         it would never leave, and this call would wait forever, reporting it once per second.
-  *         Same rule for usbd_uac_start_playback() and usbd_uac_start_record().
+  *         Same rule for usbd_uac_playback_start() and usbd_uac_record_start().
   * @note  Composite mode: call it after @ref usbd_composite_deinit. Before that the class is
   *        still reachable from the USB ISR, so the call returns at once and releases nothing.
   * @return None. This is a teardown path: apart from the composite case above, the class is always
@@ -473,35 +473,20 @@ int usbd_composite_uac_init(const usbd_uac_cb_t *cb, const usbd_uac_config_t *cf
 void usbd_uac_deinit(void);
 
 /**
-  * @brief  Start the playback (ISOC OUT) stream
-  * @details Sizes the playback ring for the connection speed and arms the ISOC OUT endpoint. The ring
-  *          fits every format the descriptors declare, so it is allocated by the first call after
-  *          enumeration and only reallocated when the speed changed: a format switch requested by
-  *          the host never reallocates it. Call it again after each @ref usbd_uac_cb_t::format_changed.
-  * @note   Task context only, same rules as @ref usbd_uac_deinit.
-  * @retval 0 on success, -RTK_ERR_IO before the host configured the device, else non-zero on failure.
-  */
-int usbd_uac_start_playback(void);
-
-/**
-  * @brief  USB audio stop play
-  */
-void usbd_uac_stop_playback(void);
-
-/**
   * @brief  Start the record (ISOC IN) stream
   * @details Sizes the record ring and packetizer for the connection speed, then lets
-  *          @ref usbd_uac_write queue data. The ring is only reallocated when the speed changed.
+  *          @ref usbd_uac_record_queue queue data. The ring is only reallocated when the speed changed.
   * @note   Task context only, same rules as @ref usbd_uac_deinit.
   * @retval 0 on success, -RTK_ERR_IO before the host configured the device or without
   *         CONFIG_USBD_UAC_RECORD, else non-zero on failure.
   */
-int usbd_uac_start_record(void);
+int usbd_uac_record_start(void);
 
 /**
-  * @brief  USB audio stop record
+  * @brief  Stop the record (ISOC IN) stream
+  * @note   Task context only, same rules as @ref usbd_uac_deinit.
   */
-void usbd_uac_stop_record(void);
+void usbd_uac_record_stop(void);
 
 /**
   * @brief  Queue record (ISOC IN) PCM data for transmission to the host.
@@ -521,43 +506,60 @@ void usbd_uac_stop_record(void);
   *         -RTK_ERR_IO: not enumerated, the host does not stream the record interface, the class is
   *         being de-initialized, or a build without CONFIG_USBD_UAC_RECORD. Nothing is queued then.
   */
-int usbd_uac_write(const u8 *buf, u32 len);
+int usbd_uac_record_queue(const u8 *buf, u32 len);
 
 /**
-  * @brief  Read the data from the ring_buffer
-  * @param[in]  buffer: write buffer handle used to save the data
-  * @param[in]  size: allow to write buffer size
-  * @param[in]  timeout_ms: if 0 means no wait,
-  *                     other value will set timeout_ms to read buffer,if read data for more than timeout_ms, it will return.
-  * @param[out] zero_packet_bitmap: bitmap of zero-length filler packets returned in this read. Bit N is set if
-  *                            the N-th packet copied out was a ZLP inserted by the SOF underrun handler.
-  *                            May be NULL if the caller does not care.
-  * @retval return the read data length in bytes
+  * @brief  Start the playback (ISOC OUT) stream
+  * @details Sizes the playback ring for the connection speed and arms the ISOC OUT endpoint. The ring
+  *          fits every format the descriptors declare, so it is allocated by the first call after
+  *          enumeration and only reallocated when the speed changed: a format switch requested by
+  *          the host never reallocates it. Call it again after each @ref usbd_uac_cb_t::format_changed.
+  * @note   Task context only, same rules as @ref usbd_uac_deinit.
+  * @retval 0 on success, -RTK_ERR_IO before the host configured the device, else non-zero on failure.
   */
-u32 usbd_uac_read(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap);
+int usbd_uac_playback_start(void);
 
 /**
-  * @brief  Apply the playback mute and volume the host set to PCM read by @ref usbd_uac_read, in place
+  * @brief  Stop the playback (ISOC OUT) stream
+  * @note   Task context only, same rules as @ref usbd_uac_deinit.
+  */
+void usbd_uac_playback_stop(void);
+
+/**
+  * @brief  Dequeue playback (ISOC OUT) PCM data the host sent, from the playback ring.
+  * @note   Task context only, from a single consumer task, same rules as @ref usbd_uac_deinit.
+  * @param[out] buffer: Buffer that receives the PCM data.
+  * @param[in]  size: Size of the buffer in bytes.
+  * @param[in]  timeout_ms: Time to wait for data, 0 not to wait.
+  * @param[out] zero_packet_bitmap: Bitmap of the zero-length filler packets in this dequeue: bit N is set when the
+  *                            N-th packet copied out was a ZLP inserted by the SOF underrun handler.
+  *                            May be NULL if the caller does not care.
+  * @retval Bytes dequeued, 0 when no data arrived within timeout_ms.
+  */
+u32 usbd_uac_playback_dequeue(u8 *buffer, u32 size, u32 timeout_ms, u32 *zero_packet_bitmap);
+
+/**
+  * @brief  Apply the playback mute and volume the host set to PCM dequeued by @ref usbd_uac_playback_dequeue, in place
   * @details Ref UAC 1.0 5.2.2.4.3 / UAC 2.0 5.2.5.7: the host mutes and sets the volume through the
   *          Feature Unit and keeps streaming, the device applies them. Muted data is zeroed, otherwise
   *          each sample is scaled by the gain of the volume, 10^(dB/20), refer to
-  *          @ref usbd_uac_get_play_gain. The record path is handled by @ref usbd_uac_write itself.
+  *          @ref usbd_uac_playback_get_gain. The record path is handled by @ref usbd_uac_record_queue itself.
   *          A player with its own gain stage, e.g. an AudioTrack of the mixer, uses
-  *          @ref usbd_uac_get_play_gain instead.
-  * @note   Task context. Call it on the data as read, before the data is played.
+  *          @ref usbd_uac_playback_get_gain instead.
+  * @note   Task context. Call it on the data as dequeued, before the data is played.
   * @param[in,out] buf: PCM data in the playback byte width the host selected.
   * @param[in] len: length of the data in bytes.
   */
-void usbd_uac_apply_play_ctrl(u8 *buf, u32 len);
+void usbd_uac_playback_apply_ctrl(u8 *buf, u32 len);
 
 /**
   * @brief  Get the playback gain the host set through the Feature Unit mute and volume
-  * @details The amplitude gain @ref usbd_uac_apply_play_ctrl scales the data by, 10^(dB/20) of the
+  * @details The amplitude gain @ref usbd_uac_playback_apply_ctrl scales the data by, 10^(dB/20) of the
   *          volume in Q30, for a player that applies it itself, e.g.
   *          AudioTrack_SetVolume(track, gain / (float)USBD_UAC_GAIN_UNITY, gain / (float)USBD_UAC_GAIN_UNITY).
   * @retval 0 when muted or at -inf dB, @ref USBD_UAC_GAIN_UNITY at 0 dB.
   */
-u32 usbd_uac_get_play_gain(void);
+u32 usbd_uac_playback_get_gain(void);
 
 /**
   * @brief  Get the playback volume the host set through the Feature Unit
@@ -566,19 +568,19 @@ u32 usbd_uac_get_play_gain(void);
   *          tapered curve of Windows, so its percent differs from any percent of the device.
   * @retval Volume in 1/256 dB, @ref USBD_UAC_VOLUME_SILENCE (as s16) for -inf dB. The mute is separate.
   */
-s16 usbd_uac_get_play_volume(void);
+s16 usbd_uac_playback_get_volume(void);
 
 /**
-  * @brief  Get the read frame packet count
-  * @retval return avail packet count
+  * @brief  Get the number of packets queued in the playback ring, not dequeued yet
+  * @retval Packet count
   */
-u32  usbd_uac_get_read_frames(void);
+u32  usbd_uac_playback_get_queued_frames(void);
 
 /**
-  * @brief  Get the time duration of currently queued audio frames in microseconds.
-  * @retval frame_cnt * bInterval_us
+  * @brief  Get the duration of the audio queued in the playback ring, not dequeued yet
+  * @retval Duration in us, the packet count times bInterval
   */
-u32  usbd_uac_get_read_frame_time_us(void);
+u32  usbd_uac_playback_get_queued_time_us(void);
 
 /** @} End of Device_UAC_Functions group */
 /** @} End of USB_Device_Functions group */

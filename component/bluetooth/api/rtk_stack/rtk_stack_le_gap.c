@@ -6314,7 +6314,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		ret = bt_stack_le_gap_gen_rand_addr(p_cmd->param);
 		break;
 	case RTK_BT_LE_GAP_ACT_CFG_LOCAL_IDENT_ADDR:
-		BT_LOGD("RTK_BT_LE_GAP_ACT_CFG_LOCAL_IDENT_ADDR");
+		BT_LOGD("RTK_BT_LE_GAP_ACT_CFG_LOCAL_IDENT_ADDR \r\n");
 		ret = bt_stack_le_gap_cfg_local_ident_addr(p_cmd->param);
 		break;
 	case RTK_BT_LE_GAP_ACT_SET_ADV_DATA:
@@ -6489,7 +6489,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 
 	case RTK_BT_LE_GAP_ACT_DEFAULT_PAST_RECV_SET:
-		BT_LOGD("RTK_BT_LE_GAP_ACT_PAST_RECV_SET \r\n");
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DEFAULT_PAST_RECV_SET \r\n");
 		ret = bt_stack_le_gap_default_past_recv_set(p_cmd->param);
 		break;
 #endif

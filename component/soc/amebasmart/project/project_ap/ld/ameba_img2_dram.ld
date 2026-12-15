@@ -50,6 +50,7 @@ SECTIONS
 
 		*(.text)		/* .text sections (code) */
 		*(.text*)		/* .text* sections (code) */
+		*(__lcxx_override)	/* LLVM libc++abi throwing operator new/new[] */
 		*(.rodata)		/* .rodata sections (constants, strings, etc.) */
 		*(.rodata*)		/* .rodata* sections (constants, strings, etc.) */
 		*(.glue_7)		/* glue arm to thumb code */

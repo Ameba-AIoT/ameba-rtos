@@ -189,6 +189,10 @@ void whc_cmd_handle_rx_payload(char *pos, int len, int api_id,
 				/* pos: [cmd_id][idx][ret][rssi][data_rssi][beacon_rssi][snr] */
 				if (pos[2]) {
 					printf("\nPHY_STATS(idx: %d) get fail\n", (u8)pos[1]);
+				} else if ((u8)pos[1] == RTW_CLI_PHY_STATS_COMMON_IDX) {
+					/* common: [cca_clm][edcca_clm][clm_channel][idle_noise] */
+					printf("\nPHY_STATS(common) cca_clm %u edcca_clm %u clm_channel %u idle_noise %d\n",
+						   (u8)pos[3], (u8)pos[4], (u8)pos[5], (int8_t)pos[6]);
 				} else {
 					printf("\nPHY_STATS(idx: %d) rssi %d data_rssi %d beacon_rssi %d snr %d\n",
 						   (u8)pos[1], (int8_t)pos[3], (int8_t)pos[4], (int8_t)pos[5], (int8_t)pos[6]);

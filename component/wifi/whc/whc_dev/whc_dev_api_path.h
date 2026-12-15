@@ -33,7 +33,6 @@ void whc_event_wifi_connect(u32 api_id, u32 *param_buf);
 void whc_event_wifi_add_key(u32 api_id, u32 *param_buf);
 void whc_event_wpa_pmksa_ops(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_owe_param(u32 api_id, u32 *param_buf);
-void whc_event_wifi_get_countrycode(u32 api_id, u32 *param_buf);
 void whc_event_wifi_disconnect(u32 api_id, u32 *param_buf);
 void whc_event_wifi_is_running(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_channel(u32 api_id, u32 *param_buf);
@@ -54,8 +53,6 @@ void whc_event_wifi_set_EDCA_param(u32 api_id, u32 *param_buf);
 void whc_event_wifi_ap_del_client(u32 api_id, u32 *param_buf);
 void whc_event_wifi_iwpriv_info(u32 api_id, u32 *param_buf);
 void whc_event_wifi_ap_switch_ch(u32 api_id, u32 *param_buf);
-void whc_event_wifi_set_chplan(u32 api_id, u32 *param_buf);
-void whc_event_wifi_set_countrycode(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_wpa_mode(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_wps_phase(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_gen_ie(u32 api_id, u32 *param_buf);
@@ -110,7 +107,7 @@ void whc_event_get_eap_phase(u32 api_id, u32 *param_buf);
 #ifdef CONFIG_IEEE80211R
 void whc_event_wifi_ft_status(u32 api_id, u32 *param_buf);
 #endif
-void whc_dev_update_regd_event_indicate(struct rtw_country_code_table *table);
+void whc_dev_update_regd_req(u8 *country_code);
 #endif
 
 #ifdef CONFIG_SUPPLICANT_SME

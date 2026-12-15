@@ -33,7 +33,6 @@
 #include "stdint.h"
 
 #include "FreeRTOS.h"
-#include "task.h"
 #include "heap_trace.h"
 
 static_assert(sizeof(rtos_heap_stats) == sizeof(HeapStats_t), "sizeof(rtos_heap_stats) and sizeof(HeapStats_t) missmatch");

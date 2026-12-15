@@ -45,7 +45,30 @@ static int gatt_send(struct bt_conn *conn,
 		     const void *data, uint16_t len,
 		     bt_gatt_complete_func_t end, void *user_data);
 
+#if ZEPHYR_RTK_PATCH
+/* Per connection, so that every connection kept by a node reset can provision */
+static struct bt_mesh_proxy_role *cli_tab[CONFIG_BT_MAX_CONN];
+
+static struct bt_mesh_proxy_role *cli_get(struct bt_conn *conn)
+{
+	struct bt_mesh_proxy_role *role = cli_tab[bt_conn_index(conn)];
+
+	return (role && role->conn == conn) ? role : NULL;
+}
+
+static bool cli_any(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(cli_tab); i++) {
+		if (cli_tab[i]) {
+			return true;
+		}
+	}
+
+	return false;
+}
+#else
 static struct bt_mesh_proxy_role *cli;
+#endif
 static bool service_registered;
 
 static void proxy_msg_recv(struct bt_mesh_proxy_role *role)
@@ -71,7 +94,11 @@ static ssize_t gatt_recv(struct bt_conn *conn,
 	ARG_UNUSED(flags);
 	const uint8_t *data = buf;
 
+#if ZEPHYR_RTK_PATCH
+	if (!cli_get(conn)) {
+#else
 	if (cli->conn != conn) {
+#endif
 		LOG_ERR("No PB-GATT Client found");
 		return -ENOTCONN;
 	}
@@ -95,12 +122,21 @@ static void gatt_connected(struct bt_conn *conn, uint8_t conn_err)
 	int err;
 
 	err = bt_conn_get_info(conn, &info);
+#if ZEPHYR_RTK_PATCH
+	if (err || info.role != BT_CONN_ROLE_PERIPHERAL || !service_registered ||
+	    bt_mesh_is_provisioned() || info.id != BT_ID_DEFAULT || cli_any()) {
+		return;
+	}
+
+	cli_tab[bt_conn_index(conn)] = bt_mesh_proxy_role_setup(conn, gatt_send, proxy_msg_recv);
+#else
 	if (err || info.role != BT_CONN_ROLE_PERIPHERAL || !service_registered ||
 	    bt_mesh_is_provisioned() || info.id != BT_ID_DEFAULT || cli) {
 		return;
 	}
 
 	cli = bt_mesh_proxy_role_setup(conn, gatt_send, proxy_msg_recv);
+#endif
 
 	LOG_DBG("conn %p err 0x%02x", (void *)conn, conn_err);
 }
@@ -110,8 +146,20 @@ static void gatt_disconnected(struct bt_conn *conn, uint8_t reason)
 	ARG_UNUSED(reason);
 	struct bt_conn_info info;
 	int err;
+#if ZEPHYR_RTK_PATCH
+	struct bt_mesh_proxy_role *cli = cli_get(conn);
+#endif
 
 	err = bt_conn_get_info(conn, &info);
+#if ZEPHYR_RTK_PATCH
+	/* The service may be gone while a kept connection is alive */
+	if (err || info.role != BT_CONN_ROLE_PERIPHERAL || info.id != BT_ID_DEFAULT || !cli) {
+		return;
+	}
+
+	bt_mesh_proxy_role_cleanup(cli);
+	cli_tab[bt_conn_index(conn)] = NULL;
+#else
 	if (err || info.role != BT_CONN_ROLE_PERIPHERAL || !service_registered ||
 	    info.id != BT_ID_DEFAULT || !cli || cli->conn != conn) {
 		return;
@@ -119,6 +167,7 @@ static void gatt_disconnected(struct bt_conn *conn, uint8_t reason)
 
 	bt_mesh_proxy_role_cleanup(cli);
 	cli = NULL;
+#endif
 
 	bt_mesh_pb_gatt_close(conn);
 
@@ -139,7 +188,11 @@ static ssize_t prov_ccc_write(struct bt_conn *conn,
 {
 	ARG_UNUSED(attr);
 
+#if ZEPHYR_RTK_PATCH
+	if (!cli_get(conn)) {
+#else
 	if (cli->conn != conn) {
+#endif
 		LOG_ERR("No PB-GATT Client found");
 		return -ENOTCONN;
 	}
@@ -151,7 +204,14 @@ static ssize_t prov_ccc_write(struct bt_conn *conn,
 		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 	}
 
+#if ZEPHYR_RTK_PATCH
+	/* The link is held by another connection, refuse so that this client does not wait for dropped PDUs */
+	if (bt_mesh_pb_gatt_start(conn)) {
+		return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+	}
+#else
 	bt_mesh_pb_gatt_start(conn);
+#endif
 
 	return sizeof(value);
 }
@@ -193,8 +253,42 @@ int bt_mesh_pb_gatt_srv_enable(void)
 	service_registered = true;
 	fast_adv_timestamp = k_uptime_get();
 
+#if ZEPHYR_RTK_PATCH
+	/* Hand the connections that never used the proxy (e.g. kept by a node reset) to the prov service */
+	if (IS_ENABLED(CONFIG_BT_MESH_GATT_PROXY)) {
+		bt_mesh_proxy_gatt_handover();
+	}
+#endif
+
 	return 0;
 }
+
+#if ZEPHYR_RTK_PATCH
+/* Proxy -> prov: only switch the callbacks, the role is already set up */
+void bt_mesh_pb_gatt_srv_adopt(struct bt_mesh_proxy_role *role)
+{
+	role->cb.recv = proxy_msg_recv;
+	role->cb.send = gatt_send;
+	cli_tab[bt_conn_index(role->conn)] = role;
+}
+
+/* Prov service -> proxy: called when the proxy service goes up, after the prov service is down */
+void bt_mesh_pb_gatt_srv_release(void)
+{
+	if (service_registered) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(cli_tab); i++) {
+		struct bt_mesh_proxy_role *role = cli_tab[i];
+
+		if (role) {
+			cli_tab[i] = NULL;
+			bt_mesh_proxy_gatt_takeover(role);
+		}
+	}
+}
+#endif
 
 int bt_mesh_pb_gatt_srv_disable(void)
 {

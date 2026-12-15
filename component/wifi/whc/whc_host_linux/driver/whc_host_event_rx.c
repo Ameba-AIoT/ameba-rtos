@@ -14,11 +14,10 @@ u8 whc_host_event_scan_report_indicate(u32 *param_buf)
 	return 0;
 }
 
-u8 whc_host_event_update_regd_indicate(u32 *param_buf)
+/* device does not wait for this event and API_RETURN is handled in rx thread, so SET_REGD is sent here */
+u8 whc_host_event_update_regd_req_hdl(u32 *param_buf)
 {
-	struct rtw_country_code_table *ptab = (struct rtw_country_code_table *)&param_buf[0];
-
-	whc_host_regd_update(ptab);
+	whc_host_update_regd_info_from_11d_country(param_buf);
 	return 0;
 }
 

@@ -604,12 +604,9 @@ static rtk_bt_evt_cb_ret_t ble_mesh_stack_app_callback(uint8_t evt_code, void *p
 		rtk_bt_mesh_stack_evt_dev_info_udb_t *udb_info;
 		udb_info = (rtk_bt_mesh_stack_evt_dev_info_udb_t *)param;
 		BT_LOGA("[APP] ");
-		if (0xff != udb_info->dev_info.bt_addr_type) {
-			// Only for RTK mesh stack, report bt address and type information(zephyr mesh stack can not report)
-			BT_LOGA("bt addr=0x%02x%02x%02x%02x%02x%02x type=%d rssi=%d ", udb_info->dev_info.bt_addr[5], udb_info->dev_info.bt_addr[4],
-					udb_info->dev_info.bt_addr[3], udb_info->dev_info.bt_addr[2], udb_info->dev_info.bt_addr[1], udb_info->dev_info.bt_addr[0], udb_info->dev_info.bt_addr_type,
-					udb_info->dev_info.rssi);
-		}
+		BT_LOGA("bt addr=0x%02x%02x%02x%02x%02x%02x type=%d rssi=%d ", udb_info->dev_info.bt_addr[5], udb_info->dev_info.bt_addr[4],
+				udb_info->dev_info.bt_addr[3], udb_info->dev_info.bt_addr[2], udb_info->dev_info.bt_addr[1], udb_info->dev_info.bt_addr[0], udb_info->dev_info.bt_addr_type,
+				udb_info->dev_info.rssi);
 		BT_LOGA("udb=");
 		mesh_data_uart_dump(udb_info->dev_uuid, 16);
 		BT_AT_PRINT("+BLEMESHSTACK:dev_info,0x%02x%02x%02x%02x%02x%02x,%d,%d,udb,",
@@ -623,12 +620,9 @@ static rtk_bt_evt_cb_ret_t ble_mesh_stack_app_callback(uint8_t evt_code, void *p
 		rtk_bt_mesh_stack_evt_dev_info_snb_t *snb_info;
 		snb_info = (rtk_bt_mesh_stack_evt_dev_info_snb_t *)param;
 		BT_LOGA("[APP] ");
-		if (0xff != snb_info->dev_info.bt_addr_type) {
-			// Only for RTK mesh stack, report bt address and type information(zephyr mesh stack can not report)
-			BT_LOGA("bt addr=0x%02x%02x%02x%02x%02x%02x type=%d rssi=%d ", snb_info->dev_info.bt_addr[5], snb_info->dev_info.bt_addr[4],
-					snb_info->dev_info.bt_addr[3], snb_info->dev_info.bt_addr[2], snb_info->dev_info.bt_addr[1], snb_info->dev_info.bt_addr[0], snb_info->dev_info.bt_addr_type,
-					snb_info->dev_info.rssi);
-		}
+		BT_LOGA("bt addr=0x%02x%02x%02x%02x%02x%02x type=%d rssi=%d ", snb_info->dev_info.bt_addr[5], snb_info->dev_info.bt_addr[4],
+				snb_info->dev_info.bt_addr[3], snb_info->dev_info.bt_addr[2], snb_info->dev_info.bt_addr[1], snb_info->dev_info.bt_addr[0], snb_info->dev_info.bt_addr_type,
+				snb_info->dev_info.rssi);
 		BT_LOGA("snb=");
 		mesh_data_uart_dump(snb_info->net_id, 8);
 		BT_AT_PRINT("+BLEMESHSTACK:dev_info,0x%02x%02x%02x%02x%02x%02x,%d,%d,snb,",

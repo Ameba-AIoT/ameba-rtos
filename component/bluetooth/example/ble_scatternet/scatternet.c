@@ -781,16 +781,16 @@ static rtk_bt_evt_cb_ret_t ble_scatternet_gap_app_callback(uint8_t evt_code, voi
 					pa_report->data_status, pa_report->data_len);
 			if (pa_report->data_status == RTK_BT_LE_PA_REPORT_DATA_STATUS_COMPLETE) {
 				rtk_bt_le_gap_pawr_set_response_t rsp = {0};
-				static uint8_t pawr_rsp_data[220];
+				static uint8_t pawr_rsp_data[120];
 
 				/* PAwR rsp data loopback subevent data */
 				memset(pawr_rsp_data, 0, sizeof(pawr_rsp_data));
-				memcpy(pawr_rsp_data, pa_report->p_data, MIN(220, pa_report->data_len));
+				memcpy(pawr_rsp_data, pa_report->p_data, MIN(sizeof(pawr_rsp_data), pa_report->data_len));
 				rsp.sync_id = pa_report->sync_id;
 				rsp.request_event = pa_report->periodic_event_counter;
 				rsp.request_subevent = pa_report->subevent;
 				rsp.response_subevent = pa_report->subevent;
-				rsp.response_slot = 1;
+				rsp.response_slot = 0;
 				rsp.len = sizeof(pawr_rsp_data);
 				rsp.data = pawr_rsp_data;
 				if (RTK_BT_OK == rtk_bt_le_gap_pawr_set_response_data(&rsp)) {

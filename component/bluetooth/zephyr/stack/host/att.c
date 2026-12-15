@@ -3635,8 +3635,13 @@ int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
 }
 
 #if defined(CONFIG_BT_EATT_AUTO_CONNECT)
+#if ZEPHYR_RTK_PATCH
+static void eatt_auto_connect(struct bt_conn *conn, bt_security_t level,
+			 					uint16_t err)
+#else
 static void eatt_auto_connect(struct bt_conn *conn, bt_security_t level,
 			      enum bt_security_err err)
+#endif
 {
 	int eatt_err;
 
@@ -4090,3 +4095,29 @@ int bt_gatt_authorization_cb_register(const struct bt_gatt_authorization_cb *cb)
 
 	return 0;
 }
+
+#if ZEPHYR_RTK_PATCH
+int bt_att_tx_pending_num(struct bt_conn *conn)
+{
+	struct bt_att *att;
+	struct bt_att_chan *chan;
+	uint32_t flags;
+	int num;
+
+	att = att_get(conn);
+	if (!att) {
+		return -ENOTCONN;
+	}
+
+	flags = osif_lock();
+	/* Queued GATT requests and PDUs not yet handed to L2CAP */
+	num = (int)sys_slist_len(&att->reqs) + (int)sys_sflist_len(&att->tx_queue._queue.data_q);
+	SYS_SLIST_FOR_EACH_CONTAINER(&att->chans, chan, node) {
+		/* Pending responses, plus PDUs in L2CAP queue waiting for ACL TX */
+		num += (int)sys_sflist_len(&chan->tx_queue._queue.data_q) + (int)sys_sflist_len(&chan->chan.tx_queue._queue.data_q);
+	}
+	osif_unlock(flags);
+
+	return num;
+}
+#endif

@@ -697,7 +697,7 @@ static int scene_cli_status(const struct bt_mesh_model *model,
 							struct net_buf_simple *buf)
 {
 	(void)model;
-	rtk_bt_mesh_scene_client_status_t scene_stat;
+	rtk_bt_mesh_scene_client_status_t scene_stat = {};
 	scene_stat.src = ctx->addr;
 	scene_stat.status = net_buf_simple_pull_u8(buf);
 	scene_stat.current_scene = net_buf_simple_pull_le16(buf);

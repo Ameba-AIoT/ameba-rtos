@@ -11,9 +11,9 @@
 #include "ameba.h"
 #include "platform_autoconf.h"
 #if defined(CONFIG_WLAN) && CONFIG_WLAN
-#include "wifi_api.h"
-#include "wifi_intf_drv_to_app_internal.h"
-extern int wifi_set_ips_internal(u8 enable);
+#include "wifi_api_types.h"
+extern void wifi_ps_en_by_bt_state(u8 enable);
+extern int wifi_is_running(unsigned char wlan_idx);
 #endif
 extern void sdn_host_fix_bt_addr(uint8_t *addr);
 

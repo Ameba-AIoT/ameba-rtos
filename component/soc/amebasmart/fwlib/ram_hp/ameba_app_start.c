@@ -75,6 +75,7 @@ u32 app_mpu_nocache_init(void)
 #if defined (__GNUC__)
 /* Add This for C++ support to avoid compile error */
 void _init(void) {}
+void _fini(void) {}
 #endif
 
 #if 0

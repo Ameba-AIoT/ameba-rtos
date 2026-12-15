@@ -22,7 +22,7 @@ const struct whc_event_entry whc_host_event_table[] = {
 	{ WHC_API_GET_LWIP_INFO,					whc_host_event_get_network_info },
 	{ WHC_API_SET_NETIF_INFO,					whc_host_event_set_netif_info },
 	{ WHC_API_CFG80211_SCAN_REPORT, 			whc_host_event_scan_report_indicate },
-	{ WHC_API_UPDATE_REGD_EVENT,				whc_host_event_update_regd_indicate },
+	{ WHC_API_UPDATE_REGD_REQ,					whc_host_event_update_regd_req_hdl },
 	{ WHC_API_AP_CH_SWITCH,						NULL},
 	{ WHC_API_SCAN_EACH_REPORT_USER_CALLBACK,	NULL},
 #ifdef CONFIG_NAN

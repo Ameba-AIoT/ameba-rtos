@@ -70,7 +70,11 @@ int ws_server_tls_setup_init(const char *server_cert, const char *server_key, co
 		goto exit;
 	}
 
+#if !defined(CONFIG_MBEDTLS_USE_LEGACY_API)
+	if ((ret = mbedtls_pk_parse_key(&wss_key, (const unsigned char *) server_key, strlen(server_key) + 1, NULL, 0)) != 0) {
+#else
 	if ((ret = mbedtls_pk_parse_key(&wss_key, (const unsigned char *) server_key, strlen(server_key) + 1, NULL, 0, TRNG_get_random_bytes_f_rng, (void *)1)) != 0) {
+#endif
 		printf("\n[WS_SERVER] ERROR: mbedtls_pk_parse_key %d\n", ret);
 		ret = -1;
 		goto exit;
