@@ -1835,6 +1835,198 @@ end:
 }
 
 
+//AT+HTTPREQRAW=<link>,<method>,<path>,<total_body_size>,<hdr_len>
+//Same as AT+HTTPREQ, but the request headers come through TT mode as one block "Name: value\r\nName: value\r\n",
+//so the AT command line limit (UART_LOG_CMD_BUFLEN) does not apply to them. <hdr_len> = 0 means no extra header (no TT).
+//<hdr_len> has no fixed upper limit: the block is received in MAX_TT_BUF_LEN pieces and only bounded by the free heap.
+void at_httpreqraw(u16 argc, char **argv)
+{
+	int error_no = 0;
+	int link_id = 0, total = 0, header_cnt = 0, i = 0;
+	u32 hdr_len = 0, got_total = 0, chunk = 0;
+	unsigned long hdr_val = 0;
+	char *hdr_end = NULL;
+	struct at_http_link *lk = NULL;
+	char *path = NULL;
+	char *hdr_buf = NULL;
+	char **hdr_lines = NULL;
+	char *p = NULL, *buf_end = NULL;
+	u32 post_evt = 0;
+	u8 post_state = AT_HTTP_LINK_CLOSING, post_reason = AT_HTTP_CLOSE_NONE;
+
+	if (argc != 6) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] Invalid number of parameters\r\n");
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	if (at_http_parse_link_id(argv[1], &link_id) != 0) {
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	if ((strlen(argv[2]) == 0) || (strlen(argv[2]) > AT_HTTP_METHOD_MAX_LEN)) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] <method> length range is [1, %d]\r\n", AT_HTTP_METHOD_MAX_LEN);
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	for (i = 0; argv[2][i]; i++) {
+		if (argv[2][i] < 'A' || argv[2][i] > 'Z') {
+			RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] <method> must be upper-case letters\r\n");
+			error_no = AT_HTTP_ERR_PARAM;
+			goto end;
+		}
+	}
+	path = (strlen(argv[3]) == 0) ? "/" : argv[3];
+	if (at_http_has_bad_char(path, 0)) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] <path> must not contain spaces or control characters\r\n");
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	if (!at_http_is_number(argv[4]) || ((total = atoi(argv[4])) < 0)) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] <total_body_size> must be >= 0\r\n");
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	/* No upper limit besides what the heap can hold; 0x7fffffff just keeps hdr_len + 1 and the int math safe. */
+	if (!at_http_is_number(argv[5]) || ((hdr_val = strtoul(argv[5], &hdr_end, 10)) > 0x7fffffffUL) || (*hdr_end != '\0')) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] <hdr_len> must be a non-negative number\r\n");
+		error_no = AT_HTTP_ERR_PARAM;
+		goto end;
+	}
+	hdr_len = (u32)hdr_val;
+
+	lk = &g_http_link[link_id];
+	if (at_http_link_get_state(lk) != AT_HTTP_LINK_CONNECTED) {
+		RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] link %d is %s\r\n", link_id, at_http_link_state_name(at_http_link_get_state(lk)));
+		error_no = AT_HTTP_ERR_STATE;
+		goto end;
+	}
+
+	if (at_http_link_peer_closed(lk->conn)) {
+		RTK_LOGI(AT_HTTP_TAG, "[at_httpreqraw] link %d was closed by peer while idle\r\n", link_id);
+		error_no = AT_HTTP_ERR_PEER_CLOSED;
+		post_evt = AT_HTTP_EVT_ERROR;
+		post_reason = AT_HTTP_CLOSE_PEER;
+		goto end;
+	}
+
+	if (hdr_len > 0) {
+		/* Allocate before entering TT: if the heap cannot hold the block the host gets ERROR and sends nothing. */
+		hdr_buf = rtos_mem_zmalloc(hdr_len + 1);
+		if (hdr_buf == NULL) {
+			RTK_LOGW(AT_HTTP_TAG, "[at_httpreqraw] malloc %u bytes for the header block fail\r\n", hdr_len + 1);
+			error_no = AT_HTTP_ERR_NOMEM;
+			goto end;
+		}
+		if (atcmd_tt_mode_start(hdr_len) < 0) {
+			RTK_LOGI(AT_HTTP_TAG, "[at_httpreqraw] Enter TT mode failed\r\n");
+			error_no = AT_HTTP_ERR_TT;
+			goto end;
+		}
+		/* atcmd_tt_mode_get returns at most MAX_TT_BUF_LEN per call, so receive in pieces. The TT ring may be smaller
+		 * than the block (it is capped at MAX_TT_HEAP_SIZE), it is drained into hdr_buf as the data arrives.
+		 * Always drain the whole block first, so a bad block never leaves its bytes to be parsed as AT commands. */
+		while (got_total < hdr_len) {
+			chunk = ((hdr_len - got_total) < MAX_TT_BUF_LEN) ? (hdr_len - got_total) : MAX_TT_BUF_LEN;
+			i = atcmd_tt_mode_get((u8 *)hdr_buf + got_total, chunk);
+			if (i < 0) {
+				i = 0;
+			}
+			got_total += (u32)i;
+			if ((u32)i < chunk) {
+				break;
+			}
+		}
+		atcmd_tt_mode_end();
+		if (got_total != hdr_len) {
+			/* Nothing was sent to the server yet, the link stays CONNECTED and the host may retry. */
+			RTK_LOGI(AT_HTTP_TAG, "[at_httpreqraw] Get header data failed in TT mode (%u/%u)\r\n", got_total, hdr_len);
+			error_no = AT_HTTP_ERR_TT;
+			goto end;
+		}
+
+		/* Split in place into NUL terminated lines on LF (a CR before it is dropped). A NUL inside the block would
+		 * silently cut a line short, so it is rejected. */
+		if (memchr(hdr_buf, '\0', hdr_len) != NULL) {
+			RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] The header block must not contain NUL\r\n");
+			error_no = AT_HTTP_ERR_PARAM;
+			goto end;
+		}
+		buf_end = hdr_buf + hdr_len;
+		for (p = hdr_buf; p < buf_end; p++) {
+			if (*p == '\n') {
+				*p = '\0';
+				if ((p > hdr_buf) && (*(p - 1) == '\r')) {
+					*(p - 1) = '\0';
+				}
+			}
+		}
+
+		/* Pass 1: validate every line and count them. Empty lines are skipped. */
+		for (p = hdr_buf; p < buf_end; p += strlen(p) + 1) {
+			if (*p == '\0') {
+				continue;
+			}
+			if ((strstr(p, ": ") == NULL) || at_http_has_bad_char(p, 1)) {
+				RTK_LOGE(AT_HTTP_TAG, "[at_httpreqraw] The format of header line %d is incorrect\r\n", header_cnt + 1);
+				error_no = AT_HTTP_ERR_PARAM;
+				goto end;
+			}
+			header_cnt++;
+		}
+
+		/* Pass 2: collect the line pointers. */
+		if (header_cnt > 0) {
+			hdr_lines = rtos_mem_zmalloc(sizeof(char *) * (u32)header_cnt);
+			if (hdr_lines == NULL) {
+				RTK_LOGW(AT_HTTP_TAG, "[at_httpreqraw] malloc line table (%d lines) fail\r\n", header_cnt);
+				error_no = AT_HTTP_ERR_NOMEM;
+				goto end;
+			}
+			i = 0;
+			for (p = hdr_buf; p < buf_end; p += strlen(p) + 1) {
+				if (*p != '\0') {
+					hdr_lines[i++] = p;
+				}
+			}
+		}
+	}
+
+	/* A failure here (peer gone while the header block was received) closes the link like in AT+HTTPREQ. */
+	if (at_http_send_req_header(lk->conn, argv[2], path, NULL, (size_t)total, header_cnt, hdr_lines) != 0) {
+		error_no = AT_HTTP_ERR_CONN;
+		post_evt = AT_HTTP_EVT_ERROR;
+		post_reason = AT_HTTP_CLOSE_ERROR;
+		goto end;
+	}
+
+	strcpy(lk->method, argv[2]);
+	lk->total_body = (u32)total;
+	lk->sent_body = 0;
+	if (total == 0) {
+		post_evt = AT_HTTP_EVT_START_READ;
+		post_state = AT_HTTP_LINK_RESP_READING;
+	} else {
+		rtos_mutex_take(lk->lock, RTOS_MAX_DELAY);
+		if (lk->state == AT_HTTP_LINK_CONNECTED) {
+			lk->state = AT_HTTP_LINK_HEADER_SENT;
+		}
+		rtos_mutex_give(lk->lock);
+	}
+
+end:
+	rtos_mem_free(hdr_lines);
+	rtos_mem_free(hdr_buf);
+	if (error_no == 0) {
+		at_printf(ATCMD_OK_END_STR);
+	} else {
+		at_printf(ATCMD_ERROR_END_STR, error_no);
+	}
+	if (post_evt) {
+		at_http_link_post(lk, post_evt, post_state, post_reason);
+	}
+}
+
+
 //AT+HTTPBODY=<link>,<size>
 void at_httpbody(u16 argc, char **argv)
 {
@@ -2040,6 +2232,7 @@ const log_item_t at_http_items[] = {
 	{"+HTTPDEL", at_httpdel},
 	{"+HTTPOPEN", at_httpopen},
 	{"+HTTPREQ", at_httpreq},
+	{"+HTTPREQRAW", at_httpreqraw},
 	{"+HTTPBODY", at_httpbody},
 	{"+HTTPCLOSE", at_httpclose},
 	{"+HTTPSTATE", at_httpstate},

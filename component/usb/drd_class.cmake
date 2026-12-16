@@ -41,6 +41,12 @@ include(device/class.cmake)
 
 include(host/class.cmake)
 
+# The SDK audio framework under usb_audio_adapter.c, the platform part of the shared class.cmake
+ameba_list_append_if(CONFIG_USB_AUDIO_ADAPTER private_includes
+    ${c_COMPONENT_DIR}/audio/interfaces
+    ${c_COMPONENT_DIR}/audio/base/osal/osal_c/interfaces
+)
+
 # Both class lists add the shared class sources and include directories, keep one of each
 list(REMOVE_DUPLICATES private_sources)
 list(REMOVE_DUPLICATES private_includes)

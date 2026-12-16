@@ -778,6 +778,11 @@ int rtw_netdev_remove(struct device *pdev)
 {
 	dev_dbg(global_idev.pwhc_dev, "%s start.", __func__);
 
+#if defined(CONFIG_WHC_CMD_PATH) && defined(CONFIG_WHC_HOST_LOG_FWD)
+	/* The device keeps log forwarding on after the host is gone; leaving it on stalls the next probe */
+	whc_host_log_fwd_enable(false);
+#endif
+
 #if defined(CONFIG_WHC_WIFI_API_PATH)
 	rtw_drv_proc_deinit();
 	whc_host_ch_switch_deinit();

@@ -108,13 +108,9 @@
 
 /* Private defines -----------------------------------------------------------*/
 
-/* The lwIP USB netif has one TX hook, usb_ethernet_transmit(), defined by the network app itself:
-   an image carries at most one of the CDC ECM / NCM / RNDIS device and host apps. The USBH_CDC_ECM class
-   builds exactly one of usbh_cdc_ecm, usbh_composite_cdc_acm_ecm (4G dongle) and usbh_wifi_bridge. */
-#if (defined(CONFIG_USBD_CDC_ECM) + defined(CONFIG_USBD_CDC_NCM) + defined(USB_APP_HOST_ECM) + defined(CONFIG_USBH_CDC_NCM) + \
-	 defined(USB_APP_HOST_ACM_ECM) + defined(USB_APP_HOST_BRIDGE) + defined(CONFIG_USBD_RNDIS) + defined(CONFIG_USBH_RNDIS)) > 1
-#error "usb_drd: enable at most one network app (USBD_CDC_ECM / USBD_CDC_NCM / USBD_RNDIS / USBH_CDC_ECM / USBH_CDC_NCM / USBH_RNDIS) in prj.conf"
-#endif
+/* The network apps share the lwIP USB netif: each registers its TX with usb_eth_func_register() at start and drops
+   it at stop, so several may be built in and switched. The USBH_CDC_ECM class builds exactly one of usbh_cdc_ecm,
+   usbh_composite_cdc_acm_ecm (4G dongle) and usbh_wifi_bridge. */
 
 /* Private types -------------------------------------------------------------*/
 

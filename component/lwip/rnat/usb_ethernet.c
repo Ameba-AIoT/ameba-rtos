@@ -9,6 +9,7 @@
 #include "os_wrapper.h"
 #include "lwip_netconf.h"
 #include "usb_ethernet.h"
+#include "usb_eth_adapter.h"
 
 #if defined(CONFIG_USBD_CDC_ECM)
 #include "usbd_cdc_ecm.h"
@@ -21,8 +22,6 @@
 #endif
 
 /* ========== Common ========== */
-
-extern void netif_adapter_usb_eth_recv(u8 *buf, u32 len);
 
 static void (*g_usb_eth_link_cb)(int link_up) = NULL;
 
@@ -44,15 +43,13 @@ static rtos_task_t g_hotplug_task = NULL;
 /* ========== TX ========== */
 
 #if defined(CONFIG_USBD_CDC_ECM)
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbd_cdc_ecm_transmit(buf, len, block);
-}
+static const usb_eth_func_ops_t usb_eth_rnat_ops = {
+	.transmit = usbd_cdc_ecm_transmit,
+};
 #elif defined(CONFIG_USBH_CDC_ECM)
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbh_cdc_ecm_transmit(buf, len, block);
-}
+static const usb_eth_func_ops_t usb_eth_rnat_ops = {
+	.transmit = usbh_cdc_ecm_transmit,
+};
 #endif
 
 /* ========== USBD CDC ECM ========== */
@@ -178,7 +175,7 @@ static int cdc_ecm_cb_received(u8 *buf, u32 length)
 	}
 
 	if (length > 0) {
-		netif_adapter_usb_eth_recv(buf, length);
+		usb_eth_receive(buf, length);
 	}
 
 	return HAL_OK;
@@ -384,7 +381,7 @@ static void cdc_ecm_cb_setup(void)
 static void cdc_ecm_cb_received(u8 *buf, u32 length)
 {
 	if (length > 0) {
-		netif_adapter_usb_eth_recv(buf, length);
+		usb_eth_receive(buf, length);
 	}
 }
 
@@ -570,16 +567,21 @@ static void usb_eth_link_change_thread(void *param)
 /*                             Public API                                      */
 /* ========================================================================== */
 
-void usb_eth_register_link_cb(void (*cb)(int link_up))
+void rnat_usb_eth_register_link_cb(void (*cb)(int link_up))
 {
 	g_usb_eth_link_cb = cb;
 }
 
-void usb_eth_init(void)
+void rnat_usb_eth_init(void)
 {
 	int status;
 
-	rltk_usb_eth_init();
+	/* R-NAT owns the USB netif for the whole run: registered once, never dropped */
+	status = usb_eth_func_register(&usb_eth_rnat_ops);
+	if (status != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", status);
+		return;
+	}
 
 #if defined(CONFIG_USBD_CDC_ECM)
 	/* Device mode: init USB controller + ECM class driver synchronously */
