@@ -504,11 +504,7 @@ Stream *ameba_audio_stream_rx_init(uint32_t device, StreamConfig config)
 		cstream->stream.sport_compare_val *= 2;
 	}
 
-	uint32_t irq = ameba_audio_get_sport_irq(cstream->stream.sport_dev_num);
-	InterruptDis(irq);
-	InterruptUnRegister(irq);
-	InterruptRegister((IRQ_FUN)ameba_audio_stream_rx_sport_interrupt, irq, (uint32_t)cstream, 4);
-	InterruptEn(irq, 4);
+	ameba_audio_sport_irq_attach(&cstream->stream);
 
 	return &cstream->stream;
 }
@@ -769,7 +765,7 @@ static int32_t ameba_audio_stream_rx_read_in_noirq_mode(Stream *stream, void *da
 	PGDMA_InitTypeDef sp_rxgdma_initstruct = &(cstream->stream.gdma_struct->u.SpRxGdmaInitStruct);
 
 	while (bytes_to_read_0 != 0) {
-		uint32_t rp = (uint32_t)(cstream->stream.rbuffer->raw_data + cstream->stream.rbuffer->read_ptr);
+		uint32_t rp = (uint32_t)(cstream->stream.rbuffer->raw_data + ameba_audio_stream_buffer_get_tx_readptr(cstream->stream.rbuffer));
 		uint32_t capacity = cstream->stream.rbuffer->capacity;
 		uint32_t dma_addr = GDMA_GetDstAddr(sp_rxgdma_initstruct->GDMA_Index, sp_rxgdma_initstruct->GDMA_ChNum);
 		uint32_t avail = (rp <= dma_addr) ? (dma_addr - rp) : (capacity - (rp - dma_addr));
@@ -958,6 +954,7 @@ void ameba_audio_stream_rx_close(Stream *stream)
 			}
 		}
 
+		ameba_audio_sport_irq_detach(&cstream->stream);
 		AUDIO_SP_Deinit(cstream->stream.sport_dev_num, SP_DIR_RX);
 
 		if (cstream->stream.device == AMEBA_AUDIO_IN_I2S) {
