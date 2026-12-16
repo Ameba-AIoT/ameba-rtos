@@ -203,28 +203,28 @@ void usb_os_mfree(void *handle);
 /**
  * @brief Creates a new mutex.
  * @param[out] lock: Pointer to the mutex handle to be created.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_lock_create(usb_os_lock_t *lock);
 
 /**
  * @brief Deletes a mutex.
  * @param[in] lock: The mutex handle to be deleted.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_lock_delete(usb_os_lock_t lock);
 
 /**
  * @brief Acquires a mutex (locks it).
  * @param[in] lock: The mutex handle to be acquired.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_lock(usb_os_lock_t lock);
 
 /**
  * @brief Releases a mutex (unlocks it).
  * @param[in] lock: The mutex handle to be released.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_unlock(usb_os_lock_t lock);
 
@@ -273,7 +273,7 @@ u32 usb_os_atomic_load(const volatile u32 *cnt);
 /**
  * @brief Creates a new binary semaphore, initially empty.
  * @param[out] sema: Pointer to the semaphore handle to be created.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_sema_create(usb_os_sema_t *sema);
 
@@ -284,14 +284,14 @@ int usb_os_sema_create(usb_os_sema_t *sema);
  * @param[out] sema: Pointer to the semaphore handle to be created.
  * @param[in] init_count: Initial count, no greater than max_count.
  * @param[in] max_count: Maximum count, at least 1.
- * @return 0 on success, -RTK_ERR_BADARG on invalid counts, -RTK_ERR_NOMEM if it cannot be created.
+ * @return RTK_SUCCESS on success, -RTK_ERR_BADARG on invalid counts, RTK_FAIL if it cannot be created.
  */
 int usb_os_sema_create_with_count(usb_os_sema_t *sema, u32 init_count, u32 max_count);
 
 /**
  * @brief Deletes a semaphore.
  * @param[in] sema: The semaphore handle to be deleted.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_sema_delete(usb_os_sema_t sema);
 
@@ -299,14 +299,14 @@ int usb_os_sema_delete(usb_os_sema_t sema);
  * @brief Acquires a semaphore.
  * @param[in] sema: The semaphore handle to acquire.
  * @param[in] timeout_ms: The maximum time in milliseconds to wait for the semaphore.
- * @return 0 on success, a negative error code on failure or timeout.
+ * @return RTK_SUCCESS on success, RTK_FAIL on failure or timeout.
  */
 int usb_os_sema_take(usb_os_sema_t sema, u32 timeout_ms);
 
 /**
  * @brief Releases a semaphore.
  * @param[in] sema: The semaphore handle to release.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_sema_give(usb_os_sema_t sema);
 
@@ -315,14 +315,14 @@ int usb_os_sema_give(usb_os_sema_t sema);
  * @param[out] queue: Pointer to the queue handle to be created.
  * @param[in] msg_num: The maximum number of messages the queue can hold.
  * @param[in] msg_size: The size of each message in bytes.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_queue_create(usb_os_queue_t *queue, u32 msg_num, u32 msg_size);
 
 /**
  * @brief Deletes a message queue.
  * @param[in] queue: The queue handle to be deleted.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_queue_delete(usb_os_queue_t queue);
 
@@ -331,7 +331,7 @@ int usb_os_queue_delete(usb_os_queue_t queue);
  * @param[in] queue: The handle of the target queue.
  * @param[in] msg: A pointer to the message to be sent.
  * @param[in] wait_ms: The maximum time in milliseconds to wait if the queue is full.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_queue_send(usb_os_queue_t queue, void *msg, u32 wait_ms);
 
@@ -340,7 +340,7 @@ int usb_os_queue_send(usb_os_queue_t queue, void *msg, u32 wait_ms);
  * @param[in] queue: The handle of the target queue.
  * @param[out] msg: A pointer to a buffer to store the received message.
  * @param[in] wait_ms: The maximum time in milliseconds to wait if the queue is empty.
- * @return 0 on success, a negative error code on failure or timeout.
+ * @return RTK_SUCCESS on success, RTK_FAIL on failure or timeout.
  */
 int usb_os_queue_receive(usb_os_queue_t queue, void *msg, u32 wait_ms);
 
@@ -349,7 +349,7 @@ int usb_os_queue_receive(usb_os_queue_t queue, void *msg, u32 wait_ms);
  * @param[in] queue: The handle of the target queue.
  * @param[in] msg: A pointer to the message to be sent.
  * @param[in] wait_ms: The maximum time in milliseconds to wait if the queue is full.
- * @return 0 on success, non-zero on failure
+ * @return RTK_SUCCESS on success, non-zero on failure
  */
 int usb_os_queue_send_to_front(usb_os_queue_t queue, void *msg, u32 wait_ms);
 

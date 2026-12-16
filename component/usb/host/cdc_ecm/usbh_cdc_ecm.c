@@ -1514,9 +1514,3 @@ u16 usbh_cdc_ecm_get_pid(void)
 	usbh_cdc_ecm_host_t *cdc = &usbh_cdc_ecm_host;
 	return cdc->pid;
 }
-
-__attribute__((weak))
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbh_cdc_ecm_transmit(buf, len, block);
-}

@@ -17,7 +17,7 @@
 #define USBH_UAC_AUDIO_CTRL_BUF_MAX_LEN             (2U * USB_MAX_EP0_SIZE)
 #define USBH_UAC_FU_IDX_NONE                        0xFFU  /* No feature unit picked for a direction */
 #define USBH_UAC_ISOC_BUF_LENGTH                    1024U
-#define USBH_UAC_RW_LEN_MAX                         0x7FFFFFFFU /**< Largest size usbh_uac_read()/write() can report in an int */
+#define USBH_UAC_RW_LEN_MAX                         0x7FFFFFFFU /**< Largest size usbh_uac_record_dequeue()/usbh_uac_playback_queue() can report in an int */
 #define USBH_UAC_SAMPLING_FREQ_CONTROL              0x100U
 #define USBH_UAC_BIT_TO_BYTE                        8U
 #define USBH_UAC_ONE_KHZ                            1000U
@@ -96,7 +96,7 @@ static void usbh_uac_isoc_out_done(usb_host_t *host, usbh_xfer_t *xfer);
 static void usbh_uac_isoc_in_done(usb_host_t *host, usbh_xfer_t *xfer);
 static void usbh_uac_feedback_done(usb_host_t *host, usbh_xfer_t *xfer);
 static void usbh_uac_feedback_received(const usbh_uac_as_itf_info_t *as_itf, const usbh_xfer_t *xfer);
-static void usbh_uac_deinit_pipe(u8 dir);
+static void usbh_uac_deinit_pipe(u8 stream);
 static void usbh_uac_deinit_all_pipe(void);
 static void usbh_uac_release_dev(void);
 static void usbh_uac_free_resources(void);
@@ -391,16 +391,16 @@ static void usbh_uac_dump_cfgdesc(void)
 }
 
 /**
-  * @brief  Return the AS interface info structure for the given direction.
-  * @param  dir: USBH_UAC_ISOC_OUT_DIR for Playback, USBH_UAC_ISOC_IN_DIR for Record.
-  * @retval Pointer to the AS interface info, or NULL if that direction is not present.
+  * @brief  Return the AS interface info structure of an audio stream.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @retval Pointer to the AS interface info, or NULL if that stream is not present.
   */
-static usbh_uac_as_itf_info_t *usbh_uac_get_as_itf_instance(u8 dir)
+static usbh_uac_as_itf_info_t *usbh_uac_get_as_itf_instance(u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_as_itf_info_t *as_itf = NULL;
 
-	if (dir == USBH_UAC_ISOC_OUT_DIR) {
+	if (stream == USBH_UAC_PLAYBACK) {
 		as_itf = uac->isoc_out.as_itf;
 	} else {
 		as_itf = uac->isoc_in.as_itf;
@@ -456,18 +456,18 @@ static void usbh_uac_get_audio_format(usbh_uac_as_itf_info_t *as_info)
 }
 
 /**
-  * @brief  Close and clear the USB isochronous pipe for the specified direction.
-  * @param  dir: USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @brief  Close and clear the USB isochronous pipe of an audio stream.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval void
   */
-static void usbh_uac_deinit_pipe(u8 dir)
+static void usbh_uac_deinit_pipe(u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usb_host_t *host = uac->host;
 	usbh_uac_as_itf_info_t *as_itf;
 	usbh_pipe_t *pipe = NULL;
 
-	as_itf = usbh_uac_get_as_itf_instance(dir);
+	as_itf = usbh_uac_get_as_itf_instance(stream);
 	if (as_itf == NULL) {
 		return ;
 	}
@@ -491,8 +491,8 @@ static void usbh_uac_deinit_pipe(u8 dir)
   */
 static void  usbh_uac_deinit_all_pipe(void)
 {
-	usbh_uac_deinit_pipe(USBH_UAC_ISOC_OUT_DIR);
-	usbh_uac_deinit_pipe(USBH_UAC_ISOC_IN_DIR);
+	usbh_uac_deinit_pipe(USBH_UAC_PLAYBACK);
+	usbh_uac_deinit_pipe(USBH_UAC_RECORD);
 }
 
 /**
@@ -1093,14 +1093,14 @@ static u8 usbh_uac_is_feedback_ep(const usbh_ep_desc_t *data_ep, const u8 *desc,
 }
 
 /**
-  * @brief  Get the direction of an AS interface from its first isochronous data endpoint.
+  * @brief  Get the audio stream of an AS interface from the direction of its first isochronous data endpoint.
   * @note   UAC1 4.5/4.6.1.1: an AS interface has at most one data endpoint, so that endpoint
-  *         gives the direction of the whole interface.
+  *         gives the direction of the whole interface: OUT is the playback stream, IN the record stream.
   * @param  itf_data: Interface descriptor buffer.
-  * @param  dir: Output, USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @param  stream:   Output, the audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval RTK_SUCCESS when a data endpoint is found, -RTK_ERR_BADARG otherwise.
   */
-static int usbh_uac_get_as_dir(const usbh_itf_t *itf_data, u8 *dir)
+static int usbh_uac_get_as_stream(const usbh_itf_t *itf_data, u8 *stream)
 {
 	const u8 *desc = itf_data->raw_data;
 	u32 offset = 0U;
@@ -1115,7 +1115,7 @@ static int usbh_uac_get_as_dir(const usbh_itf_t *itf_data, u8 *dir)
 			break;
 		}
 		if ((desc[offset + 1U] == USB_DESC_TYPE_ENDPOINT) && (usbh_uac_is_data_ep(&desc[offset]) != 0U)) {
-			*dir = USB_EP_IS_IN(desc[offset + 2U]) ? USBH_UAC_ISOC_IN_DIR : USBH_UAC_ISOC_OUT_DIR;
+			*stream = USB_EP_IS_IN(desc[offset + 2U]) ? USBH_UAC_RECORD : USBH_UAC_PLAYBACK;
 			return RTK_SUCCESS;
 		}
 		offset += len;
@@ -1287,17 +1287,17 @@ static int usbh_uac_parse_as(usbh_itf_t *itf_data)
 	u8 ep_found = 0U;
 	u8 synch_addr = 0U;
 	u8 v2_channels = 0U;
-	u8 dir = USBH_UAC_ISOC_OUT_DIR;
+	u8 stream = USBH_UAC_PLAYBACK;
 	u8 len;
 
-	if (usbh_uac_get_as_dir(itf_data, &dir) != RTK_SUCCESS) {
+	if (usbh_uac_get_as_stream(itf_data, &stream) != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_WARN, "AS itf %d no data EP\n", desc[2]);
 		return RTK_SUCCESS;
 	}
 
-	ch = (dir == USBH_UAC_ISOC_IN_DIR) ? &(uac->isoc_in) : &(uac->isoc_out);
+	ch = (stream == USBH_UAC_RECORD) ? &(uac->isoc_in) : &(uac->isoc_out);
 	if (ch->as_itf_mem == NULL) {
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Drop %s: cfg disable\n", (dir == USBH_UAC_ISOC_IN_DIR) ? "IN" : "OUT");
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Drop %s: cfg disable\n", (stream == USBH_UAC_RECORD) ? "IN" : "OUT");
 		return RTK_SUCCESS;
 	}
 	if (ch->as_itf != NULL) {
@@ -1371,8 +1371,8 @@ static int usbh_uac_parse_as(usbh_itf_t *itf_data)
 			} else if ((alt_setting != NULL) && (usbh_uac_is_data_ep(desc) != 0U)) {
 				if (ep_found != 0U) {
 					RTK_LOGS(TAG, RTK_LOG_WARN, "AS itf %d extra EP%02x\n", as_itf->as_itf_num, desc[2]);
-				} else if ((USB_EP_IS_IN(desc[2]) ? USBH_UAC_ISOC_IN_DIR : USBH_UAC_ISOC_OUT_DIR) != dir) {
-					RTK_LOGS(TAG, RTK_LOG_WARN, "AS itf %d EP%02x dir mismatch\n", as_itf->as_itf_num, desc[2]);
+				} else if ((USB_EP_IS_IN(desc[2]) ? USBH_UAC_RECORD : USBH_UAC_PLAYBACK) != stream) {
+					RTK_LOGS(TAG, RTK_LOG_WARN, "AS itf %d EP%02x stream mismatch\n", as_itf->as_itf_num, desc[2]);
 				} else {
 					usb_os_memcpy((void *) & (alt_setting->ep_desc), (const void *)desc, sizeof(usbh_ep_desc_t));
 					/* wMaxPacketSize D12..11 count additional transactions only on a HS endpoint
@@ -1480,7 +1480,7 @@ static int usbh_uac_parse_itf_desc(usb_host_t *host)
   *         A device may end the data stage of a GET early (USB 2.0 8.5.3.2); the bytes it did not send
   *         would be read from what an earlier request left in audio_ctrl_buf, so a short reply fails.
   * @param  host:     Pointer to the USB host handle.
-  * @param  dir:      USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR, selects the Feature Unit.
+  * @param  stream:   Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD, selects the Feature Unit.
   * @param  type:     USB_H2D or USB_D2H.
   * @param  request:  bRequest, e.g. USB_UAC1_SET_CUR, USB_UAC1_GET_MIN or USB_UAC_REQ_RANGE.
   * @param  selector: Control selector, USB_UAC_FU_MUTE or USB_UAC_FU_VOLUME.
@@ -1488,11 +1488,11 @@ static int usbh_uac_parse_itf_desc(usb_host_t *host)
   * @param  len:      wLength, the whole control value a GET shall return.
   * @retval The usbh_ctrl_xfer() status, -RTK_ERR_BADARG without a Feature Unit or for a short reply.
   */
-static int usbh_uac_fu_ctrl(usb_host_t *host, u8 dir, u8 type, u8 request, u8 selector, u8 ch, u16 len)
+static int usbh_uac_fu_ctrl(usb_host_t *host, u8 stream, u8 type, u8 request, u8 selector, u8 ch, u16 len)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	const usbh_uac_ac_itf_info_t *ac_info = &(uac->ac_isoc_desc);
-	u8 idx = (dir == USBH_UAC_ISOC_IN_DIR) ? ac_info->in_best_idx : ac_info->out_best_idx;
+	u8 idx = (stream == USBH_UAC_RECORD) ? ac_info->in_best_idx : ac_info->out_best_idx;
 	usbh_setup_req_t setup;
 	u32 rx_len = 0U;
 	int ret;
@@ -1546,18 +1546,18 @@ static int usbh_uac2_clock_ctrl(usb_host_t *host, u8 type, u8 request, u8 clock_
   *         SET_CUR to the isochronous endpoint (UAC 1.0) or to the Clock Source (UAC 2.0).
   * @note   Caller holds alt_set_mutex. A device without a programmable rate is left alone.
   * @param  host:   Pointer to the USB host handle.
-  * @param  dir:    USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
-  * @param  as_itf: AS interface of dir, choose_alt_idx and the rate of the stream already committed.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  as_itf: AS interface of stream, choose_alt_idx and the rate of the stream already committed.
   * @retval RTK_SUCCESS when done or nothing to send, otherwise the usbh_ctrl_xfer() status.
   */
-static int usbh_uac_set_freq(usb_host_t *host, u8 dir, const usbh_uac_as_itf_info_t *as_itf)
+static int usbh_uac_set_freq(usb_host_t *host, u8 stream, const usbh_uac_as_itf_info_t *as_itf)
 {
 	usbh_setup_req_t setup;
 	usbh_uac_t *uac = &usbh_uac;
 	const usbh_uac_as_itf_alt_info_t *alt = &(as_itf->itf_array[as_itf->choose_alt_idx]);
 	/* The rate the caller actually selected: for a continuous-range alt setting (bSamFreqType==0)
 	 * freq[] only holds the range bounds, so no freq[] index can identify it. */
-	u32 freq = (dir == USBH_UAC_ISOC_OUT_DIR) ? uac->isoc_out.buf_ctrl.sample_freq : uac->isoc_in.buf_ctrl.sample_freq;
+	u32 freq = (stream == USBH_UAC_PLAYBACK) ? uac->isoc_out.buf_ctrl.sample_freq : uac->isoc_in.buf_ctrl.sample_freq;
 	u8 programmable = USBH_UAC_IS_V2(uac) ? (((as_itf->clock_id != 0U) && (as_itf->clock_freq_ctrl != 0U)) ? 1U : 0U) : alt->freq_ctrl_supported;
 
 	/* UAC2 5.2.5.1.1: the rate is the CUR of the Clock Source Sampling Frequency Control, a 4-byte dCUR.
@@ -1610,14 +1610,14 @@ static void usbh_uac_set_volume_range_valid(usbh_uac_volume_info_t *vi, u8 ch)
   *         the get API asks the device each time.
   * @note   Host task, from setup(). Every request is optional: a channel whose range can not be read
   *         keeps range_valid 0, and set_volume() skips it.
-  * @param  host: Pointer to the USB host handle.
-  * @param  dir:  USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @param  host:   Pointer to the USB host handle.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval RTK_SUCCESS, or -RTK_ERR_TIMEOUT when the device stopped answering.
   */
-static int usbh_uac_scan_volume(usb_host_t *host, u8 dir)
+static int usbh_uac_scan_volume(usb_host_t *host, u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
-	const usbh_uac_fu_info_t *info = usbh_uac_get_volume_ctrl_info(dir);
+	const usbh_uac_fu_info_t *info = usbh_uac_get_volume_ctrl_info(stream);
 	usbh_uac_volume_info_t *vi;
 	int ret;
 	u8 ch;
@@ -1631,11 +1631,11 @@ static int usbh_uac_scan_volume(usb_host_t *host, u8 dir)
 		if ((info->bma_controls[ch] & USB_UAC1_CONTROL_VOLUME) == 0U) {
 			continue;
 		}
-		vi = (dir == USBH_UAC_ISOC_OUT_DIR) ? &(uac->isoc_out.volume_info[ch]) : &(uac->isoc_in.volume_info[ch]);
+		vi = (stream == USBH_UAC_PLAYBACK) ? &(uac->isoc_out.volume_info[ch]) : &(uac->isoc_in.volume_info[ch]);
 
 		if (USBH_UAC_IS_V2(uac)) {
 			/* UAC2 5.2.3.2: one RANGE returns wMIN/wMAX/wRES; only the first subrange is read */
-			ret = usbh_uac_fu_ctrl(host, dir, USB_D2H, USB_UAC_REQ_RANGE, USB_UAC_FU_VOLUME, ch, USBH_UAC2_VOL_RANGE_LEN);
+			ret = usbh_uac_fu_ctrl(host, stream, USB_D2H, USB_UAC_REQ_RANGE, USB_UAC_FU_VOLUME, ch, USBH_UAC2_VOL_RANGE_LEN);
 			if ((ret == RTK_SUCCESS) && (USBH_LE16(uac->audio_ctrl_buf) != 0U)) {
 				vi->vol_min = usbh_uac_le16_to_s16(&(uac->audio_ctrl_buf[2]));
 				vi->vol_max = usbh_uac_le16_to_s16(&(uac->audio_ctrl_buf[4]));
@@ -1645,15 +1645,15 @@ static int usbh_uac_scan_volume(usb_host_t *host, u8 dir)
 				RTK_LOGS(TAG, RTK_LOG_ERROR, "Get vol range err %d\n", ret);
 			}
 		} else {
-			ret = usbh_uac_fu_ctrl(host, dir, USB_D2H, USB_UAC1_GET_MIN, USB_UAC_FU_VOLUME, ch, 2U);
+			ret = usbh_uac_fu_ctrl(host, stream, USB_D2H, USB_UAC1_GET_MIN, USB_UAC_FU_VOLUME, ch, 2U);
 			if (ret == RTK_SUCCESS) {
 				vi->vol_min = usbh_uac_le16_to_s16(uac->audio_ctrl_buf);
-				ret = usbh_uac_fu_ctrl(host, dir, USB_D2H, USB_UAC1_GET_MAX, USB_UAC_FU_VOLUME, ch, 2U);
+				ret = usbh_uac_fu_ctrl(host, stream, USB_D2H, USB_UAC1_GET_MAX, USB_UAC_FU_VOLUME, ch, 2U);
 				if (ret == RTK_SUCCESS) {
 					vi->vol_max = usbh_uac_le16_to_s16(uac->audio_ctrl_buf);
 					usbh_uac_set_volume_range_valid(vi, ch);
 #if USBH_UAC_DEBUG
-					RTK_LOGS(TAG, RTK_LOG_INFO, "Cur is %s, ch %d\n", ((dir) ? ("IN") : ("OUT")), ch);
+					RTK_LOGS(TAG, RTK_LOG_INFO, "Cur is %s, ch %d\n", ((stream) ? ("IN") : ("OUT")), ch);
 					RTK_LOGS(TAG, RTK_LOG_INFO, "\tvolume min 0x%04x\n", (u16)vi->vol_min);
 					RTK_LOGS(TAG, RTK_LOG_INFO, "\tvolume max 0x%04x\n", (u16)vi->vol_max);
 #endif
@@ -1701,16 +1701,16 @@ static void usbh_uac_xfer_init(usbh_xfer_t *xfer, usbh_pipe_t *pipe, u8 *buf, u3
   * @brief  Bind the data xfer of a direction to its freshly opened pipe.
   * @note   Task context, the stream stopped. An IN xfer asks for the largest packet of the format, one
   *         wMaxPacketSize before usbh_uac_set_format(); an OUT one takes its length from each ring packet.
-  * @param  dir:    USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
-  * @param  as_itf: AS interface of that direction.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  as_itf: AS interface of that stream.
   * @retval void
   */
-static void usbh_uac_data_xfer_init(u8 dir, usbh_uac_as_itf_info_t *as_itf)
+static void usbh_uac_data_xfer_init(u8 stream, usbh_uac_as_itf_info_t *as_itf)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	u32 len;
 
-	if (dir == USBH_UAC_ISOC_IN_DIR) {
+	if (stream == USBH_UAC_RECORD) {
 		len = (as_itf->packet_size_large != 0U) ? as_itf->packet_size_large : as_itf->pipe.ep_mps;
 		usbh_uac_xfer_init(&(uac->isoc_in.xfer), &(as_itf->pipe), uac->isoc_in.xfer_buf, USBH_UAC_ISOC_BUF_LENGTH, len, usbh_uac_isoc_in_done);
 	} else {
@@ -1850,7 +1850,7 @@ static void usbh_uac_xfer_stop(usb_host_t *host, usbh_uac_buf_ctrl_t *buf_ctrl, 
 /**
   * @brief  Completion of an isochronous OUT (playback) transfer: send the next packet of the ring buffer.
   * @note   Channel ISR, inside the USB critical section: no blocking, allocation or logging. An empty ring
-  *         buffer pauses the stream, usbh_uac_write() starts it again once it queues a packet.
+  *         buffer pauses the stream, usbh_uac_playback_queue() starts it again once it queues a packet.
   * @param  host: Pointer to the USB host handle.
   * @param  xfer: The OUT xfer.
   * @retval void
@@ -2012,7 +2012,7 @@ static void usbh_uac_feedback_done(usb_host_t *host, usbh_xfer_t *xfer)
   *         second actually queued. With a working feedback rate differs from nominal and out
   *         follows the device clock.
   * @param  pdata_ctrl: OUT buffer control.
-  * @param  queued: Bytes just queued by usbh_uac_write().
+  * @param  queued: Bytes just queued by usbh_uac_playback_queue().
   * @retval void
   */
 static void usbh_uac_feedback_dump(usbh_uac_buf_ctrl_t *pdata_ctrl, u32 queued)
@@ -2054,7 +2054,7 @@ static int usbh_uac_attach(usb_host_t *host)
 	usbh_uac_channel_t *ch;
 	usbh_uac_as_itf_info_t *as_itf;
 	int status;
-	u8 dir;
+	u8 stream;
 
 	uac->host = host;
 
@@ -2068,8 +2068,8 @@ static int usbh_uac_attach(usb_host_t *host)
 	}
 	usbh_uac_dump_cfgdesc();
 
-	for (dir = USBH_UAC_ISOC_OUT_DIR; dir <= USBH_UAC_ISOC_IN_DIR; dir++) {
-		ch = (dir == USBH_UAC_ISOC_IN_DIR) ? &(uac->isoc_in) : &(uac->isoc_out);
+	for (stream = USBH_UAC_PLAYBACK; stream <= USBH_UAC_RECORD; stream++) {
+		ch = (stream == USBH_UAC_RECORD) ? &(uac->isoc_in) : &(uac->isoc_out);
 		as_itf = ch->as_itf;
 		if (as_itf == NULL) {
 			continue;
@@ -2077,11 +2077,11 @@ static int usbh_uac_attach(usb_host_t *host)
 		usbh_uac_get_audio_format(as_itf);
 		as_itf->choose_alt_idx = 0;
 		if (usbh_pipe_open(host, &(as_itf->pipe), &(as_itf->itf_array[0].ep_desc), &usbh_uac_driver) != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Open isoc %d pipe fail\n", dir);
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Open isoc %d pipe fail\n", stream);
 			usbh_uac_release_dev();
 			return -RTK_ERR_BADARG;
 		}
-		usbh_uac_data_xfer_init(dir, as_itf);
+		usbh_uac_data_xfer_init(stream, as_itf);
 	}
 
 	if ((uac->cb != NULL) && (uac->cb->attached != NULL)) {
@@ -2108,8 +2108,8 @@ static void usbh_uac_detach(usb_host_t *host)
 	 * set_format/set_volume/set_mute/get_mute/get_volume holds alt_set_mutex, which the release
 	 * below takes: the core already ended its control request with -RTK_ERR_IO and refuses new
 	 * ones, so the sequence ends at once and the wait is short. */
-	usbh_uac_stop_record();
-	usbh_uac_stop_playback();
+	usbh_uac_record_stop();
+	usbh_uac_playback_stop();
 	usbh_uac_release_dev();
 
 	if ((uac->cb != NULL) && (uac->cb->detached != NULL)) {
@@ -2162,9 +2162,9 @@ static int usbh_uac_setup(usb_host_t *host)
 	int ret;
 
 	/* Each step goes on only while the device answers, see the note above */
-	ret = usbh_uac_scan_volume(host, USBH_UAC_ISOC_OUT_DIR);
+	ret = usbh_uac_scan_volume(host, USBH_UAC_PLAYBACK);
 	if (ret == RTK_SUCCESS) {
-		ret = usbh_uac_scan_volume(host, USBH_UAC_ISOC_IN_DIR);
+		ret = usbh_uac_scan_volume(host, USBH_UAC_RECORD);
 	}
 	/* UAC 2.0 carries no rate in the format descriptor: ask the Clock Source */
 	if ((ret == RTK_SUCCESS) && USBH_UAC_IS_V2(uac)) {
@@ -2197,17 +2197,17 @@ static int usbh_uac_setup(usb_host_t *host)
   *         sample is included (packet_size_large); otherwise packet_size_small is used.
   *         Saves the new accumulator value in last_sample_accum for rollback on ring-buffer full.
   * @param  pdata_ctrl: Pointer to the buffer control structure carrying the accumulator state.
-  * @param  dir:        USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @param  stream:     Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval Byte size of the next packet (packet_size_small or packet_size_large).
   */
-static u32 usbh_uac_next_packet_size(usbh_uac_buf_ctrl_t *pdata_ctrl, u8 dir)
+static u32 usbh_uac_next_packet_size(usbh_uac_buf_ctrl_t *pdata_ctrl, u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_as_itf_info_t *as_itf;
 	u32 sample_accum = 0;
 	u32 ret;
 
-	if (dir == USBH_UAC_ISOC_OUT_DIR) {
+	if (stream == USBH_UAC_PLAYBACK) {
 		as_itf = uac->isoc_out.as_itf;
 	} else {
 		as_itf = uac->isoc_in.as_itf;
@@ -2282,7 +2282,7 @@ static int usbh_uac_write_ring_buf(usbh_uac_buf_ctrl_t *pdata_ctrl, const u8 *bu
 	u32 copy_len;
 
 	if (written_size != 0U) {
-		xfer_len = usbh_uac_next_packet_size(pdata_ctrl, USBH_UAC_ISOC_OUT_DIR);
+		xfer_len = usbh_uac_next_packet_size(pdata_ctrl, USBH_UAC_PLAYBACK);
 		if (xfer_len <= written_size) {
 			/* Staged bytes no longer fit the current packet geometry: drop them rather than
 			 * underflowing can_copy_len below and writing past ring_buf_partial_write_buf. */
@@ -2326,7 +2326,7 @@ static int usbh_uac_write_ring_buf(usbh_uac_buf_ctrl_t *pdata_ctrl, const u8 *bu
 			return 1;
 		}
 
-		xfer_len = usbh_uac_next_packet_size(pdata_ctrl, USBH_UAC_ISOC_OUT_DIR);
+		xfer_len = usbh_uac_next_packet_size(pdata_ctrl, USBH_UAC_PLAYBACK);
 
 		if (size >= xfer_len) {
 			if (usb_ring_buf_add_tail(handle, buffer + offset, xfer_len, 1) != RTK_SUCCESS) {
@@ -2414,7 +2414,7 @@ static void usbh_uac_ep_buf_ctrl_deinit(usbh_uac_buf_ctrl_t *buf_ctrl)
 
 	/* The ring buffer and the packet geometry are rebuilt by the following ep_buf_ctrl_init(),
 	 * so any bytes staged in ring_buf_partial_write_buf for the old packet size are stale: keep
-	 * them and the next usbh_uac_write() would index the staging buffer past the new packet. */
+	 * them and the next usbh_uac_playback_queue() would index the staging buffer past the new packet. */
 	buf_ctrl->written = 0;
 	buf_ctrl->sample_accum = 0;
 	buf_ctrl->last_sample_accum = 0;
@@ -2685,26 +2685,26 @@ exit:
 }
 
 /**
-  * @brief  Validate the direction argument and ensure the corresponding Audio
+  * @brief  Validate the audio stream argument and ensure the corresponding Audio
   *         Control Feature Unit was discovered during attach. Without a valid
   *         FU index, the Feature Unit requests of the sync APIs would
   *         dereference fu_controls[(u8)-1].
-  * @param  dir: Direction to validate.
+  * @param  stream: Audio stream to validate.
   * @retval RTK_SUCCESS if usable, -RTK_ERR_BADARG otherwise.
   */
-static int usbh_uac_check_dir(u8 dir)
+static int usbh_uac_check_stream(u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	int ret = RTK_SUCCESS;
 
-	if ((dir != USBH_UAC_ISOC_OUT_DIR) && (dir != USBH_UAC_ISOC_IN_DIR)) {
+	if ((stream != USBH_UAC_PLAYBACK) && (stream != USBH_UAC_RECORD)) {
 		ret = -RTK_ERR_BADARG;
-	} else if ((dir == USBH_UAC_ISOC_OUT_DIR) && (uac->ac_isoc_desc.out_best_idx == (u8) - 1)) {
+	} else if ((stream == USBH_UAC_PLAYBACK) && (uac->ac_isoc_desc.out_best_idx == (u8) - 1)) {
 		ret = -RTK_ERR_BADARG;
-	} else if ((dir == USBH_UAC_ISOC_IN_DIR) && (uac->ac_isoc_desc.in_best_idx == (u8) - 1)) {
+	} else if ((stream == USBH_UAC_RECORD) && (uac->ac_isoc_desc.in_best_idx == (u8) - 1)) {
 		ret = -RTK_ERR_BADARG;
 	} else {
-		/* Direction is valid and a Feature Unit was found */
+		/* The stream is valid and a Feature Unit was found */
 	}
 
 	return ret;
@@ -2715,16 +2715,16 @@ static int usbh_uac_check_dir(u8 dir)
   *         least the master channel. Used by set/get_volume/mute to fail fast
   *         when the FU does not support the requested control instead of
   *         silently returning RTK_SUCCESS without ever issuing a transfer.
-  * @param  dir:         Direction to check.
+  * @param  stream:      Audio stream to check.
   * @param  control_bit: USB_UAC1_CONTROL_VOLUME or USB_UAC1_CONTROL_MUTE.
   * @retval RTK_SUCCESS if supported, -RTK_ERR_BADARG otherwise.
   */
-static int usbh_uac_check_capability(u8 dir, u16 control_bit)
+static int usbh_uac_check_capability(u8 stream, u16 control_bit)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_ac_itf_info_t *ac = &uac->ac_isoc_desc;
 	usbh_uac_fu_info_t *fu;
-	u8 idx = (dir == USBH_UAC_ISOC_OUT_DIR) ? ac->out_best_idx : ac->in_best_idx;
+	u8 idx = (stream == USBH_UAC_PLAYBACK) ? ac->out_best_idx : ac->in_best_idx;
 	u8 i;
 
 	if (idx == (u8) - 1) {
@@ -2901,7 +2901,7 @@ static int usbh_uac2_get_freq(usb_host_t *host, usbh_uac_as_itf_info_t *as_itf)
 }
 
 /**
-  * @brief  Start or restart the playback streams, from usbh_uac_start_playback() or usbh_uac_write(): the OUT one its completion paused on an empty
+  * @brief  Start or restart the playback streams, from usbh_uac_playback_start() or usbh_uac_playback_queue(): the OUT one its completion paused on an empty
   *         ring, and either one whose resubmit failed, e.g. across a port suspend. A no-op while they run.
   * @note   A failed start is retried by the next call, the queued packets are kept.
   * @retval void
@@ -2954,7 +2954,7 @@ static int usbh_uac_stream_status(const usbh_uac_buf_ctrl_t *buf_ctrl)
   * @param  timeout_ms: Maximum time to wait for buffer space, in milliseconds; 0 for non-blocking.
   * @retval Bytes queued, 0 when the buffer stayed full, or a negative RTK error, see usbh_uac.h.
   */
-int usbh_uac_write(const u8 *buffer, u32 size, u32 timeout_ms)
+int usbh_uac_playback_queue(const u8 *buffer, u32 size, u32 timeout_ms)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *pdata_ctrl = &(uac->isoc_out.buf_ctrl);
@@ -3033,7 +3033,7 @@ int usbh_uac_write(const u8 *buffer, u32 size, u32 timeout_ms)
   * @param  timeout_ms: Maximum time to wait for data, in milliseconds; 0 for non-blocking.
   * @retval Bytes read, 0 when no data arrived in time, or a negative RTK error, see usbh_uac.h.
   */
-int usbh_uac_read(u8 *buffer, u32 size, u32 timeout_ms)
+int usbh_uac_record_dequeue(u8 *buffer, u32 size, u32 timeout_ms)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *buf_ctrl = &(uac->isoc_in.buf_ctrl);
@@ -3098,7 +3098,7 @@ int usbh_uac_read(u8 *buffer, u32 size, u32 timeout_ms)
 		buf_ctrl->wait_sema = 0;
 	}
 
-	/* Same reporting as usbh_uac_write(): data read is returned even if the stream ended */
+	/* Same reporting as usbh_uac_playback_queue(): data read is returned even if the stream ended */
 	if (copy_len == 0U) {
 		status = usbh_uac_stream_status(buf_ctrl);
 		if (status != RTK_SUCCESS) {
@@ -3113,7 +3113,7 @@ int usbh_uac_read(u8 *buffer, u32 size, u32 timeout_ms)
   * @param  void
   * @retval void
   */
-void usbh_uac_start_playback(void)
+void usbh_uac_playback_start(void)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *buf_ctrl = &(uac->isoc_out.buf_ctrl);
@@ -3142,7 +3142,7 @@ void usbh_uac_start_playback(void)
   * @brief  Stop isochronous OUT (playback) and feedback transfers: clear next_xfer and withdraw the xfers.
   * @retval void
   */
-void usbh_uac_stop_playback(void)
+void usbh_uac_playback_stop(void)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *buf_ctrl = &(uac->isoc_out.buf_ctrl);
@@ -3165,7 +3165,7 @@ void usbh_uac_stop_playback(void)
   *         Sets next_xfer and submits the first IN xfer; its completion keeps the stream going.
   * @retval void
   */
-void usbh_uac_start_record(void)
+void usbh_uac_record_start(void)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *buf_ctrl = &(uac->isoc_in.buf_ctrl);
@@ -3198,7 +3198,7 @@ void usbh_uac_start_record(void)
   * @brief  Stop isochronous IN (recording) transfers: clear next_xfer and withdraw the xfer.
   * @retval void
   */
-void usbh_uac_stop_record(void)
+void usbh_uac_record_stop(void)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_buf_ctrl_t *buf_ctrl = &(uac->isoc_in.buf_ctrl);
@@ -3221,15 +3221,15 @@ void usbh_uac_stop_record(void)
   *         The percentage is converted to device dB units using the cached vol_min/vol_max range.
   * @note   Values above 100 are silently clamped to 100; the device sees the
   *         clamped value, no error is returned. The sequence ends at the first channel that fails.
-  * @param  dir:    USBH_UAC_ISOC_OUT_DIR for playback, USBH_UAC_ISOC_IN_DIR for recording.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  volume: Volume percentage, 0-100 (clamped if higher).
   * @retval RTK_SUCCESS on success, -RTK_ERR_BUSY if the USB connection is not ready,
-  *         -RTK_ERR_BADARG on invalid direction, a STALL, or if the active Feature Unit
+  *         -RTK_ERR_BADARG on invalid stream, a STALL, or if the active Feature Unit
   *         does not advertise the Volume control,
   *         -RTK_ERR_TIMEOUT if the device did not respond,
   *         RTK_FAIL on a transfer error or if the device disconnected mid-operation.
   */
-int usbh_uac_set_volume(u8 dir, u8 volume)
+int usbh_uac_set_volume(u8 stream, u8 volume)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	const usbh_uac_fu_info_t *info;
@@ -3240,10 +3240,10 @@ int usbh_uac_set_volume(u8 dir, u8 volume)
 	u8 ch;
 	int ret;
 
-	if (usbh_uac_check_dir(dir) != RTK_SUCCESS) {
+	if (usbh_uac_check_stream(stream) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
-	if (usbh_uac_check_capability(dir, USB_UAC1_CONTROL_VOLUME) != RTK_SUCCESS) {
+	if (usbh_uac_check_capability(stream, USB_UAC1_CONTROL_VOLUME) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
 
@@ -3252,8 +3252,8 @@ int usbh_uac_set_volume(u8 dir, u8 volume)
 		return ret;
 	}
 
-	info = usbh_uac_get_volume_ctrl_info(dir);
-	volume_info = (dir == USBH_UAC_ISOC_IN_DIR) ? uac->isoc_in.volume_info : uac->isoc_out.volume_info;
+	info = usbh_uac_get_volume_ctrl_info(stream);
+	volume_info = (stream == USBH_UAC_RECORD) ? uac->isoc_in.volume_info : uac->isoc_out.volume_info;
 	/* Walk bma_controls[0..num_channels]: ch=0 is master, ch>0 are per-channel.
 	   bma_controls indexes 1:1 with the UAC1 bmaControls array, so master and
 	   per-channel use the same iteration. */
@@ -3269,7 +3269,7 @@ int usbh_uac_set_volume(u8 dir, u8 volume)
 		db = (u16)usbh_uac_volume_to_db(&(volume_info[ch]), percent);
 		uac->audio_ctrl_buf[0] = (u8)(db & 0xFFU);
 		uac->audio_ctrl_buf[1] = (u8)((db >> 8) & 0xFFU);
-		ret = usbh_uac_fu_ctrl(host, dir, USB_H2D, USB_UAC1_SET_CUR, USB_UAC_FU_VOLUME, ch, 2U);
+		ret = usbh_uac_fu_ctrl(host, stream, USB_H2D, USB_UAC1_SET_CUR, USB_UAC_FU_VOLUME, ch, 2U);
 		if (ret != RTK_SUCCESS) {
 			/* The first failure ends the sequence: a device that left fails every channel at once */
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set volume ch%d err %d\n", ch, ret);
@@ -3286,15 +3286,15 @@ int usbh_uac_set_volume(u8 dir, u8 volume)
   *         Feature Unit in the caller thread, and returns once the full sequence is done.
   * @note   Any non-zero value is normalized to 1; no error is returned. The sequence ends at the
   *         first channel that fails.
-  * @param  dir:  USBH_UAC_ISOC_OUT_DIR for playback, USBH_UAC_ISOC_IN_DIR for recording.
-  * @param  mute: 0 = unmute, non-zero = mute.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  mute:   0 = unmute, non-zero = mute.
   * @retval RTK_SUCCESS on success, -RTK_ERR_BUSY if the USB connection is not ready,
-  *         -RTK_ERR_BADARG on invalid direction, a STALL, or if the active Feature Unit
+  *         -RTK_ERR_BADARG on invalid stream, a STALL, or if the active Feature Unit
   *         does not advertise the Mute control,
   *         -RTK_ERR_TIMEOUT if the device did not respond,
   *         RTK_FAIL on a transfer error or if the device disconnected mid-operation.
   */
-int usbh_uac_set_mute(u8 dir, u8 mute)
+int usbh_uac_set_mute(u8 stream, u8 mute)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	const usbh_uac_fu_info_t *info;
@@ -3302,10 +3302,10 @@ int usbh_uac_set_mute(u8 dir, u8 mute)
 	u8 ch;
 	int ret;
 
-	if (usbh_uac_check_dir(dir) != RTK_SUCCESS) {
+	if (usbh_uac_check_stream(stream) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
-	if (usbh_uac_check_capability(dir, USB_UAC1_CONTROL_MUTE) != RTK_SUCCESS) {
+	if (usbh_uac_check_capability(stream, USB_UAC1_CONTROL_MUTE) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
 
@@ -3314,14 +3314,14 @@ int usbh_uac_set_mute(u8 dir, u8 mute)
 		return ret;
 	}
 
-	info = usbh_uac_get_volume_ctrl_info(dir);
+	info = usbh_uac_get_volume_ctrl_info(stream);
 	/* Walk bma_controls[0..num_channels]: ch=0 is master, ch>0 are per-channel. */
 	for (ch = 0U; (info != NULL) && (ch <= info->num_channels); ch++) {
 		if ((info->bma_controls[ch] & USB_UAC1_CONTROL_MUTE) == 0U) {
 			continue;
 		}
 		uac->audio_ctrl_buf[0] = (mute == 0U) ? 0U : 1U;
-		ret = usbh_uac_fu_ctrl(host, dir, USB_H2D, USB_UAC1_SET_CUR, USB_UAC_FU_MUTE, ch, 1U);
+		ret = usbh_uac_fu_ctrl(host, stream, USB_H2D, USB_UAC1_SET_CUR, USB_UAC_FU_MUTE, ch, 1U);
 		if (ret != RTK_SUCCESS) {
 			/* The first failure ends the sequence: a device that left fails every channel at once */
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set mute ch%d err %d\n", ch, ret);
@@ -3485,8 +3485,8 @@ void usbh_uac_deinit(void)
 		return;
 	}
 
-	usbh_uac_stop_record();
-	usbh_uac_stop_playback();
+	usbh_uac_record_stop();
+	usbh_uac_playback_stop();
 
 #if USBH_UAC_DEBUG
 	if (uac->dump_status_task_alive != 0U) {
@@ -3510,11 +3510,11 @@ void usbh_uac_deinit(void)
   * @brief  Find the alternate setting matching the requested format, open the isochronous pipe,
   *         initialize the ring buffer, and send SET_INTERFACE + SET_CUR(frequency) to the device.
   *         The requests run in the caller thread, each bounded by the control timeout of the core.
-  * @note   The stream of this direction is stopped first. If the pipe or the ring buffer of the new
+  * @note   The stream of this stream is stopped first. If the pipe or the ring buffer of the new
   *         alternate setting can not be set up, the pipe of the previous one is reopened. If
   *         SET_INTERFACE or SET_CUR(frequency) fails, the host side keeps the new alternate setting:
   *         the caller shall set the alternate setting again before it starts the stream.
-  * @param  dir:           Direction (USBH_UAC_ISOC_OUT_DIR = Playback, USBH_UAC_ISOC_IN_DIR = Record).
+  * @param  stream:        Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  channels:      Requested channel count.
   * @param  bit_width:     Requested bit depth per sample.
   * @param  sampling_freq: Requested sampling frequency in Hz.
@@ -3522,7 +3522,7 @@ void usbh_uac_deinit(void)
   *         -RTK_ERR_TIMEOUT on timeout, -RTK_ERR_IO on a transfer error or if the device is gone,
   *         -RTK_ERR_NOMEM if the pipe or ring buffer can not be set up.
   */
-int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
+int usbh_uac_set_format(u8 stream, u8 channels, u8 bit_width, u32 sampling_freq)
 {
 	const usbh_uac_format_cfg_t *fmt = NULL;
 	usbh_uac_t *uac = &usbh_uac;
@@ -3550,7 +3550,7 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 	u16 ep_trans = 0U;
 	u8 legal_interval = 0U;
 
-	if ((dir != USBH_UAC_ISOC_OUT_DIR) && (dir != USBH_UAC_ISOC_IN_DIR)) {
+	if ((stream != USBH_UAC_PLAYBACK) && (stream != USBH_UAC_RECORD)) {
 		return -RTK_ERR_BADARG;
 	}
 
@@ -3564,12 +3564,12 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 
 	/* Read as_itf under the lock: detach() unbinds it under it, so it stays that of the
 	 * attached device until this returns */
-	as_itf = usbh_uac_get_as_itf_instance(dir);
+	as_itf = usbh_uac_get_as_itf_instance(stream);
 	if (as_itf == NULL) {
 		usb_os_unlock(uac->alt_set_mutex);
 		return -RTK_ERR_BADARG;
 	}
-	pdata_ctrl = (dir == USBH_UAC_ISOC_OUT_DIR) ? &(uac->isoc_out.buf_ctrl) : &(uac->isoc_in.buf_ctrl);
+	pdata_ctrl = (stream == USBH_UAC_PLAYBACK) ? &(uac->isoc_out.buf_ctrl) : &(uac->isoc_in.buf_ctrl);
 
 	//actually search from alt 1
 	for (i = 0U; i < as_itf->alt_setting_cnt; i++) {
@@ -3700,7 +3700,7 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 	 * reserves whole packets, each adjusted to the DWORD boundary, so its buffer
 	 * shall hold that window rather than the payload alone. */
 	if ((size_large > USBH_UAC_ISOC_BUF_LENGTH) || (size_large > ep_cap) ||
-		((dir == USBH_UAC_ISOC_IN_DIR) && (usb_get_dma_len(size_large, ep_mps) > USBH_UAC_ISOC_BUF_LENGTH))) {
+		((stream == USBH_UAC_RECORD) && (usb_get_dma_len(size_large, ep_mps) > USBH_UAC_ISOC_BUF_LENGTH))) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Packet size %d exceeds buf/ep cap %d\n", size_large, ep_cap);
 		usb_os_unlock(uac->alt_set_mutex);
 		return -RTK_ERR_BADARG;
@@ -3708,7 +3708,7 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 
 	/* Asynchronous playback: accept a feedback within 1/8 of the nominal samples per packet, and
 	 * size the ring nodes for the largest packet such a feedback asks for, within the endpoint */
-	if ((dir == USBH_UAC_ISOC_OUT_DIR) && (frame_bytes != 0U) && (as_itf->itf_array[i].fb_ep_desc.bEndpointAddress != 0U)) {
+	if ((stream == USBH_UAC_PLAYBACK) && (frame_bytes != 0U) && (as_itf->itf_array[i].fb_ep_desc.bEndpointAddress != 0U)) {
 		/* Split so no term wraps: the remainder is below packet_rate (at most 8000) */
 		fb_nominal = ((sampling_freq / packet_rate) << USBH_UAC_FB_FRAC_BITS) + (((sampling_freq % packet_rate) << USBH_UAC_FB_FRAC_BITS) / packet_rate);
 		fb_packet = (((fb_nominal + (fb_nominal >> USBH_UAC_FB_TOLERANCE_SHIFT)) >> USBH_UAC_FB_FRAC_BITS) + 1U) * frame_bytes;
@@ -3719,14 +3719,14 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 		}
 	}
 
-	if (dir == USBH_UAC_ISOC_OUT_DIR) {
-		usbh_uac_stop_playback();
+	if (stream == USBH_UAC_PLAYBACK) {
+		usbh_uac_playback_stop();
 	} else {
-		usbh_uac_stop_record();
+		usbh_uac_record_stop();
 	}
 
 	//reinit pipe
-	usbh_uac_deinit_pipe(dir);
+	usbh_uac_deinit_pipe(stream);
 	ret = usbh_pipe_open(host, pipe, ep_desc, &usbh_uac_driver);
 	if (ret == RTK_SUCCESS) {
 		if (legal_interval != 0U) {
@@ -3738,7 +3738,7 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 		usbh_uac_ep_buf_ctrl_deinit(pdata_ctrl);
 		ret = usbh_uac_ep_buf_ctrl_init(pdata_ctrl, pipe, (u16)MAX(size_large, fb_packet));
 		if (ret != RTK_SUCCESS) {
-			usbh_uac_deinit_pipe(dir);
+			usbh_uac_deinit_pipe(stream);
 		}
 	}
 
@@ -3756,7 +3756,7 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 		if (usbh_pipe_open(host, pipe, &(as_itf->itf_array[as_itf->choose_alt_idx].ep_desc), &usbh_uac_driver) != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Restore pipe fail\n");
 		} else {
-			usbh_uac_data_xfer_init(dir, as_itf);
+			usbh_uac_data_xfer_init(stream, as_itf);
 		}
 		usb_os_unlock(uac->alt_set_mutex);
 		return -RTK_ERR_NOMEM;
@@ -3770,19 +3770,19 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 	pdata_ctrl->frame_bytes = (u16)frame_bytes;
 	pdata_ctrl->sample_freq = sampling_freq;
 	pdata_ctrl->sample_rem = sampling_freq % packet_rate;
-	usbh_uac_data_xfer_init(dir, as_itf);
+	usbh_uac_data_xfer_init(stream, as_itf);
 
 	/* Do NOT go on to SET_CUR(frequency) on an alt-set failure: writing the new sample rate to
 	 * the old endpoint would either be silently accepted (caller thinks alt was switched) or
 	 * STALL on a different request, confusing the diagnosis. Surface the real error. */
 	ret = usbh_ctrl_set_itf_alt(host, as_itf->as_itf_num, as_itf->itf_array[i].alt_setting);
 	if (ret == RTK_SUCCESS) {
-		ret = usbh_uac_set_freq(host, dir, as_itf);
+		ret = usbh_uac_set_freq(host, stream, as_itf);
 		if (ret != RTK_SUCCESS) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set freq(%d) err %d\n", dir, ret);
+			RTK_LOGS(TAG, RTK_LOG_ERROR, "Set freq(%d) err %d\n", stream, ret);
 		}
 	} else {
-		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set alt(%d) err %d\n", dir, ret);
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "Set alt(%d) err %d\n", stream, ret);
 	}
 
 	usb_os_unlock(uac->alt_set_mutex);
@@ -3790,15 +3790,15 @@ int usbh_uac_set_format(u8 dir, u8 channels, u8 bit_width, u32 sampling_freq)
 }
 /**
   * @brief  Get alt setting structure and alt settings num for an interface.
-  * @param  dir: Dir of the audio interface, 0 means out interface, 1 means in interface
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  fmt_cnt: Number of audio format
   * @retval Pointer to audio format array
   */
-const usbh_uac_audio_fmt_t *usbh_uac_get_formats(u8 dir, u8 *fmt_cnt)
+const usbh_uac_audio_fmt_t *usbh_uac_get_formats(u8 stream, u8 *fmt_cnt)
 {
 	usbh_uac_as_itf_info_t *as_itf = NULL;
 
-	as_itf = usbh_uac_get_as_itf_instance(dir);
+	as_itf = usbh_uac_get_as_itf_instance(stream);
 	if (as_itf == NULL) {
 		return NULL;
 	}
@@ -3824,13 +3824,13 @@ bool usbh_uac_is_sampling_freq_supported(const usbh_uac_audio_fmt_t *fmt, u32 sa
 }
 /**
   * @brief  Get frame size of current interface.
-  * @param  dir: Dir of the audio interface, USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval frame size
   */
-u32 usbh_uac_get_frame_size(u8 dir)
+u32 usbh_uac_get_frame_size(u8 stream)
 {
 	usbh_uac_as_itf_info_t *as_itf = NULL;
-	as_itf = usbh_uac_get_as_itf_instance(dir);
+	as_itf = usbh_uac_get_as_itf_instance(stream);
 	if (as_itf == NULL) {
 		return 0;
 	}
@@ -3869,16 +3869,16 @@ bool usbh_uac_is_record_supported(void)
 /**
   * @brief  Synchronously read the current mute state from the device.
   *         Issues a GET_CUR(MUTE) on the selected channel in the caller thread and waits for it.
-  * @param  dir:  USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
-  * @param  ch:   Channel index (0 = master, 1..N = individual channels).
-  * @param  mute: Output pointer that receives the device's mute state.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  ch:     Channel index (0 = master, 1..N = individual channels).
+  * @param  mute:   Output pointer that receives the device's mute state.
   * @return RTK_SUCCESS on success, -RTK_ERR_BUSY if not ready,
   *         -RTK_ERR_TIMEOUT if the device did not respond,
-  *         -RTK_ERR_BADARG on invalid direction/channel, a STALL, a short reply, or if the active
+  *         -RTK_ERR_BADARG on invalid stream/channel, a STALL, a short reply, or if the active
   *         Feature Unit does not advertise the Mute control on this channel,
   *         RTK_FAIL on a transfer error or if the device disconnected mid-operation.
   */
-int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute)
+int usbh_uac_get_mute(u8 stream, u8 ch, u8 *mute)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_ac_itf_info_t *ac_info = &(uac->ac_isoc_desc);
@@ -3889,11 +3889,11 @@ int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute)
 	if ((mute == NULL) || (ch > USBH_UAC_MAX_CHANNEL)) {
 		return -RTK_ERR_BADARG;
 	}
-	if (usbh_uac_check_dir(dir) != RTK_SUCCESS) {
+	if (usbh_uac_check_stream(stream) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
 
-	info = &(ac_info->fu_controls[(dir == USBH_UAC_ISOC_IN_DIR) ? ac_info->in_best_idx : ac_info->out_best_idx]);
+	info = &(ac_info->fu_controls[(stream == USBH_UAC_RECORD) ? ac_info->in_best_idx : ac_info->out_best_idx]);
 	if (ch > info->num_channels || !(info->bma_controls[ch] & USB_UAC1_CONTROL_MUTE)) {
 		return -RTK_ERR_BADARG;
 	}
@@ -3903,7 +3903,7 @@ int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute)
 		return ret;
 	}
 
-	ret = usbh_uac_fu_ctrl(host, dir, USB_D2H, USBH_UAC_IS_V2(uac) ? USB_UAC_REQ_CUR : USB_UAC1_GET_CUR, USB_UAC_FU_MUTE, ch, 1U);
+	ret = usbh_uac_fu_ctrl(host, stream, USB_D2H, USBH_UAC_IS_V2(uac) ? USB_UAC_REQ_CUR : USB_UAC1_GET_CUR, USB_UAC_FU_MUTE, ch, 1U);
 	if (ret == RTK_SUCCESS) {
 		*mute = uac->audio_ctrl_buf[0];
 	} else if (ret == -RTK_ERR_TIMEOUT) {
@@ -3922,18 +3922,18 @@ int usbh_uac_get_mute(u8 dir, u8 ch, u8 *mute)
   *         The min/max range is taken from the cache populated at attach time; if the attach-time
   *         range query failed for this channel, *vol_min and *vol_max are filled with 0 to avoid
   *         exposing uninitialized cache values.
-  * @param  dir:     USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @param  ch:      Channel index (0 = master, 1..N = individual channels).
   * @param  volume:  Output pointer that receives the current volume in raw dB units.
   * @param  vol_min: Output pointer for the cached minimum volume; may be NULL.
   * @param  vol_max: Output pointer for the cached maximum volume; may be NULL.
   * @return RTK_SUCCESS on success, -RTK_ERR_BUSY if not ready,
   *         -RTK_ERR_TIMEOUT if the device did not respond,
-  *         -RTK_ERR_BADARG on invalid direction/channel, a STALL, a short reply, or if the active
+  *         -RTK_ERR_BADARG on invalid stream/channel, a STALL, a short reply, or if the active
   *         Feature Unit does not advertise the Volume control on this channel,
   *         RTK_FAIL on a transfer error or if the device disconnected mid-operation.
   */
-int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
+int usbh_uac_get_volume(u8 stream, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_ac_itf_info_t *ac_info = &(uac->ac_isoc_desc);
@@ -3945,11 +3945,11 @@ int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
 	if ((volume == NULL) || (ch > USBH_UAC_MAX_CHANNEL)) {
 		return -RTK_ERR_BADARG;
 	}
-	if (usbh_uac_check_dir(dir) != RTK_SUCCESS) {
+	if (usbh_uac_check_stream(stream) != RTK_SUCCESS) {
 		return -RTK_ERR_BADARG;
 	}
 
-	info = &(ac_info->fu_controls[(dir == USBH_UAC_ISOC_IN_DIR) ? ac_info->in_best_idx : ac_info->out_best_idx]);
+	info = &(ac_info->fu_controls[(stream == USBH_UAC_RECORD) ? ac_info->in_best_idx : ac_info->out_best_idx]);
 	if (ch > info->num_channels || !(info->bma_controls[ch] & USB_UAC1_CONTROL_VOLUME)) {
 		return -RTK_ERR_BADARG;
 	}
@@ -3959,11 +3959,11 @@ int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
 		return ret;
 	}
 
-	ret = usbh_uac_fu_ctrl(host, dir, USB_D2H, USBH_UAC_IS_V2(uac) ? USB_UAC_REQ_CUR : USB_UAC1_GET_CUR, USB_UAC_FU_VOLUME, ch, 2U);
+	ret = usbh_uac_fu_ctrl(host, stream, USB_D2H, USBH_UAC_IS_V2(uac) ? USB_UAC_REQ_CUR : USB_UAC1_GET_CUR, USB_UAC_FU_VOLUME, ch, 2U);
 	if (ret == RTK_SUCCESS) {
 		/* Expose the value just read and the min/max range cached by the attach scan */
 		*volume = usbh_uac_le16_to_s16(uac->audio_ctrl_buf);
-		vi = (dir == USBH_UAC_ISOC_OUT_DIR) ? &(uac->isoc_out.volume_info[ch]) : &(uac->isoc_in.volume_info[ch]);
+		vi = (stream == USBH_UAC_PLAYBACK) ? &(uac->isoc_out.volume_info[ch]) : &(uac->isoc_in.volume_info[ch]);
 		/* attach-time GET_VOLUME_MIN/MAX may have failed for this channel; in
 		 * that case vol_min/vol_max are uninitialized garbage. Only expose them
 		 * to the caller when the setup() scan confirmed a valid range. */
@@ -3984,6 +3984,62 @@ int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
 }
 
 /**
+  * @brief  Synchronously read the current volume from the device as a percentage, the scale of usbh_uac_set_volume().
+  *         Issues a GET_CUR(VOLUME) on the first channel of the active Feature Unit with a Volume control and a
+  *         valid range, the master first, and maps it onto the cached vol_min/vol_max range, rounded: a value
+  *         usbh_uac_set_volume() wrote reads back as the same percentage.
+  * @param  stream:  Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
+  * @param  percent: Output pointer that receives the volume percentage, 0-100.
+  * @return RTK_SUCCESS on success, -RTK_ERR_BADARG on invalid arguments or without a Volume control with a valid
+  *         range, otherwise the error of usbh_uac_get_volume().
+  */
+int usbh_uac_get_volume_percent(u8 stream, u8 *percent)
+{
+	usbh_uac_t *uac = &usbh_uac;
+	const usbh_uac_fu_info_t *info;
+	const usbh_uac_volume_info_t *volume_info;
+	s32 range;
+	s32 value;
+	s16 cur;
+	s16 vol_min;
+	s16 vol_max;
+	u8 ch;
+	int ret;
+
+	if ((percent == NULL) || (usbh_uac_check_stream(stream) != RTK_SUCCESS)) {
+		return -RTK_ERR_BADARG;
+	}
+
+	info = usbh_uac_get_volume_ctrl_info(stream);
+	volume_info = (stream == USBH_UAC_RECORD) ? uac->isoc_in.volume_info : uac->isoc_out.volume_info;
+	/* The channel usbh_uac_set_volume() writes first, so the step of a caller starts where that write lands */
+	for (ch = 0U; (info != NULL) && (ch <= info->num_channels); ch++) {
+		if (((info->bma_controls[ch] & USB_UAC1_CONTROL_VOLUME) != 0U) && (volume_info[ch].range_valid != 0U)) {
+			break;
+		}
+	}
+	if ((info == NULL) || (ch > info->num_channels)) {
+		return -RTK_ERR_BADARG;
+	}
+
+	ret = usbh_uac_get_volume(stream, ch, &cur, &vol_min, &vol_max);
+	if (ret != RTK_SUCCESS) {
+		return ret;
+	}
+
+	/* The inverse of usbh_uac_volume_to_db(), rounded to the nearest percent */
+	range = (s32)vol_max - (s32)vol_min;
+	if (range <= 0) {
+		value = 100;
+	} else {
+		value = ((((s32)cur - (s32)vol_min) * 100) + (range / 2)) / range;
+	}
+	*percent = (value < 0) ? 0U : ((value > 100) ? 100U : (u8)value);
+
+	return RTK_SUCCESS;
+}
+
+/**
   * @brief  Get the parsed Feature Unit info for the active streaming
   *         direction. The returned struct exposes bma_controls[0..num_channels]
   *         (mirroring the UAC1 bmaControls layout: index 0 = master,
@@ -3992,15 +4048,15 @@ int usbh_uac_get_volume(u8 dir, u8 ch, s16 *volume, s16 *vol_min, s16 *vol_max)
   *         any UAC1 control bit. set_volume() and set_mute() walk this
   *         same structure, so callers can reuse the iteration pattern to
   *         verify exactly what was written.
-  * @param  dir: USBH_UAC_ISOC_OUT_DIR or USBH_UAC_ISOC_IN_DIR.
+  * @param  stream: Audio stream, USBH_UAC_PLAYBACK or USBH_UAC_RECORD.
   * @retval Pointer to the FU info, or NULL if the device has no Feature
-  *         Unit on this direction. Valid until the device is detached.
+  *         Unit on this stream. Valid until the device is detached.
   */
-const usbh_uac_fu_info_t *usbh_uac_get_volume_ctrl_info(u8 dir)
+const usbh_uac_fu_info_t *usbh_uac_get_volume_ctrl_info(u8 stream)
 {
 	usbh_uac_t *uac = &usbh_uac;
 	usbh_uac_ac_itf_info_t *ac = &(uac->ac_isoc_desc);
-	u8 idx = (dir == USBH_UAC_ISOC_IN_DIR) ? ac->in_best_idx : ac->out_best_idx;
+	u8 idx = (stream == USBH_UAC_RECORD) ? ac->in_best_idx : ac->out_best_idx;
 
 	if (idx == (u8) - 1) {
 		return NULL;

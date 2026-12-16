@@ -218,7 +218,7 @@ ASSERT(__psram_image2_start__ == ORIGIN(KM4TZ_BD_PSRAM), "__psram_image2_start__
 //ASSERT(__ipc_table_start__ == __ipc_table_end__, "fullmac does not require ipc table!")
 //ASSERT(__c_plus_plus_support_start__ == __c_plus_plus_support_end__, "fullmac does not support C++!")
 
-__bdram_heap_buffer_size__ = SRAM_END - __bdram_heap_buffer_start__;
+__bdram_heap_buffer_size__ = ORIGIN(KM4TZ_BD_RAM_MP) + LENGTH(KM4TZ_BD_RAM_MP) - __bdram_heap_buffer_start__;
 __tcm_heap_buffer_start__ = ORIGIN(FULLMAC_TCM_RAM);
 __tcm_heap_buffer_size__ = LENGTH(FULLMAC_TCM_RAM);
 // remember heap: [__retrieve_ap_buffer_start__, __retrieve_ap_buffer_size__)

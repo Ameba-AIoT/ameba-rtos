@@ -70,7 +70,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 * A USB headset with a UAC 1.0 / 2.0 audio function and, for the key test, an HID consumer-control interface.
 * Playback: the headset shall offer a 2 channel, 16 bit, 48 kHz playback format, otherwise `[COMP-E] Play set alt fail` is printed and nothing is played.
 * Recording: the first microphone format the headset lists is used, whatever it is.
-* Speaker output of the recording: only on SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E). The captured PCM is then rendered through the audio output of the board; on the other SoCs the data is read and dropped.
+* Speaker output of the recording: only on SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) and the audio framework (`CONFIG_AUDIO_FWK`) built on the core running the example. The captured PCM is then rendered through the audio output of the board; otherwise the data is read and dropped.
 
 # Expect result
 
@@ -102,7 +102,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 		[COMP-I] Play status loop=21 err=0
 		```
 
-	- **Recording**: If the headset exposes a microphone, start it with `AT+USBHHIDUAC=record,1` and speak into it. On RTL8730E connect a speaker to the board's audio output first: the captured PCM is rendered through it (`[COMP-I] Rec init ch=<n> rate=<n> bits=<n>` and `[COMP-I] Rec track started` are printed before `Rec start`). Recording statistics are reported on the console every 10 s, and sooner (at most once per second) whenever `empty` grows; `empty` counts the reads that got no data within 1 s:
+	- **Recording**: If the headset exposes a microphone, start it with `AT+USBHHIDUAC=record,1` and speak into it. On RTL8730E connect a speaker to the board's audio output first: the captured PCM is rendered through it. Before `Rec start`, `[COMP-I] Rec init ch=<n> rate=<n> bits=<n>` and `[COMP-I] Rec track buf <n>` are printed, then `[COMP-I] Rec track started` on SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) and `CONFIG_AUDIO_FWK` on the core running the example, or `[COMP-W] Rec track fail, drain without output` otherwise, where the captured data is read and dropped. Recording statistics are reported on the console every 10 s, and sooner (at most once per second) whenever `empty` grows; `empty` counts the reads that got no data within 1 s:
 		```
 		[COMP-I] Rec status loop=1225 bytes=1058400 empty=0
 		[COMP-I] Rec status loop=1334 bytes=1152576 empty=0
@@ -113,7 +113,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 	| Key | Log | Action |
 	| --- | --- | --- |
-	| Volume Up / Down | `Volume Up` / `Volume Down`, then `[COMP-I] Play vol <0..100>` | Step the playback volume by 10 (`USBH_UAC_VOL_STEP`, a `#define` in the example), as `AT+USBHHIDUAC=vol,up\|down` does. Playback starts at 50 |
+	| Volume Up / Down | `Volume Up` / `Volume Down`, then `[COMP-I] Play vol <0..100>` | Step the playback volume by 10 (`USBH_UAC_VOL_STEP`, a `#define` in the example), as `AT+USBHHIDUAC=vol,up\|down` does, from the volume the device reports |
 	| Mute | `Mute`, then `[COMP-I] Play mute on` / `[COMP-I] Play mute off` | Toggle the playback mute, from the mute state the device reports, as `AT+USBHHIDUAC=mute` does |
 	| Play/Pause | `Play/Pause`, then `[COMP-I] Play paused` / `[COMP-I] Play resumed` | Pause playback, press again to resume where it stopped |
 	| Stop | `Stop`, then `[COMP-I] Play paused` | Stop playback, Play/Pause then restarts it from the beginning |
@@ -155,13 +155,13 @@ Type the AT commands on the LOGUART console. Parameters are comma separated; the
 | --- | --- | --- | --- |
 | `AT+USBHHIDUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback, the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
 | `AT+USBHHIDUAC=record,<0\|1\|on\|off>` | bool | off after attach | `1` starts capture, `0` stops it. A device without microphone returns `Not support`. Prints `Record on` / `Record off`. |
-| `AT+USBHHIDUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | 50 after attach | `up` / `down` step by 10 from the last accepted value. The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
+| `AT+USBHHIDUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | The device volume | `up` / `down` step by 10 from the volume the device reports, read before each step (a device keeps its own volume across an attach, e.g. 0 dB). The volume of every channel is read back (`Verify vol(<dir>) ...` lines), then `Play vol <n>` / `Record vol <n>` is printed. |
 | `AT+USBHHIDUAC=mute[,<0\|1\|on\|off>][,<play\|record>]` | bool | off after attach | Without a value the mute is toggled: the device state is read (`GET_CUR`), inverted and written; if it can not be read, the last accepted value is used with a `[COMP-W]` log. The mute of every channel is read back (`Verify mute(<dir>) ...` lines), then `Play mute on\|off` / `Record mute on\|off` is printed. With both arguments the order is fixed: `mute,<bool>,<dir>`. |
 | `AT+USBHHIDUAC=status` | - | - | Prints `attached`, `play`, `record`, `play mute`, `play vol`, `record mute`, `record vol`, one `key: value` per line. Works without a device. |
 | `AT+USBHHIDUAC=hotplug` | - | - | Have the host core power-cycle the device through VBUS (`usbh_dev_power_cycle()`), the stack is kept. Prints `Hotplug start`. Without `USBH_COMP_HID_UAC_GPIO_POWER_CTRL` set to 1 (a `#define` in `example_usbh_composite_hid_uac.c`, default 0) it returns `Not support`. |
 | `AT+USBHHIDUAC=help` or `AT+USBHHIDUAC=?` | - | - | Print the usage. |
 
-The step and the start volume come from `USBH_UAC_VOL_STEP` and `USBH_UAC_VOL_INIT` in `example_usbh_composite_hid_uac.c`.
+The step comes from `USBH_UAC_VOL_STEP` in `example_usbh_composite_hid_uac.c`; `USBH_UAC_VOL_INIT` is only the start value while the device volume can not be read. `status` reads the volume and mute from the device.
 
 ```
 AT+USBHHIDUAC=status

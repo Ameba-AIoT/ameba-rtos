@@ -3,8 +3,8 @@
 With USB host v2.0 interface, Ameba can be designed to a standard USB Audio Class 1.0 / 2.0 (UAC 1.0 / UAC 2.0) host. The version is detected per device from the AC interface `bInterfaceProtocol`.
 
 In this application, Ameba boots up as USB host which communicates with a UAC 1.0 or UAC 2.0 device, such as a USB headset or another Ameba board running the `usbd_uac` application built as UAC 1.0 or UAC 2.0:
-- Playback (USB ISOC OUT): an embedded PCM clip (`example_usbh_uac_audio_data.h`, 2 channels / 16 bit / 48 kHz) is streamed to the device in a loop. For an asynchronous device with a feedback endpoint, such as `usbd_uac` with `CONFIG_USBD_UAC_PLAY_FEEDBACK`, the feedback is polled and the packet size follows the device rate.
-- Record (USB ISOC IN): off after attach, started by `AT+USBHUAC=record,1`. If the device has a microphone, the first advertised IN format is selected and the captured data is read continuously. On SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) the captured audio is also rendered on the local audio output through the audio framework; on other SoCs it is read and dropped.
+- Playback (USB ISOC OUT): an embedded PCM clip (`example_usbh_uac_audio_data.h`, 2 channels / 16 bit / 48 kHz) is streamed to the device in a loop. For an asynchronous device with a feedback endpoint, such as `usbd_uac` with `CONFIG_USBD_UAC_PLAYBACK_FEEDBACK`, the feedback is polled and the packet size follows the device rate.
+- Record (USB ISOC IN): off after attach, started by `AT+USBHUAC=record,1`. If the device has a microphone, the first advertised IN format is selected and the captured data is read continuously. On SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) and the audio framework (`CONFIG_AUDIO_FWK`) built on the core running the example, the captured audio is also rendered on the local audio output through the audio framework; otherwise it is read and dropped.
 - Hot-plug: on every detach the host stack is torn down and re-initialized, so a re-plugged device runs again without a board reset.
 
 Only for Reaktek RD internal usage.
@@ -37,7 +37,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 1. Pre-configuration
    The following macros in `example_usbh_uac.c` define the stream setup:
-   * `USBH_UAC_PLAY_CHANNELS` / `USBH_UAC_PLAY_BITWIDTH` / `USBH_UAC_PLAY_SAMPLING_FREQ` (default `2` / `16` / `48000`): playback format. It must match the embedded PCM data and be supported by the device, else `Play set alt fail` is reported and no playback runs.
+   * `USBH_UAC_PLAYBACK_CHANNELS` / `USBH_UAC_PLAYBACK_BITWIDTH` / `USBH_UAC_PLAYBACK_SAMPLING_FREQ` (default `2` / `16` / `48000`): playback format. It must match the embedded PCM data and be supported by the device, else `Play set alt fail` is reported and no playback runs.
    * `USBH_UAC_FRAME_CNT` (default `20`): ring buffer depth in USB frames for each ISOC direction.
    * `USBH_UAC_HOT_PLUG_TEST` (default `1`): re-initialize the stack on every detach. Set to `0` to stop playback after `USBH_UAC_TEST_CNT` (60) loops.
 
@@ -103,7 +103,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 	...
 	```
 	A format with a continuous rate range (`bSamFreqType` 0) takes one line printed as `FREQ=<min>-<max>`, e.g. `[0] CH=2 BW=16 FREQ=8000-48000`; any rate within it can be selected.
-	On SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB`, `Rec init ch=... rate=... bits=...`, `Rec track buf <n>` and `Rec track started` are printed before `Rec start`. A device without speaker prints `Play not support`; for a device without microphone `AT+USBHUAC=record,1` returns `Not support`.
+	Before `Rec start`, `Rec init ch=... rate=... bits=...` and `Rec track buf <n>` are printed, then `Rec track started` on SoCs with `CONFIG_SUPPORT_AUDIO_FOR_USB` (RTL8730E) and `CONFIG_AUDIO_FWK` on the core running the example, or `[UAC-W] Rec track fail, drain without output` otherwise, where the captured data is read and dropped. A device without speaker prints `Play not support`; for a device without microphone `AT+USBHUAC=record,1` returns `Not support`.
 
 	The test PASSes when the clip is heard on the device, `Play status` and `Rec status` (if recording) keep printing every 10 s with `loop` increasing, and sooner (at most once per second) whenever `err` or `empty` grows, and no `[UAC-E]` log is reported. The `err` counter counts ISOC OUT errors and full-ring back-offs, `empty` counts reads that returned no data within 1 s.
 
@@ -130,14 +130,14 @@ Type the AT commands on the LOGUART console. Parameters are comma separated; the
 
 | Command | Range | Default | Notes |
 | --- | --- | --- | --- |
-| `AT+USBHUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback (`usbh_uac_stop_playback`), the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
+| `AT+USBHUAC=play,<0\|1\|on\|off>` | bool | on after attach | `0` stops playback (`usbh_uac_playback_stop`), the play thread waits; `1` starts it again. Prints `Play on` / `Play off`. |
 | `AT+USBHUAC=record,<0\|1\|on\|off>` | bool | off after attach | `1` starts capture, `0` stops it. A device without microphone returns `Not support`. Prints `Record on` / `Record off`. |
-| `AT+USBHUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | 50 after attach | `up` / `down` step by 10 from the last accepted value. The value is read back and printed as `Play vol <n>` / `Record vol <n>`. |
+| `AT+USBHUAC=vol,<0..100\|up\|down>[,<play\|record>]` | 0..100 % | The device volume | `up` / `down` step by 10 from the volume the device reports, read before each step (a device keeps its own volume across an attach, e.g. 0 dB). The value is read back and printed as `Play vol <n>` / `Record vol <n>`. |
 | `AT+USBHUAC=mute[,<0\|1\|on\|off>][,<play\|record>]` | bool | off after attach | Without a value the mute is toggled: the device state is read (`GET_CUR`), inverted and written; if it can not be read, the last accepted value is used with a `[UAC-W]` log. The value is read back and printed as `Play mute on\|off` / `Record mute on\|off`. With both arguments the order is fixed: `mute,<bool>,<dir>`. |
 | `AT+USBHUAC=status` | - | - | Prints `attached`, `play`, `record`, `play mute`, `play vol`, `record mute`, `record vol`, one `key: value` per line. Works without a device. |
 | `AT+USBHUAC=help` or `AT+USBHUAC=?` | - | - | Print the usage. |
 
-The step and the start volume come from `USBH_UAC_VOL_STEP` and `USBH_UAC_VOL_INIT` in `example_usbh_uac.c`.
+The step comes from `USBH_UAC_VOL_STEP` in `example_usbh_uac.c`; `USBH_UAC_VOL_INIT` is only the start value while the device volume can not be read. `status` reads the volume and mute from the device.
 
 # Errors
 
@@ -157,7 +157,7 @@ Checked in this order, the first match is reported:
 
 # Note
 
-- The device must accept the playback format set by `USBH_UAC_PLAY_xxx`. For the record direction the first advertised IN format is used.
+- The device must accept the playback format set by `USBH_UAC_PLAYBACK_xxx`. For the record direction the first advertised IN format is used.
 - For other chips, refer to the AN for setup guide.
 
 # Supported IC

@@ -8,9 +8,9 @@
 #include <platform_autoconf.h>
 #include "platform_stdlib.h"
 #include "os_wrapper.h"
-#include "wifi_api.h"
-#include "lwip_netconf.h"
-#include "lwip/tcpip.h"
+/* The USB Ethernet interface of the network stack, see usb_eth_itf.h, and its frame path */
+#include "usb_eth_adapter.h"
+#include "usb_eth_itf.h"
 #include "usbh_cdc_ecm.h"
 #include "usb_app.h"
 #include "example_usbh_cdc_ecm.h"
@@ -61,6 +61,13 @@ static int cdc_ecm_cb_validate(usb_host_t *host, u8 cfg_max);
 
 static const char *const TAG = "ECM";
 
+static int cdc_ecm_eth_transmit(const u8 *buf, u32 len, u8 block);
+
+/* TX of the USB Ethernet interface, registered with the adapter while the app runs */
+static const usb_eth_func_ops_t cdc_ecm_eth_ops = {
+	.transmit = cdc_ecm_eth_transmit,
+};
+
 #if USBH_CDC_ECM_ENABLE_USER_SET_DONGLE_MAC
 static const u16 led_color[1] = {0x1122};
 static const u8 mac_valid[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
@@ -69,11 +76,11 @@ static const u8 mac_valid[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
 static __IO u8 cdc_ecm_detach_pending = 0;
 static rtos_sema_t cdc_ecm_detach_sema;
 
-/* Serializes the USB stack bring up / tear down against the lwIP TX path.
+/* Serializes the USB stack bring up / tear down against the network stack TX path.
    The class driver already keeps usbh_cdc_ecm_transmit() off the buffers that
    usbh_cdc_ecm_deinit() frees; this lock is an application level guard on top of
    it, so the whole teardown and re-init window is closed to TX deterministically.
-   Created by the first start and never deleted: TX is driven by the lwIP
+   Created by the first start and never deleted: TX is driven by the network stack
    thread, which lives as long as the firmware and can not be joined by the
    example, so there is no point in time at which this mutex is provably
    unreferenced. cdc_ecm_stack_ready is the gate that keeps callers off the
@@ -85,7 +92,7 @@ static rtos_mutex_t cdc_ecm_state_mutex = NULL;
 static volatile u8 cdc_ecm_stack_ready = 0;
 
 /* Set by the hotplug thread BEFORE it takes the lock, so a TX queued behind it
-   gives up instead of re-taking the lock between lwIP packets and starving this
+   gives up instead of re-taking the lock between packets of the stack and starving this
    thread out of a teardown it must perform. */
 static volatile u8 cdc_ecm_teardown = 0;
 
@@ -97,7 +104,7 @@ static u8 cdc_ecm_stack_up = 0;
    default route. Set only if quit was clear, under the same lock usb_app_ctx_claim_stop() sets
    quit with, so the teardown owner either sees it or the link thread sees quit. */
 static volatile u8 cdc_ecm_dhcp_busy = 0;
-/* 1: DHCP was requested on pnetif_usb_eth since start, the teardown has to stop it */
+/* 1: DHCP was requested on the interface since start, the teardown has to stop it */
 static volatile u8 cdc_ecm_dhcp_ran = 0;
 
 /* Number of worker threads created by start, all joined by the teardown */
@@ -226,7 +233,7 @@ static void cdc_ecm_cb_setup(void)
   */
 static void cdc_ecm_cb_received(u8 *buf, u32 length)
 {
-	netif_adapter_usb_eth_recv(buf, length);
+	usb_eth_receive(buf, length);
 }
 
 static void cdc_ecm_cb_process(usb_host_t *host, u8 msg)
@@ -290,7 +297,7 @@ static int cdc_ecm_stack_init(void)
 static void cdc_ecm_stack_deinit(void)
 {
 	/* Announce the teardown BEFORE contending for the lock, so a TX queued
-	 * behind it gives up instead of re-taking the lock between lwIP packets
+	 * behind it gives up instead of re-taking the lock between packets of the stack
 	 * and starving this thread out of a teardown it must perform. */
 	cdc_ecm_teardown = 1U;
 
@@ -330,7 +337,7 @@ static void cdc_ecm_open_gate(void)
 
 /**
   * @brief  Make the link thread leave its DHCP section
-  * @note   lwip_request_ip() only ends on its own after all its retries, which takes minutes with no device:
+  * @note   usb_eth_itf_dhcpc_request() only ends on its own after all its retries, which takes minutes with no device:
   *         stop the DHCP client until the thread leaves, a dhcp_stop() that lands before its dhcp_start()
   *         would be undone by it
   * @retval None
@@ -340,7 +347,7 @@ static void cdc_ecm_abort_dhcp(void)
 	u32 waited = 0U;
 
 	while ((cdc_ecm_dhcp_busy != 0U) && (waited < USB_APP_JOIN_TIMEOUT_MS)) {
-		lwip_dhcp_stop(NETIF_USB_ETH_INDEX);
+		usb_eth_itf_dhcpc_stop();
 		rtos_time_delay_ms(10);
 		waited += 10U;
 	}
@@ -380,7 +387,7 @@ static int cdc_ecm_rebuild(u32 down_ms)
 #endif
 
 /**
-  * @brief  Take pnetif_usb_eth down so lwIP stops sending to this app
+  * @brief  Take the interface down so the stack stops sending to this app
   * @note   Called by the stop owner, quit is already set
   * @retval None
   */
@@ -388,13 +395,13 @@ static void cdc_ecm_net_down(void)
 {
 	cdc_ecm_abort_dhcp();
 	if (cdc_ecm_dhcp_ran != 0U) {
-		lwip_dhcp_stop(NETIF_USB_ETH_INDEX);
+		usb_eth_itf_dhcpc_stop();
 		cdc_ecm_dhcp_ran = 0U;
 	}
-	netifapi_netif_set_link_down(pnetif_usb_eth);
-	netifapi_netif_set_down(pnetif_usb_eth);
-	if (netif_default == pnetif_usb_eth) {
-		netifapi_netif_set_default(pnetif_sta);
+	usb_eth_itf_set_link_down();
+	usb_eth_itf_set_down();
+	if (usb_eth_itf_is_default()) {
+		usb_eth_itf_set_default(false);
 	}
 }
 
@@ -423,6 +430,7 @@ static int cdc_ecm_teardown_all(u32 workers)
 	cdc_ecm_workers = 0U;
 	cdc_ecm_detach_pending = 0U;
 	cdc_ecm_dhcp_busy = 0U;
+	usb_eth_func_unregister(&cdc_ecm_eth_ops);
 	usb_app_ctx_end(&cdc_ecm_app);
 
 	return RTK_SUCCESS;
@@ -467,14 +475,14 @@ static void example_usbh_ecm_link_change_thread(void *param)
 		 * bit, so even if the dongle has already been re-plugged by the time
 		 * we poll (link_is_up reads back as true), we still tear down the eth
 		 * default route here. Without this, branch 2 below would miss the
-		 * transition and netif_set_default(pnetif_sta) would never run. */
+		 * transition and usb_eth_itf_set_default(false) would never run. */
 		if (cdc_ecm_detach_pending) {
 			cdc_ecm_detach_pending = 0;
 			if (ethernet_state >= ETH_STATUS_INIT) {
 				ethernet_state = ETH_STATUS_IDLE;
 				/* Not the tcpip thread: netifapi takes the core lock */
-				netifapi_netif_set_default(pnetif_sta);
-				netifapi_netif_set_link_down(pnetif_usb_eth);
+				usb_eth_itf_set_default(false);
+				usb_eth_itf_set_link_down();
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink (detach event)\n");
 			}
 		}
@@ -499,23 +507,20 @@ static void example_usbh_ecm_link_change_thread(void *param)
 			} else if (enter != 0U) {
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Do DHCP\n");
 				ethernet_state = ETH_STATUS_INIT;
-				/* hwaddr is read by the tcpip thread, written under its core lock */
-				LOCK_TCPIP_CORE();
-				memcpy((void *)pnetif_usb_eth->hwaddr, (const void *)mac, 6);
-				UNLOCK_TCPIP_CORE();
+				usb_eth_itf_set_mac(mac);
 				RTK_LOGS(TAG, RTK_LOG_INFO, "MAC[%02x %02x %02x %02x %02x %02x]\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-				netifapi_netif_set_link_up(pnetif_usb_eth);
+				usb_eth_itf_set_link_up();
 
-				dhcp_status = lwip_request_ip(NETIF_USB_ETH_INDEX);
-				if ((DHCP_ADDRESS_ASSIGNED == dhcp_status) && (cdc_ecm_app.quit == 0U)) {
-					netifapi_netif_set_default(pnetif_usb_eth);	//Set default gw to ether netif
+				dhcp_status = usb_eth_itf_dhcpc_request();
+				if ((USB_ETH_ITF_DHCPC_ADDRESS_ASSIGNED == dhcp_status) && (cdc_ecm_app.quit == 0U)) {
+					usb_eth_itf_set_default(true);	//Set default gw to ether netif
 					/* From here AT+IPERF/AT+IPERF3 run over the dongle. iperf3 needs -l on the client side (1..2920,
 					 * 1460 recommended), the board as client defaults to 1460, see README "Throughput test" */
 					RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to link\n");
 				}
 				/* Left the DHCP section: a stop owner waiting for it takes the netif down now */
 				cdc_ecm_dhcp_busy = 0U;
-				if ((DHCP_ADDRESS_ASSIGNED != dhcp_status) && (cdc_ecm_app.quit == 0U)) {
+				if ((USB_ETH_ITF_DHCPC_ADDRESS_ASSIGNED != dhcp_status) && (cdc_ecm_app.quit == 0U)) {
 					/* Back to IDLE so the next round retries: a 4G dongle reports the link up for good,
 					   so no link-down edge would ever bring this branch back */
 					RTK_LOGS(TAG, RTK_LOG_ERROR, "DHCP fail, retry\n");
@@ -525,9 +530,9 @@ static void example_usbh_ecm_link_change_thread(void *param)
 			}
 		} else if (!link_is_up && (ethernet_state >= ETH_STATUS_INIT)) {	// link -> unlink
 			ethernet_state = ETH_STATUS_IDLE;
-			netifapi_netif_set_default(pnetif_sta);
+			usb_eth_itf_set_default(false);
 			/* Clear the link flag and the ARP entries of the gone USB interface */
-			netifapi_netif_set_link_down(pnetif_usb_eth);
+			usb_eth_itf_set_link_down();
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink\n");
 		} else {
 			if (!link_is_up && (++link_down_log_cnt % 10 == 1)) {
@@ -590,7 +595,7 @@ static void example_usbh_ecm_hotplug_thread(void *param)
 }
 #endif
 
-#if defined(CONFIG_LWIP_USB_ETHERNET) && CONFIG_LWIP_USB_ETHERNET
+#if defined(CONFIG_USB_ETH_ITF)
 
 /**
   * @brief  Bring the stack and the worker threads up
@@ -618,6 +623,7 @@ static int cdc_ecm_start(void)
 		ret = rtos_mutex_create(&cdc_ecm_state_mutex);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create state mutex fail\n");
+			usb_eth_func_unregister(&cdc_ecm_eth_ops);
 			usb_app_ctx_end(&cdc_ecm_app);
 			return ret;
 		}
@@ -626,11 +632,24 @@ static int cdc_ecm_start(void)
 	ret = rtos_sema_create(&cdc_ecm_detach_sema, 0U, 1U);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create detach sema fail\n");
+		usb_eth_func_unregister(&cdc_ecm_eth_ops);
 		usb_app_ctx_end(&cdc_ecm_app);
 		return ret;
 	}
 
-	rltk_usb_eth_init();
+	/* The network interface of the app: the frames reach it once the app registers its TX below */
+	ret = usb_eth_itf_init(NULL);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth itf init fail %d\n", ret);
+		goto exit_stop;
+	}
+
+	/* The interface sends through this app from here on, refused while another network app runs */
+	ret = usb_eth_func_register(&cdc_ecm_eth_ops);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
+		goto exit_stop;
+	}
 
 	ret = cdc_ecm_stack_init();
 	if (ret != RTK_SUCCESS) {
@@ -672,7 +691,7 @@ exit_stop:
 		return -RTK_ERR_TIMEOUT;
 	}
 #ifndef USB_APP_AGGREGATE
-	rltk_usb_eth_deinit();
+	usb_eth_itf_deinit();
 #endif
 	RTK_LOGS(TAG, RTK_LOG_ERROR, "USBH CDC ECM demo aborted\n");
 
@@ -707,7 +726,7 @@ static void example_usbh_cdc_ecm_thread(void *param)
   * @param  block: Wait for the transfer to complete
   * @retval Status, -RTK_ERR_IO if the stack is not up or the app is stopping
   */
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
+static int cdc_ecm_eth_transmit(const u8 *buf, u32 len, u8 block)
 {
 	int ret;
 
@@ -745,7 +764,7 @@ int example_usbh_cdc_ecm_start(void)
 
 /**
   * @brief  Stop the CDC ECM host and release everything it owns
-  * @note   Task context only. Safe to call when not running. pnetif_usb_eth is taken down first.
+  * @note   Task context only. Safe to call when not running. The interface is taken down first.
   * @retval RTK_SUCCESS once idle, -RTK_ERR_TIMEOUT if a worker did not leave in time
   */
 int example_usbh_cdc_ecm_stop(void)
@@ -783,5 +802,5 @@ void example_usbh_cdc_ecm(void)
 	}
 }
 #else
-#error "No Lwip USB Ethernet Configuration"
+#error "USB Ethernet interface not enabled (CONFIG_USB_ETH_ITF)"
 #endif

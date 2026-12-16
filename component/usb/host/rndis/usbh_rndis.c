@@ -1300,9 +1300,3 @@ const u8 *usbh_rndis_get_mac(void)
 
 	return (cdc->mac_valid != 0U) ? cdc->mac : NULL;
 }
-
-__attribute__((weak))
-int usb_ethernet_transmit(u8 *buf, u32 len, u8 block)
-{
-	return usbh_rndis_transmit(buf, len, block);
-}

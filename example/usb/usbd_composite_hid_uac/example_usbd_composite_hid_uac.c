@@ -16,6 +16,7 @@
 #include "basic_types.h"
 #include "atcmd_service.h"
 #include "usb_app.h"
+#include "usb_audio_adapter.h"
 #include "example_usbd_composite_hid_uac.h"
 
 /* This used to check the USB issue */
@@ -23,14 +24,6 @@
 	Note:
 	If EVB is AMEBAGREEN2 and CONFIG_SUPPORT_AUDIO_FOR_USB=1, then OS needs to be configured as FREERTOS(default is FREERTOS_ROM)
 */
-
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-#include "audio/audio_control.h"
-#include "audio/audio_equalizer.h"
-#include "audio/audio_track.h"
-#include "audio/audio_service.h"
-#include "common/audio_errnos.h"
-#endif
 
 /* Private defines -----------------------------------------------------------*/
 
@@ -49,13 +42,13 @@
 /* UAC endpoint addresses */
 #if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
 #define COMP_UAC_RECORD_EP                            0x84U
-#define COMP_UAC_PLAY_EP                              0x05U
-#define COMP_UAC_PLAY_FEEDBACK_EP                     0x83U
+#define COMP_UAC_PLAYBACK_EP                              0x05U
+#define COMP_UAC_PLAYBACK_FEEDBACK_EP                     0x83U
 #else
 /* A shared DFIFO SoC builds the record or the playback feedback, never both, refer to usbd_uac.h */
 #define COMP_UAC_RECORD_EP                            0x83U
-#define COMP_UAC_PLAY_EP                              0x04U
-#define COMP_UAC_PLAY_FEEDBACK_EP                     0x83U
+#define COMP_UAC_PLAYBACK_EP                              0x04U
+#define COMP_UAC_PLAYBACK_FEEDBACK_EP                     0x83U
 #endif
 
 /* HID EP tx buffer size: one max packet, the key report is a single byte */
@@ -67,10 +60,10 @@
 /* The board plays 2 channels: a host stream of more channels (4/6/8) is cut down to its front
    left and right channels, a stereo or mono stream is played as is */
 #define COMP_UAC_DEMUX_CH_DEBUG                       1
-#define COMP_UAC_PLAY_MAX_TRACK_CHANNEL               2U
+#define COMP_UAC_PLAYBACK_MAX_TRACK_CHANNEL               2U
 
 /* Without an audio framework the playback thread only counts the data, printed once per interval */
-#define COMP_UAC_PLAY_LOG_INTERVAL_MS                 10000U
+#define COMP_UAC_PLAYBACK_LOG_INTERVAL_MS                 10000U
 
 /* Mic recording, built with the class record path: CONFIG USB > UAC > Enable record (microphone) */
 #ifdef CONFIG_USBD_UAC_RECORD
@@ -127,19 +120,16 @@ typedef struct {
 	u32 sampling_freq;
 	u8 byte_width;
 	u8 channel_count;
-} composite_uac_play_format_t;
+} composite_uac_playback_format_t;
 
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
-/* Audio held by the AudioTrack, the water level of the playback feedback: written by the player,
-   read by the feedback callback in ISR context */
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+/* Audio held by the local playback stream, the water level of the playback feedback: written by the
+   player, read by the feedback callback in ISR context */
 typedef struct {
-	u32 written_frames;      /* Frames written to the track, wraps like the mixer position */
-	u32 frame_bytes;
 	u32 sampling_freq;
-	u32 last_us;             /* Previous raw level, for the two sample average */
-	__IO u32 queued_us;      /* Audio the track holds, averaged over two writes */
-	__IO u32 target_us;      /* Half of the track buffer, 0 while no track runs */
-} uac_play_level_t;
+	__IO u32 queued_us;      /* Audio the stream holds, refer to usb_audio_playback_get_queued_frames() */
+	__IO u32 target_us;      /* Half of the stream buffer, 0 while no stream plays */
+} uac_playback_level_t;
 #endif
 
 /* Private macros ------------------------------------------------------------*/
@@ -152,14 +142,12 @@ static void composite_uac_cb_mute_changed(u8 mute);
 static void composite_uac_cb_volume_changed(u8 volume);
 static void composite_print_volume(const char *prefix);
 static void composite_uac_cb_format_changed(u32 sampling_freq, u8 channel_count, u8 byte_width);
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-static u32 composite_uac_cb_get_play_feedback(void);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+static u32 composite_uac_cb_get_playback_feedback(void);
 #endif
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-static void uac_track_write(struct AudioTrack *track, const u8 *buf, u32 len);
-#endif
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
-static void uac_play_level_start(u32 frame_bytes, u32 sampling_freq, u32 buf_bytes);
+static void uac_playback_queue(const u8 *buf, u32 len);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+static void uac_playback_level_start(u32 sampling_freq, u32 buf_frames);
 #endif
 
 static void composite_cmd_usage(void);
@@ -190,7 +178,7 @@ static const usbd_config_t composite_cfg = {
 	.isr_priority = INT_PRI_MIDDLE,
 	/* Enlarge this value if composite configuration descriptor is larger than 512B */
 	/* .ctrl_xfer_buf_len = 512U, */
-#if COMP_UAC_ENABLE_RECORD || defined(CONFIG_USBD_UAC_PLAY_FEEDBACK)
+#if COMP_UAC_ENABLE_RECORD || defined(CONFIG_USBD_UAC_PLAYBACK_FEEDBACK)
 	/* The SOF paces the ISOC IN streams: the record packets and the playback feedback */
 	.ext_intr_enable = USBD_SOF_INTR,
 #endif
@@ -218,9 +206,9 @@ static const usbd_hid_config_t hid_class_cfg = {
 
 /* UAC endpoint configuration */
 static const usbd_uac_config_t uac_class_cfg = {
-	.play_ep_addr = COMP_UAC_PLAY_EP,
+	.playback_ep_addr = COMP_UAC_PLAYBACK_EP,
 	.record_ep_addr = COMP_UAC_RECORD_EP,
-	.play_feedback_ep_addr = COMP_UAC_PLAY_FEEDBACK_EP,
+	.playback_feedback_ep_addr = COMP_UAC_PLAYBACK_FEEDBACK_EP,
 };
 
 /* HID user callbacks */
@@ -252,8 +240,8 @@ static usbd_uac_cb_t composite_uac_cb = {
 	.volume_changed = composite_uac_cb_volume_changed,
 	.format_changed = composite_uac_cb_format_changed,
 	.sof = NULL,
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	.get_play_feedback = composite_uac_cb_get_play_feedback,
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	.get_playback_feedback = composite_uac_cb_get_playback_feedback,
 #endif
 };
 
@@ -269,16 +257,13 @@ static volatile u8 composite_host_configured;
 
 /* UAC audio data buffers and play control */
 #define COMP_USBD_AUDIO_MS_BUF_SIZE               1024U
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-static u8 play_buf[COMP_USBD_AUDIO_MS_BUF_SIZE];
-#endif
 static u8 recv_buf[COMP_USBD_AUDIO_MS_BUF_SIZE * 2];
 
 static rtos_sema_t uac_ready_sema;
 static volatile u8 audio_task_stop;
 
 /* Serialize the composite stack bring up/tear down against everything that calls into
- * it: the playback thread holds composite_play_lock for a session, the key subcommands hold
+ * it: the playback thread holds composite_playback_lock for a session, the key subcommands hold
  * composite_hid_lock around its usbd_hid_* calls, the record thread holds
  * composite_record_lock for a session, and the hotplug thread takes them all before it
  * touches the stack. One lock per path rather than a single one, so that playback,
@@ -287,7 +272,7 @@ static volatile u8 audio_task_stop;
  * as long as the firmware and can not be joined by the example, so there is no point in
  * time at which these mutexes are provably unreferenced. composite_stack_ready is the
  * gate that keeps callers off the stack instead. */
-static rtos_mutex_t composite_play_lock = NULL;
+static rtos_mutex_t composite_playback_lock = NULL;
 static rtos_mutex_t composite_hid_lock = NULL;
 #if COMP_UAC_ENABLE_RECORD
 static rtos_mutex_t composite_record_lock = NULL;
@@ -295,7 +280,7 @@ static rtos_mutex_t composite_record_lock = NULL;
 /* 1: the whole composite stack is up, the class APIs may be called. Cleared before any
  * tear down, so a non-zero value also implies the locks are valid.
  * usbd_uac_deinit()/usbd_hid_deinit() free the ring buffers, semaphores and TX buffer that
- * usbd_uac_read(), usbd_uac_write() and usbd_hid_send_report() dereference; the bounded wait this replaces only covered playback, and could time out
+ * usbd_uac_playback_dequeue(), usbd_uac_record_queue() and usbd_hid_send_report() dereference; the bounded wait this replaces only covered playback, and could time out
  * anyway, which is what happens on SMP where the workers run on the other core. */
 static volatile u8 composite_stack_ready;
 /* Raised before the hotplug thread asks for the locks, so every worker session loop
@@ -326,14 +311,14 @@ static const usbd_composite_cb_t composite_usr_cb = {
 #endif
 
 /* UAC format info updated by format_changed callback */
-static composite_uac_play_format_t uac_play_format = {
+static composite_uac_playback_format_t uac_playback_format = {
 	.sampling_freq = USBD_UAC_SAMPLING_FREQ_48K,
 	.byte_width = USBD_UAC_BYTE_WIDTH_2,
 	.channel_count = USBD_UAC_CHANNEL_COUNT_2,
 };
 
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
-static uac_play_level_t uac_play_level;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+static uac_playback_level_t uac_playback_level;
 #endif
 
 #if COMP_UAC_ENABLE_RECORD
@@ -353,37 +338,35 @@ const log_item_t usbd_composite_hid_uac_cmd_table[] = {
 
 /* Private functions ---------------------------------------------------------*/
 
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
   * @brief  Report the playback rate the device consumes, sent to the host once per ms
   * @note   This function is called within an interrupt service routine (ISR) context;
   *         time-consuming operations (e.g., `malloc`, `rtos_sema_take`) are not permitted.
   *         A water level control within 0.1% of the nominal rate: a fuller buffer asks the host
-  *         for less, an emptier one for more. While a track runs the level is the audio the
-  *         AudioTrack holds plus the OUT ring, kept at half the track buffer: the player drains
-  *         the ring at once and blocks in AudioTrack_Write(). Without a track (no audio
-  *         framework) the OUT ring alone is kept half full.
+  *         for less, an emptier one for more. While the local playback runs the level is the audio
+  *         its stream holds plus the OUT ring, kept at half the stream buffer: the player drains
+  *         the ring at once and blocks in usb_audio_playback_queue(). Without the local playback (no
+  *         audio framework) the OUT ring alone is kept half full.
   *         A proportional control only: when the device clock differs from the nominal rate the
   *         level settles off the target, by the share of the 0.1% range the clock error takes
   *         (e.g. 30 ms above it for a clock 170 ppm slow). An application that needs the level
   *         on the target adds an integral term, the accumulated level error, to the formula.
   * @retval Frames per ms in 16.16 fixed point
   */
-static u32 composite_uac_cb_get_play_feedback(void)
+static u32 composite_uac_cb_get_playback_feedback(void)
 {
 	/* 1/1024 of the nominal rate, about 0.1% */
-	u32 nominal = (u32)(((u64)uac_play_format.sampling_freq << USBD_UAC_PLAY_FEEDBACK_FRACTION_BITS) / 1000U);
+	u32 nominal = (u32)(((u64)uac_playback_format.sampling_freq << USBD_UAC_PLAYBACK_FEEDBACK_FRACTION_BITS) / 1000U);
 	s32 max_delta = (s32)(nominal >> 10);
-	s32 target_us = (s32)(USBD_UAC_DEFAULT_PLAY_BUF_COUNT * 1000U / 2U);
-	s32 level_us = (s32)usbd_uac_get_read_frame_time_us();
+	s32 target_us = (s32)(USBD_UAC_DEFAULT_PLAYBACK_BUF_COUNT * 1000U / 2U);
+	s32 level_us = (s32)usbd_uac_playback_get_queued_time_us();
 	s32 diff;
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-	if (uac_play_level.target_us != 0U) {
-		target_us = (s32)uac_play_level.target_us;
-		level_us += (s32)uac_play_level.queued_us;
+	if (uac_playback_level.target_us != 0U) {
+		target_us = (s32)uac_playback_level.target_us;
+		level_us += (s32)uac_playback_level.queued_us;
 	}
-#endif
 
 	diff = target_us - level_us;
 	if (diff > target_us) {
@@ -396,54 +379,40 @@ static u32 composite_uac_cb_get_play_feedback(void)
 }
 #endif
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
 /**
-  * @brief  Write audio to the track, and with the playback feedback publish the audio it holds
-  * @param  track: Audio track
+  * @brief  Queue audio to the local playback stream, and with the playback feedback publish the audio it holds
   * @param  buf: Audio data
   * @param  len: Length in bytes
   * @retval None
   */
-static void uac_track_write(struct AudioTrack *track, const u8 *buf, u32 len)
+static void uac_playback_queue(const u8 *buf, u32 len)
 {
-#ifdef CONFIG_USBD_UAC_PLAY_FEEDBACK
-	int32_t ret;
-	uint64_t pos = 0;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	u32 frames;
+	int ret;
+#endif
 
-	ret = AudioTrack_Write(track, buf, len, true);
-	if (ret > 0) {
-		uac_play_level.written_frames += (u32)ret / uac_play_level.frame_bytes;
+	usb_audio_playback_queue(buf, len, true);
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+	ret = usb_audio_playback_get_queued_frames(&frames);
+	if (ret == RTK_SUCCESS) {
+		uac_playback_level.queued_us = (u32)(((u64)frames * 1000000U) / uac_playback_level.sampling_freq);
 	}
-	/* The frames the track consumed, the rest is still queued */
-	ret = AudioTrack_GetPosition(track, &pos);
-	if (ret == AUDIO_OK) {
-		/* The mixer position moves in blocks: average two samples to smooth the steps out */
-		u32 us = (u32)(((u64)(uac_play_level.written_frames - (u32)pos) * 1000000U) / uac_play_level.sampling_freq);
-		uac_play_level.queued_us = (us + uac_play_level.last_us) / 2U;
-		uac_play_level.last_us = us;
-	}
-#else
-	AudioTrack_Write(track, buf, len, true);
 #endif
 }
-#endif
 
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
 /**
-  * @brief  Start publishing the audio held by a new track for the playback feedback
-  * @param  frame_bytes: Bytes per frame written to the track
-  * @param  sampling_freq: Sampling frequency of the track
-  * @param  buf_bytes: Size of the track buffer
+  * @brief  Start publishing the audio held by a new local playback stream for the playback feedback
+  * @param  sampling_freq: Sampling frequency of the stream
+  * @param  buf_frames: Size of the stream buffer in frames
   * @retval None
   */
-static void uac_play_level_start(u32 frame_bytes, u32 sampling_freq, u32 buf_bytes)
+static void uac_playback_level_start(u32 sampling_freq, u32 buf_frames)
 {
-	uac_play_level.written_frames = 0U;
-	uac_play_level.frame_bytes = frame_bytes;
-	uac_play_level.sampling_freq = sampling_freq;
-	uac_play_level.last_us = 0U;
-	uac_play_level.queued_us = 0U;
-	uac_play_level.target_us = (u32)(((u64)(buf_bytes / frame_bytes) * 1000000U) / sampling_freq / 2U);
+	uac_playback_level.sampling_freq = sampling_freq;
+	uac_playback_level.queued_us = 0U;
+	uac_playback_level.target_us = (u32)(((u64)buf_frames * 1000000U) / sampling_freq / 2U);
 }
 #endif
 
@@ -461,22 +430,22 @@ static void composite_uac_cb_format_changed(u32 sampling_freq, u8 channel_count,
 	/* The player thread snapshots the format under the same lock, refer to example_audio_track_play() */
 	rtos_critical_enter(RTOS_CRITICAL_USB);
 	if (sampling_freq != 0U) {
-		uac_play_format.sampling_freq = sampling_freq;
+		uac_playback_format.sampling_freq = sampling_freq;
 	}
 	if (channel_count != 0U) {
-		uac_play_format.channel_count = channel_count;
+		uac_playback_format.channel_count = channel_count;
 	}
 	if (byte_width != 0U) {
-		uac_play_format.byte_width = byte_width;
+		uac_playback_format.byte_width = byte_width;
 	}
 	rtos_critical_exit(RTOS_CRITICAL_USB);
 
 	if (sampling_freq && channel_count && byte_width) {
-		/* Stop the current stream so usbd_uac_read returns at once (next_xfer=0) and the
+		/* Stop the current stream so usbd_uac_playback_dequeue returns at once (next_xfer=0) and the
 		 * player thread restarts with the new format, re-arming the ISOC OUT EP. Without
 		 * this the read loop live-locks on stale data after a mid-stream rate change. */
 		audio_task_stop = 1;
-		usbd_uac_stop_playback();
+		usbd_uac_playback_stop();
 		rtos_sema_give(uac_ready_sema);
 	}
 }
@@ -551,206 +520,154 @@ static void example_usbd_composite_hid_uac_state_thread(void *param)
 	rtos_task_delete(NULL);
 }
 
-/* playback , USB OUT */
+/**
+  * @brief  Play the USB OUT (playback) stream of one host format session
+  * @note   Opens the local playback stream in the format the host selected. Without one (no audio framework, or the
+  *         open fails) the stream is still read and only counted. Returns on a stop, a detach or a format change.
+  * @retval None
+  */
 static void example_audio_track_play(void)
 {
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-	composite_uac_play_format_t play_format;
-#endif
-	u32 read_dat_len = 0;
-#if defined(CONFIG_SUPPORT_AUDIO_FOR_USB) && defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
-	/* Gain set on the AudioTrack, refer to usbd_uac_get_play_gain() */
-	u32 play_gain = USBD_UAC_GAIN_UNITY;
+	usb_audio_playback_config_t playback_config;
+	composite_uac_playback_format_t playback_format;
+	u32 read_dat_len;
+	u32 frame_bytes;
+	u32 total_len = 0U;
+	u32 log_ms;
+	/* Gain set on the stream, refer to usbd_uac_playback_get_gain() */
+	u32 playback_gain = USBD_UAC_GAIN_UNITY;
 	u32 gain;
-	int32_t vol_ret;
-#endif
-#ifndef CONFIG_SUPPORT_AUDIO_FOR_USB
-	u32 total_len = 0;
-	u32 log_ms = 0U;
+	float volume;
+	int ret;
+	u8 playing = 0U;
+	u8 soft_volume = 0U;
+#if COMP_UAC_DEMUX_CH_DEBUG
+	u32 idx;
+	u32 off;
+	u32 src_step;
+	u32 dst_step;
 #endif
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Audio track demo begin\n");
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
 	/* One consistent snapshot: format_changed() rewrites the fields from the ISR */
 	rtos_critical_enter(RTOS_CRITICAL_USB);
-	play_format = uac_play_format;
+	playback_format = uac_playback_format;
 	rtos_critical_exit(RTOS_CRITICAL_USB);
-#endif
 
 	/* Sizes the ISOC OUT ring buffer and arms the endpoint. Required on every build: without
 	   it no OUT packet is ever received, so it must not depend on the audio framework. */
-	while (usbd_uac_start_playback() != RTK_SUCCESS) {
+	while (usbd_uac_playback_start() != RTK_SUCCESS) {
 		if (audio_task_stop || composite_teardown || composite_app.quit) {
 			return;
 		}
 		rtos_time_delay_ms(5);
 	}
 
-#ifdef CONFIG_SUPPORT_AUDIO_FOR_USB
-	{
-		struct AudioTrack *audio_track;
-		uint32_t format;
-		int32_t track_buf_size;
+	RTK_LOGS(TAG, RTK_LOG_INFO, "Audio ch:%u,rate:%u,bits=%u\n", playback_format.channel_count, playback_format.sampling_freq, playback_format.byte_width * 8U);
 
-		uint32_t g_track_rate = play_format.sampling_freq;
-		uint32_t g_track_channel = play_format.channel_count;
-		uint32_t g_track_format = play_format.byte_width * 8;
-
-		uint32_t play_track_channel = g_track_channel;
-
+	playback_config.sample_rate = playback_format.sampling_freq;
+	playback_config.channels = playback_format.channel_count;
 #if COMP_UAC_DEMUX_CH_DEBUG
-		uint32_t idx = 0, off = 0;
-		/* Keep the front left and right channels of a multichannel stream */
-		play_track_channel = MIN(g_track_channel, COMP_UAC_PLAY_MAX_TRACK_CHANNEL);
-		uint32_t play_data_size;
-		const uint32_t audio_src_step = g_track_channel * g_track_format / 8;
-		const uint32_t audio_dst_step = play_track_channel * g_track_format / 8;
+	/* Keep the front left and right channels of a multichannel stream */
+	playback_config.channels = MIN(playback_format.channel_count, COMP_UAC_PLAYBACK_MAX_TRACK_CHANNEL);
+	src_step = (u32)playback_format.channel_count * playback_format.byte_width;
+	dst_step = (u32)playback_config.channels * playback_format.byte_width;
 #endif
-
-		//user should set sdk/component/soc/**/usrcfg/include/ameba_audio_hw_usrcfg.h's AUDIO_HW_AMPLIFIER_PIN to make sure amp is enabled.
-		AudioService_Init();
-
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Audio ch:%u,rate:%u,bits=%u\n", g_track_channel, g_track_rate, g_track_format);
-
-		switch (g_track_format) {
-		case 16:
-			format = AUDIO_FORMAT_PCM_16_BIT;
-			break;
-		case 24:
-			format = AUDIO_FORMAT_PCM_24_BIT;
-			break;
-		case 32:
-			format = AUDIO_FORMAT_PCM_32_BIT;
-			break;
-		default:
-			format = AUDIO_FORMAT_PCM_16_BIT;
-			break;
-		}
-
-		/* Every failure below stops the ISOC OUT stream armed above and frees the track, so a
-		   failed session leaves nothing running or allocated */
-		audio_track = AudioTrack_Create();
-		if (!audio_track) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create AudioTrack fail\n");
-			usbd_uac_stop_playback();
-			return;
-		}
-
-		track_buf_size = AudioTrack_GetMinBufferBytes(audio_track, AUDIO_CATEGORY_MEDIA, g_track_rate, format, play_track_channel) * 4;
-		if (track_buf_size == 0) {
-			track_buf_size = g_track_rate * g_track_format / 8 * play_track_channel / 1000 * 100;
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Track buf resize to %d\n", track_buf_size);
-		} else {
-			RTK_LOGS(TAG, RTK_LOG_INFO, "Track buf size:%d\n", track_buf_size);
-		}
-		AudioTrackConfig  track_config;
-		track_config.category_type = AUDIO_CATEGORY_MEDIA;
-		track_config.sample_rate = g_track_rate;
-		track_config.format = format;
-		track_config.channel_count = play_track_channel;
-		track_config.buffer_bytes = track_buf_size;
-		if (AudioTrack_Init(audio_track, &track_config, AUDIO_OUTPUT_FLAG_NONE) != AUDIO_OK) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Audio track init fail\n");
-			usbd_uac_stop_playback();
-			AudioTrack_Destroy(audio_track);
-			return;
-		}
-
-		RTK_LOGS(TAG, RTK_LOG_INFO, "Track buf size:%d\n", track_buf_size);
-
-		/*for mixer version, this mean sw volume, for passthrough version, sw volume is not supported*/
-		AudioTrack_SetVolume(audio_track, 1.0, 1.0);
-		AudioTrack_SetStartThresholdBytes(audio_track, track_buf_size);
-
-		if (AudioTrack_Start(audio_track) != AUDIO_OK) {
-			RTK_LOGS(TAG, RTK_LOG_ERROR, "Audio track start fail\n");
-			usbd_uac_stop_playback();
-			AudioTrack_Destroy(audio_track);
-			return;
-		}
-
-		RTK_LOGS(TAG, RTK_LOG_INFO, "UAC stop %d\n", audio_task_stop);
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
-		uac_play_level_start(play_track_channel * g_track_format / 8U, g_track_rate, (u32)track_buf_size);
-#endif
-
-		/* quit and composite_teardown too: the thread clears audio_task_stop after its wake up,
-		   possibly after a stop or a detach raised it */
-		while (!audio_task_stop && !composite_teardown && !composite_app.quit) {
-			read_dat_len = usbd_uac_read(recv_buf, COMP_USBD_AUDIO_MS_BUF_SIZE * 2, 500, NULL);
-			if (read_dat_len > 0) {
-				/* The host mutes and sets the volume on the Feature Unit and keeps streaming: the mixer
-				   applies it as the track volume, the passthrough version (no track volume) scales the data */
-#if defined(CONFIG_AUDIO_MIXER) && CONFIG_AUDIO_MIXER
-				gain = usbd_uac_get_play_gain();
-				if (gain != play_gain) {
-					vol_ret = AudioTrack_SetVolume(audio_track, (float)gain / (float)USBD_UAC_GAIN_UNITY, (float)gain / (float)USBD_UAC_GAIN_UNITY);
-					/* Retried on the next read when refused */
-					if (vol_ret == AUDIO_OK) {
-						play_gain = gain;
-					}
-				}
-#else
-				usbd_uac_apply_play_ctrl(recv_buf, read_dat_len);
-#endif
-#if COMP_UAC_DEMUX_CH_DEBUG
-				if (play_track_channel == g_track_channel) {
-					uac_track_write(audio_track, recv_buf, read_dat_len);
-					continue;
-				}
-				play_data_size = 0;
-				//get the 2 channel data from the 4 channel
-				/* Whole frames only, and never past play_buf: a short ISOC packet may end mid-frame */
-				for (idx = 0, off = 0; ((idx + audio_src_step) <= read_dat_len) && ((off + audio_dst_step) <= sizeof(play_buf));
-					 idx += audio_src_step, off += audio_dst_step) {
-					// ch0 ch1 ch2 ch3 ch0 ch1 ch2 ch3 ch0 ch1 ch2 ch3
-					// 24  24  24  24  24  24  24  24  24  24  24  24
-					memcpy((void *)(play_buf + off), (const void *)(recv_buf + idx), audio_dst_step);
-					play_data_size += audio_dst_step;
-				}
-
-				uac_track_write(audio_track, play_buf, play_data_size);
-#else
-				uac_track_write(audio_track, recv_buf, read_dat_len);
-#endif
-			}
-		}
-
-		usbd_uac_stop_playback();
-
-#if defined(CONFIG_USBD_UAC_PLAY_FEEDBACK) && defined(CONFIG_SUPPORT_AUDIO_FOR_USB)
-		/* Back to the OUT ring level */
-		uac_play_level.target_us = 0U;
-#endif
-		AudioTrack_Pause(audio_track);
-		AudioTrack_Flush(audio_track);
-		AudioTrack_Stop(audio_track);
-		AudioTrack_Destroy(audio_track);
-
-		audio_track = NULL;
+	playback_config.format = (playback_format.byte_width == 3U) ? USB_AUDIO_FORMAT_PCM_24 :
+							 ((playback_format.byte_width == 4U) ? USB_AUDIO_FORMAT_PCM_32 : USB_AUDIO_FORMAT_PCM_16);
+	frame_bytes = (u32)playback_config.channels * playback_format.byte_width;
+	playback_config.buffer_bytes = usb_audio_playback_get_min_buffer_bytes(playback_config.sample_rate, playback_config.channels, playback_config.format) * 4U;
+	if (playback_config.buffer_bytes == 0U) {
+		playback_config.buffer_bytes = playback_config.sample_rate / 1000U * frame_bytes * 100U;
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Track buf resize to %d\n", playback_config.buffer_bytes);
 	}
-#else
-	/* No audio framework on this SoC: keep draining the ISOC OUT stream so the host
-	   still sees a working speaker endpoint, and report the throughput instead. */
+	playback_config.start_threshold_bytes = playback_config.buffer_bytes;
+
+	//user should set sdk/component/soc/**/usrcfg/include/ameba_audio_hw_usrcfg.h's AUDIO_HW_AMPLIFIER_PIN to make sure amp is enabled.
+	/* Without the local playback, e.g. no audio framework on this SoC, keep draining the ISOC OUT stream
+	   so the host still sees a working speaker endpoint, and report the throughput instead */
+	ret = usb_audio_playback_open(&playback_config);
+	if (ret == RTK_SUCCESS) {
+		ret = usb_audio_playback_start();
+		if (ret == RTK_SUCCESS) {
+			playing = 1U;
+		} else {
+			usb_audio_playback_close();
+		}
+	}
+
+	if (playing != 0U) {
+		RTK_LOGS(TAG, RTK_LOG_INFO, "Track buf size:%d\n", playback_config.buffer_bytes);
+		/* The host mutes and sets the volume on the Feature Unit and keeps streaming: the mixer applies it as
+		   the stream volume, the passthrough version (no software volume) scales the data */
+		soft_volume = usb_audio_playback_has_volume() ? 0U : 1U;
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+		uac_playback_level_start(playback_config.sample_rate, playback_config.buffer_bytes / frame_bytes);
+#endif
+	} else {
+		RTK_LOGS(TAG, RTK_LOG_WARN, "No local playback, count only\n");
+	}
+
+	RTK_LOGS(TAG, RTK_LOG_INFO, "UAC stop %d\n", audio_task_stop);
 	log_ms = rtos_time_get_current_system_time_ms();
+	/* quit and composite_teardown too: the thread clears audio_task_stop after its wake up,
+	   possibly after a stop or a detach raised it */
 	while (!audio_task_stop && !composite_teardown && !composite_app.quit) {
-		read_dat_len = usbd_uac_read(recv_buf, COMP_USBD_AUDIO_MS_BUF_SIZE * 2, 500, NULL);
-		if (read_dat_len > 0) {
+		read_dat_len = usbd_uac_playback_dequeue(recv_buf, COMP_USBD_AUDIO_MS_BUF_SIZE * 2, 500, NULL);
+		if (read_dat_len == 0U) {
+			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Audio read timeout\n");
+			rtos_time_delay_ms(1);
+			continue;
+		}
+
+		if (playing == 0U) {
 			total_len += read_dat_len;
 			/* At most one line per interval: a read returns about 1 ms of audio */
-			if ((rtos_time_get_current_system_time_ms() - log_ms) >= COMP_UAC_PLAY_LOG_INTERVAL_MS) {
+			if ((rtos_time_get_current_system_time_ms() - log_ms) >= COMP_UAC_PLAYBACK_LOG_INTERVAL_MS) {
 				log_ms = rtos_time_get_current_system_time_ms();
 				RTK_LOGS(TAG, RTK_LOG_INFO, "Audio track get %d %d\n", read_dat_len, total_len);
 			}
-		} else {
-			RTK_LOGS(TAG, RTK_LOG_DEBUG, "Audio read timeout\n");
-			rtos_time_delay_ms(1);
+			continue;
 		}
+
+		if (soft_volume != 0U) {
+			usbd_uac_playback_apply_ctrl(recv_buf, read_dat_len);
+		} else {
+			gain = usbd_uac_playback_get_gain();
+			if (gain != playback_gain) {
+				volume = (float)gain / (float)USBD_UAC_GAIN_UNITY;
+				ret = usb_audio_playback_set_volume(volume, volume);
+				/* Retried on the next read when refused */
+				if (ret == RTK_SUCCESS) {
+					playback_gain = gain;
+				}
+			}
+		}
+
+#if COMP_UAC_DEMUX_CH_DEBUG
+		if (dst_step != src_step) {
+			/* In place, whole frames only: a short ISOC packet may end mid-frame. Each frame moves down
+			   ch0 ch1 ch2 ch3 ch0 ch1 ch2 ch3 -> ch0 ch1 ch0 ch1 */
+			for (idx = 0U, off = 0U; (idx + src_step) <= read_dat_len; idx += src_step, off += dst_step) {
+				memmove((void *)(recv_buf + off), (const void *)(recv_buf + idx), dst_step);
+			}
+			read_dat_len = off;
+		}
+#endif
+		uac_playback_queue(recv_buf, read_dat_len);
 	}
 
-	usbd_uac_stop_playback();
+	usbd_uac_playback_stop();
+
+	if (playing != 0U) {
+#ifdef CONFIG_USBD_UAC_PLAYBACK_FEEDBACK
+		/* Back to the OUT ring level */
+		uac_playback_level.target_us = 0U;
 #endif
+		usb_audio_playback_close();
+	}
+
 	RTK_LOGS(TAG, RTK_LOG_DEBUG, "Audio track demo stop\n\n\n");
 }
 
@@ -771,11 +688,11 @@ static void example_usbd_composite_hid_uac_audio_track_thread(void *param)
 		   out of the class APIs this thread is inside. The hotplug thread raises
 		   audio_task_stop before it asks for the lock, so the loop inside always
 		   leaves and the wait is bounded. */
-		rtos_mutex_take(composite_play_lock, RTOS_MAX_TIMEOUT);
+		rtos_mutex_take(composite_playback_lock, RTOS_MAX_TIMEOUT);
 		if (composite_stack_ready != 0U) {
 			example_audio_track_play();
 		}
-		rtos_mutex_give(composite_play_lock);
+		rtos_mutex_give(composite_playback_lock);
 	}
 
 	/* uac_ready_sema is owned by the teardown owner: the format_changed
@@ -874,7 +791,7 @@ static void example_usbd_composite_hid_uac_record_thread(void *param)
 		}
 
 		/* Fails before the host has configured the device: the record ring would stay unsized */
-		if (usbd_uac_start_record() != RTK_SUCCESS) {
+		if (usbd_uac_record_start() != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "UAC start record fail\n");
 			composite_record_on = 0U;
 			rtos_mutex_give(composite_record_lock);
@@ -888,7 +805,7 @@ static void example_usbd_composite_hid_uac_record_thread(void *param)
 			/* One ms of audio per call, the class cuts it into per-(micro)frame packets. A live
 			   stream tolerates a lost chunk, so keep the 1 ms pace and only report the first
 			   failure of a run, to stay off the console at 1 kHz. */
-			if (usbd_uac_write(&uac_record_audio_data[offset], COMP_UAC_RECORD_CHUNK_LEN) < 0) {
+			if (usbd_uac_record_queue(&uac_record_audio_data[offset], COMP_UAC_RECORD_CHUNK_LEN) < 0) {
 				if (tx_fail_cnt == 0U) {
 					RTK_LOGS(TAG, RTK_LOG_WARN, "UAC record tx fail\n");
 				}
@@ -902,7 +819,7 @@ static void example_usbd_composite_hid_uac_record_thread(void *param)
 			}
 			rtos_time_delay_ms(COMP_UAC_RECORD_CHUNK_DELAY_MS);
 		}
-		usbd_uac_stop_record();
+		usbd_uac_record_stop();
 		/* A detach or a stop ends the session for good: the switch reads off until the next record,1 */
 		rtos_critical_enter(RTOS_CRITICAL_USB);
 		if ((composite_app.quit != 0U) || (composite_teardown != 0U)) {
@@ -918,6 +835,7 @@ static void example_usbd_composite_hid_uac_record_thread(void *param)
 }
 #endif /* COMP_UAC_ENABLE_RECORD */
 
+#if COMP_UAC_ENABLE_RECORD
 /**
   * @brief  Parse a switch parameter
   * @param  arg: Parameter, 0|1|on|off, case-insensitive
@@ -939,6 +857,7 @@ static int composite_parse_bool(const char *arg, u8 *val)
 
 	return RTK_SUCCESS;
 }
+#endif /* COMP_UAC_ENABLE_RECORD */
 
 /**
   * @brief  Print the AT+USBDHIDUAC usage
@@ -959,13 +878,13 @@ static void composite_cmd_usage(void)
 /**
   * @brief  Print the playback volume the host set, in whole dB
   * @note   The host sends dB, its slider percent maps to dB by a curve of its own, so dB is what both
-  *         sides agree on, refer to usbd_uac_get_play_volume()
+  *         sides agree on, refer to usbd_uac_playback_get_volume()
   * @param  prefix: Text before the value
   * @retval None
   */
 static void composite_print_volume(const char *prefix)
 {
-	s16 volume = usbd_uac_get_play_volume();
+	s16 volume = usbd_uac_playback_get_volume();
 	s32 db;
 
 	if ((u16)volume == USBD_UAC_VOLUME_SILENCE) {
@@ -1209,7 +1128,7 @@ static void composite_state_lock_all(void)
 {
 	/* Tells the worker session loops to leave so they release their locks. */
 	composite_teardown = 1;
-	rtos_mutex_take(composite_play_lock, RTOS_MAX_TIMEOUT);
+	rtos_mutex_take(composite_playback_lock, RTOS_MAX_TIMEOUT);
 	rtos_mutex_take(composite_hid_lock, RTOS_MAX_TIMEOUT);
 #if COMP_UAC_ENABLE_RECORD
 	rtos_mutex_take(composite_record_lock, RTOS_MAX_TIMEOUT);
@@ -1227,7 +1146,7 @@ static void composite_state_unlock_all(void)
 	rtos_mutex_give(composite_record_lock);
 #endif
 	rtos_mutex_give(composite_hid_lock);
-	rtos_mutex_give(composite_play_lock);
+	rtos_mutex_give(composite_playback_lock);
 }
 
 /**
@@ -1258,7 +1177,7 @@ static void example_usbd_composite_hotplug_thread(void *param)
 	   Pinning the threads that touch the device stack to CPU0 makes task<->ISR access
 	   single-core, so deinit's local interrupt disable is meaningful again under SMP.
 	   The worker threads stay unaffined: a pending deinit is excluded from them by
-	   composite_play_lock / composite_hid_lock / composite_record_lock, not by core.
+	   composite_playback_lock / composite_hid_lock / composite_record_lock, not by core.
 	   Done by the thread itself, first: a created thread may already run on another core, and its
 	   creator pinning it afterwards could come too late or reach a task that has deleted itself. */
 	rtos_task_set_affinity(rtos_task_handle_get(), 0);
@@ -1272,11 +1191,11 @@ static void example_usbd_composite_hotplug_thread(void *param)
 			}
 			if (composite_attach_status == USBD_ATTACH_STATUS_DETACHED) {
 				RTK_LOGS(TAG, RTK_LOG_INFO, "DETACHED\n");
-				/* Ask the workers to leave their loops first: usbd_uac_stop_playback()/stop_record()
-				   unblock a pending usbd_uac_read(), the flags end the loops. Both must
+				/* Ask the workers to leave their loops first: usbd_uac_playback_stop()/stop_record()
+				   unblock a pending usbd_uac_playback_dequeue(), the flags end the loops. Both must
 				   run while the stack is still up, so before the locks. */
 				audio_task_stop = 1;
-				usbd_uac_stop_playback();
+				usbd_uac_playback_stop();
 				/* Each path holds its lock for as long as it is inside the class APIs,
 				   so taking them all here waits until none of them is: unlike a bounded
 				   wait, this can not time out and deinit under a caller that is still
@@ -1326,15 +1245,15 @@ static void example_usbd_composite_hotplug_thread(void *param)
   * @brief  Wake every worker thread of a run whose quit flag is already raised, then join them
   * @note   Must run before composite_release_semas(): the workers block on those semaphores.
   *         A worker is never deleted from outside: it may be inside the class APIs or hold a
-  *         lock. The playback loop needs the longest: usbd_uac_read() has a 500ms timeout and
-  *         the AudioTrack teardown follows.
+  *         lock. The playback loop needs the longest: usbd_uac_playback_dequeue() has a 500ms timeout and
+  *         the local playback teardown follows.
   * @param  count: Number of workers to join
   * @retval RTK_SUCCESS, or -RTK_ERR_TIMEOUT if one did not leave in time
   */
 static int composite_stop_workers(u32 count)
 {
 	audio_task_stop = 1;
-	usbd_uac_stop_playback();
+	usbd_uac_playback_stop();
 
 	rtos_sema_give(uac_ready_sema);
 #if COMP_UAC_ENABLE_RECORD
@@ -1403,8 +1322,8 @@ static int composite_start(void)
 	composite_worker_cnt = 0U;
 
 	/* Created once and never deleted, see their declaration. */
-	if (composite_play_lock == NULL) {
-		ret = rtos_mutex_create(&composite_play_lock);
+	if (composite_playback_lock == NULL) {
+		ret = rtos_mutex_create(&composite_playback_lock);
 		if (ret != RTK_SUCCESS) {
 			RTK_LOGS(TAG, RTK_LOG_ERROR, "Create lock fail\n");
 			goto exit;
@@ -1594,7 +1513,7 @@ int example_usbd_composite_hid_uac_stop(void)
 		return usb_app_ctx_wait_idle(&composite_app);
 	}
 
-	/* The stack is still up, so usbd_uac_stop_playback() in there unblocks a pending usbd_uac_read() */
+	/* The stack is still up, so usbd_uac_playback_stop() in there unblocks a pending usbd_uac_playback_dequeue() */
 	if (composite_stop_workers(composite_worker_cnt) != RTK_SUCCESS) {
 		/* A worker is still on the stack: keep everything, the app stays STOPPING */
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Stop timeout\n");
