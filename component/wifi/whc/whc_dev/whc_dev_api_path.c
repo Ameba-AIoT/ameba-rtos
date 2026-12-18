@@ -1008,7 +1008,7 @@ void whc_event_wifi_set_usr_config(u32 api_id, u32 *param_buf)
 void whc_event_wifi_set_edcca_param(u32 api_id, u32 *param_buf)
 {
 	int ret;
-	struct rtw_edcca_param_t *param = (struct rtw_edcca_param_t *)param_buf[0];
+	struct rtw_edcca_param_t *param = (struct rtw_edcca_param_t *)param_buf;
 
 	switch (param->edcca_mode) {
 	case RTW_EDCCA_NORM:
