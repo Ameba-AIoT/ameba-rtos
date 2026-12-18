@@ -124,7 +124,7 @@ ChangeLog:
                   (2) Remove useless serial port from scan device list
 20241119  v2.5.27 (1) Tune log message
                   (2) Move floaders to devices/floaders for better maintainability
-                  (3) Remove unused files from repository and vs project 
+                  (3) Remove unused files from repository and vs project
 20250311  v2.5.28 (1) Modify Chinese UI
                   (2) Fix Chinese UI progress bar missing issue
 20250528  v2.5.29 (1) Support program OTP and reload OTP settings before download
@@ -133,3 +133,29 @@ ChangeLog:
                   (2) Support config save-image rule
 				  (3) Fix localization issue
 20260630  v3.0.0  Initial support for download protocol v2.0
+20260828  v3.0.1  (1) Support golden-board ID detection and production port layout mapping
+                  (2) Add golden-board ID images numbered 1 through 20
+                  (3) Display session flash totals, successes, and pass rate
+                  (4) Fix serial port not released after initialization or download failure
+                  (5) Show detailed failure information in the port progress tooltip
+                  (6) Include the device UUID in download logs
+                  (7) Optimize download logs for debug
+20261027  v3.0.2  (1) Support for boot protection during firmware flashing
+                  (2) Fix entering download mode fail issue when the download baudrate differs from handshake baudrate
+                  (3) Remove the restriction of NAND flash ECC capability check
+                  (4) Fixed full-chip erase failed issue when a bad block was encountered
+                  (5) Support auto detect flash type
+                  (6) Support USB download on macOS
+20261120  v3.0.3  (1) Fix flash block protection not restored when download fails
+                  (2) Verify the flash block protection by reading back the status register after writing it
+                  (3) Fix Settings.json overwritten with default values when it fails to load
+                  (4) Fix Winbond/Micron NAND block protection mask not applied
+                  (5) Skip RAM erase when RAM memset is not enabled, and log the memset value
+                  (6) Update check device profile version rule
+                  (7) Fix GUI fails to start when Address or Length in Settings.json is a hex string
+                  (8) Remove flash block protection without prompt and restore it after operation
+20261126  v3.0.4  (1) Support device profile v1.2.0 with partition type RAM/FLASH
+20261204  v3.0.5  (1) Optimize the download flow: faster download mode entry and floader boot
+                  (2) Added a configurable timeout for waiting until the device is ready for firmware flashing
+                  (3) Fixed an issue on Linux where the device could unexpectedly exit download mode
+                  (4) Support selecting the device state to handshake first with Handshake in Settings.json

@@ -97,7 +97,11 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.ap_bypass_forwarding = 0;
 
 	/* MISC */
-	wifi_user_config.en_mcc = (u8) DISABLE;  /* must select ENABLE_MCC in menuconfig when wifi_user_config.en_mcc=1 */
+#ifdef CONFIG_WIFI_MCC_ENABLE
+	wifi_user_config.en_mcc = (u8) ENABLE;
+#else
+	wifi_user_config.en_mcc = (u8) DISABLE;
+#endif
 	wifi_user_config.mcc_force_p1_slot_ratio = 44;
 	wifi_user_config.ampdu_rx_enable = (u8)TRUE;
 	wifi_user_config.ampdu_tx_enable = (u8)TRUE;
