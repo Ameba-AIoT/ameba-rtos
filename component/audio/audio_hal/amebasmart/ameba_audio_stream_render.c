@@ -722,11 +722,7 @@ Stream *ameba_audio_stream_tx_init(uint32_t device, StreamConfig config)
 	}
 
 	//enable sport interrupt
-	uint32_t irq = ameba_audio_get_sport_irq(rstream->stream.sport_dev_num);
-	InterruptDis(irq);
-	InterruptUnRegister(irq);
-	InterruptRegister((IRQ_FUN)ameba_audio_stream_tx_sport_interrupt, irq, (uint32_t)rstream, 4);
-	InterruptEn(irq, 4);
+	ameba_audio_sport_irq_attach(&rstream->stream);
 
 	rstream->stream.state = STATE_INITED;
 
@@ -782,7 +778,7 @@ int32_t ameba_audio_stream_tx_get_buffer_status(Stream *stream)
 	uint32_t remain = 0;
 
 	if (rstream->stream.stream_mode == AMEBA_AUDIO_DMA_NOIRQ_MODE) {
-		uint32_t wr = (uint32_t)(rstream->stream.rbuffer->raw_data + rstream->stream.rbuffer->write_ptr);
+		uint32_t wr = (uint32_t)(rstream->stream.rbuffer->raw_data + ameba_audio_stream_buffer_get_rx_writeptr(rstream->stream.rbuffer));
 		uint32_t capacity = rstream->stream.rbuffer->capacity;
 		uint32_t dma_addr = GDMA_GetSrcAddr(txgdma_initstruct->GDMA_Index, txgdma_initstruct->GDMA_ChNum);
 		remain = (wr < dma_addr) ? (capacity - (dma_addr - wr)) : (wr - dma_addr);
@@ -1029,7 +1025,7 @@ static int32_t ameba_audio_stream_tx_write_in_noirq_mode(Stream *stream, const v
 
 	while (bytes_left_to_write != 0) {
 		if (rstream->stream.start_gdma) {
-			uint32_t wr = (uint32_t)(rstream->stream.rbuffer->raw_data + rstream->stream.rbuffer->write_ptr);
+			uint32_t wr = (uint32_t)(rstream->stream.rbuffer->raw_data + ameba_audio_stream_buffer_get_rx_writeptr(rstream->stream.rbuffer));
 			uint32_t capacity = rstream->stream.rbuffer->capacity;
 			uint32_t dma_addr = GDMA_GetSrcAddr(sp_txgdma_initstruct->GDMA_Index, sp_txgdma_initstruct->GDMA_ChNum);
 			uint32_t avail = (wr < dma_addr) ? (dma_addr - wr) : (capacity - (wr - dma_addr));
@@ -1296,6 +1292,7 @@ void ameba_audio_stream_tx_close(Stream *stream)
 		}
 		rstream->stream.trigger_tstamp = ameba_audio_get_now_ns();
 
+		ameba_audio_sport_irq_detach(&rstream->stream);
 		AUDIO_SP_Deinit(rstream->stream.sport_dev_num, SP_DIR_TX);
 
 		ameba_audio_reset_audio_ip_status((Stream *)rstream);
