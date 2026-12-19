@@ -550,8 +550,8 @@ static T_APP_RESULT bt_stack_le_gap_callback(uint8_t type, void *data)
 		p_cmd = bt_stack_pending_cmd_search(type);
 		if (p_cmd) {
 			rtk_bt_le_modify_wl_param_t *wl_op = (rtk_bt_le_modify_wl_param_t *)p_cmd->param;
-			bt_stack_pending_cmd_delete(p_cmd);
 			if ((uint8_t)wl_op->op == (uint8_t)p_data->p_le_modify_white_list_rsp->operation) {
+				bt_stack_pending_cmd_delete(p_cmd);
 				p_cmd->ret = p_data->p_le_modify_white_list_rsp->cause;
 				osif_sem_give(p_cmd->psem);
 			} else {
@@ -594,7 +594,6 @@ static T_APP_RESULT bt_stack_le_gap_callback(uint8_t type, void *data)
 			bt_stack_pending_cmd_delete(p_cmd);
 			p_cmd->ret = p_data->p_le_read_rssi_rsp->cause;
 			*read_rssi->p_rssi = p_data->p_le_read_rssi_rsp->rssi;
-			// BT_LOGA("RSSI IS: %d\r\n", p_data->p_le_read_rssi_rsp->rssi);
 			osif_sem_give(p_cmd->psem);
 		} else {
 			BT_LOGD("[%s] GAP_MSG_LE_READ_RSSI: find no pending command \r\n", __func__);
@@ -874,8 +873,8 @@ static T_APP_RESULT bt_stack_le_gap_callback(uint8_t type, void *data)
 		if (p_cmd) {
 			rtk_bt_le_pa_sync_modify_advlist_t *ptr =
 				(rtk_bt_le_pa_sync_modify_advlist_t *)p_cmd->param;
-			bt_stack_pending_cmd_delete(p_cmd);
 			if (ptr->operation == (rtk_bt_le_pa_sync_advlist_op_t)p_data->p_le_pa_sync_modify_periodic_adv_list_rsp->operation) {
+				bt_stack_pending_cmd_delete(p_cmd);
 				p_cmd->ret = p_data->p_le_pa_sync_modify_periodic_adv_list_rsp->cause;
 				osif_sem_give(p_cmd->psem);
 			} else {
@@ -997,7 +996,12 @@ static T_APP_RESULT bt_stack_le_gap_callback(uint8_t type, void *data)
 			if (p_data->p_le_ext_adv_start_setting_rsp->cause == GAP_SUCCESS) {
 				p_cmd->user_data = GAP_MSG_LE_EXT_ADV_ENABLE;
 				bt_stack_pending_cmd_insert(p_cmd);
-				le_ext_adv_enable(1, &p_data->p_le_ext_adv_start_setting_rsp->adv_handle);
+				T_GAP_CAUSE cause = le_ext_adv_enable(1, &p_data->p_le_ext_adv_start_setting_rsp->adv_handle);
+				if (cause) {
+					bt_stack_pending_cmd_delete(p_cmd);
+					p_cmd->ret = RTK_BT_ERR_LOWER_STACK_API;
+					osif_sem_give(p_cmd->psem);
+				}
 			} else {
 				p_cmd->ret = p_data->p_le_ext_adv_start_setting_rsp->cause;
 				osif_sem_give(p_cmd->psem);
@@ -1108,8 +1112,13 @@ static T_APP_RESULT bt_stack_le_gap_callback(uint8_t type, void *data)
 			if (p_data->p_le_pa_adv_start_setting_rsp->cause == GAP_SUCCESS) {
 				p_cmd->user_data = GAP_MSG_LE_PA_ADV_SET_PERIODIC_ADV_ENABLE;
 				bt_stack_pending_cmd_insert(p_cmd);
-				le_pa_adv_set_periodic_adv_enable(p_data->p_le_pa_adv_start_setting_rsp->adv_handle,
-												  PA_ADV_ENABLE_ENABLE_PERIODIC_ADVERTISING | PA_ADV_ENABLE_INCLUDE_ADI);
+				T_GAP_CAUSE cause = le_pa_adv_set_periodic_adv_enable(p_data->p_le_pa_adv_start_setting_rsp->adv_handle,
+																	  PA_ADV_ENABLE_ENABLE_PERIODIC_ADVERTISING | PA_ADV_ENABLE_INCLUDE_ADI);
+				if (cause) {
+					bt_stack_pending_cmd_delete(p_cmd);
+					p_cmd->ret = RTK_BT_ERR_LOWER_STACK_API;
+					osif_sem_give(p_cmd->psem);
+				}
 			} else {
 				p_cmd->ret = p_data->p_le_pa_adv_start_setting_rsp->cause;
 				osif_sem_give(p_cmd->psem);
@@ -1924,14 +1933,15 @@ static T_APP_RESULT bt_stack_le_coc_callback(uint8_t coc_msg_type, void *coc_dat
 		BT_LOGD("[GAP_COC_MSG_LE_REG_PSM] le_psm: 0x%x, cause: 0x%x\r\n", reg_psm->le_psm, reg_psm->cause);
 		p_cmd = bt_stack_pending_cmd_search(coc_msg_type);
 		if (p_cmd) {
+			bt_stack_pending_cmd_delete(p_cmd);
 			rtk_bt_le_coc_psm_reg_param_t *reg_param = (rtk_bt_le_coc_psm_reg_param_t *)p_cmd->param;
 			if (reg_param->le_psm == reg_psm->le_psm) {
-				bt_stack_pending_cmd_delete(p_cmd);
 				p_cmd->ret = reg_psm->cause;
-				osif_sem_give(p_cmd->psem);
 			} else {
+				p_cmd->ret = RTK_BT_ERR_MISMATCH;
 				BT_LOGE("[GAP_COC_MSG_LE_REG_PSM] Error: le_psm mismatched\r\n");
 			}
+			osif_sem_give(p_cmd->psem);
 		}
 		break;
 	}
