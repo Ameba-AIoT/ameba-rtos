@@ -61,6 +61,10 @@ int strhex_2_realhex(char *input, char *pattern, int pattern_len, char token)
 		}
 
 		if (sscanf(input, "%x", &temp) != 1) {
+			/* no token left (e.g. an empty vendor reply): ++cp on NULL would crash in strchr */
+			if (!cp) {
+				break;
+			}
 			input = ++cp;
 			continue;
 		}
@@ -68,6 +72,9 @@ int strhex_2_realhex(char *input, char *pattern, int pattern_len, char token)
 		printf("%d: pattern[%d] = %x\n", i, num_byte, temp);
 
 		if (temp > 255) {
+			if (!cp) {
+				break;
+			}
 			input = ++cp;
 			continue;
 		}

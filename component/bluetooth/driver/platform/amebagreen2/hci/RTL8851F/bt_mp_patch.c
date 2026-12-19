@@ -1,7 +1,9 @@
 
 /**
  *******************************************************************************
- * Copyright(c) 2026, Realtek Semiconductor Corporation. All rights reserved.
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************
  * @file 8851fs_bt_fw_asic_rom_patch_20261020_111806_0x3ccd_abbd_git_922dea3b_MP.c
  * @date 2026-10-20 11:18

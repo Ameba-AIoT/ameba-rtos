@@ -93,6 +93,10 @@ int strhex_2_realhex(char *input, char *pattern, int pattern_len, char token)
 		}
 
 		if (sscanf(input, "%x", &temp) != 1) {
+			/* no token left (e.g. an empty vendor reply): ++cp on NULL would crash in strchr */
+			if (!cp) {
+				break;
+			}
 			input = ++cp;
 			continue;
 		}
@@ -100,6 +104,9 @@ int strhex_2_realhex(char *input, char *pattern, int pattern_len, char token)
 		//printf("%d: pattern[%d] = %x\n", i, num_byte, temp);
 
 		if (temp > 255) {
+			if (!cp) {
+				break;
+			}
 			input = ++cp;
 			continue;
 		}
@@ -508,7 +515,7 @@ RTW_RET_STATUS rtw_nan_api_get_capability(char *intf, uint16_t *nan_cap)
 
 RTW_RET_STATUS rtw_nan_api_init(uint16_t phy_num, char *intf)
 {
-	char cmd[100] = {0};
+	char cmd[512] = {0};	/* holds the iw path: 100 overflowed with a long iw_path */
 
 	INFO_PRINT("[rtw_cmd] %s=>\n", __func__);
 
@@ -526,14 +533,14 @@ RTW_RET_STATUS rtw_nan_api_init(uint16_t phy_num, char *intf)
 		INFO_PRINT("[rtw_cmd] %s exist!!\n", intf);
 	} else {
 		INFO_PRINT("[rtw_cmd] %s interface add\n", intf);
-		sprintf(cmd, "%s phy%u interface add %s type __nan",
-				rtw_iw, phy_num, intf);
+		snprintf(cmd, sizeof(cmd), "%s phy%u interface add %s type __nan",
+				 rtw_iw, phy_num, intf);
 		system(cmd);
 	}
 
 	/* 2. bring up nan interface */
 	INFO_PRINT("[rtw_cmd] %s interface up\n", intf);
-	sprintf(cmd, "ifconfig %s up", intf);
+	snprintf(cmd, sizeof(cmd), "ifconfig %s up", intf);
 	system(cmd);
 
 	/* 3. start event thread and iw event */
@@ -551,7 +558,7 @@ RTW_RET_STATUS rtw_nan_api_init(uint16_t phy_num, char *intf)
 
 RTW_RET_STATUS rtw_nan_api_deinit(uint16_t phy_num)
 {
-	char cmd[100] = {0};
+	char cmd[512] = {0};	/* holds the iw path: 100 overflowed with a long iw_path */
 	char wdev[20] = {0};
 
 	INFO_PRINT("[rtw_cmd] %s\n", __func__);
@@ -562,7 +569,7 @@ RTW_RET_STATUS rtw_nan_api_deinit(uint16_t phy_num)
 	/* 2. delete nan wdev */
 	if (_nan_get_wdev(nan_intf, wdev) == true) {
 		INFO_PRINT("[rtw_cmd] delete wdev = %s \n", wdev);
-		sprintf(cmd, "%s wdev %s interface del", rtw_iw, wdev);
+		snprintf(cmd, sizeof(cmd), "%s wdev %s interface del", rtw_iw, wdev);
 		system(cmd);
 	} else {
 		INFO_PRINT("[rtw_cmd] phy%d can not find %s!!\n", phy_num, nan_intf);
