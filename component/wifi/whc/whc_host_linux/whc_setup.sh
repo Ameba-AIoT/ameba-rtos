@@ -38,6 +38,7 @@ mf_unset CONFIG_WHC_HCI_USB
 mf_unset CONFIG_WHC_HCI_GSPI
 mf_unset CONFIG_NAN
 mf_unset CONFIG_P2P
+mf_unset CONFIG_MCC
 mf_unset CONFIG_BT_INIC
 mf_unset CONFIG_RMESH
 mf_unset CONFIG_FW_DOWNLOAD
@@ -46,11 +47,12 @@ mf_unset CONFIG_MP_FIRMWARE
 # Safely shift arguments, suppress errors, never fail
 shift 2>/dev/null || true
 
-# 3a. Enable extra features (nan, p2p, bt, rmesh)
+# 3a. Enable extra features (nan, p2p, mcc, bt, rmesh)
 for feat in "$@"; do
 	case "$feat" in
 		nan)   mf_set CONFIG_NAN ;;
 		p2p)   mf_set CONFIG_P2P ;;
+		mcc)   mf_set CONFIG_MCC ;;
 		bt)
 			mf_set CONFIG_BT_INIC
 			if [ "$INTF" == "spi" ]; then

@@ -18,10 +18,10 @@ ChangeLog:
 20250701  v1.0.3  (1) Support compatibility with MinGW path format
                   (2) Support customized DTR/RTS timing for reset/reburn
 20250703  v1.1.0  Support 1-N download/erase
-20251105  v1.1.1  (1) Support for remote server port download 
+20251105  v1.1.1  (1) Support for remote server port download
                   (2) Set PostProcess as reset after flashing finished
 				  (3) Add no_reset param
-			      (4) Change some log level 
+			      (4) Change some log level
 				  (5) Rename flashloader folder with Devices
 20251208  v1.1.2  (1) Optimize read_bytes api
                   (2) Optimize the issue where 1-N took longer than 1-1
@@ -35,7 +35,7 @@ ChangeLog:
 20251218  v1.1.4  (1) Fix download multi-images fail issue
                   (2) Fix probability of failure when enter to download mode
 				  (3) Fix enter download mode fail issue when in lower download baudrate
-20250309  v1.1.5  (1) Fix read wifi-mac fail issue 
+20250309  v1.1.5  (1) Fix read wifi-mac fail issue
                   (2) Enable auto program sipc addr 4-byte mode as default
 20260407  v1.1.6  (1) Optimize the display format of device info
 				  (2) Optimize check device alive method
@@ -49,3 +49,33 @@ ChangeLog:
                   (4) Fix worker thread exit code not propagated to main process during multi-port download
                   (5) Fix post-processing effect not applied issue
                   (6) Reorganize Settings.json into General/GUIRunTime sections (backward compatible)
+                  (7) Add support for RTL8735C
+                  (8) Fix serial port not released when initialization or download fails
+                  (9) Add support for image combination
+                  (10) Remove the short option for log file output
+                  (11) Fix device receive frame package timeout issue
+20260917  v1.1.9  (1) Generate a default log file when --log-file is not specified
+                  (2) Include the device UUID in download logs
+                  (3) Optimize download logs for debug
+                  (4) Add crash diagnostics and a configurable flash inactivity watchdog
+20261027  v1.1.10 (1) Support for boot protection during firmware flashing
+                  (2) Fix entering download mode fail issue when the download baudrate differs from handshake baudrate
+                  (3) Remove the restriction of NAND flash ECC capability check
+                  (4) Fixed full-chip erase failed issue when a bad block was encountered
+                  (5) Support auto detect flash type
+                  (6) Support USB download on macOS
+                  (7) Add --scan to list serial ports, UART ports by default or USB ports with --usb
+20261120  v1.1.11 (1) Fix chip erase fail issue when flash block protection is enabled
+                  (2) Fix flash block protection not restored when erase or download fails
+                  (3) Verify the flash block protection by reading back the status register after writing it
+                  (4) Fix Settings.json overwritten with default values when it fails to load
+                  (5) Fix Winbond/Micron NAND block protection mask not applied
+                  (6) Skip RAM erase when RAM memset is not enabled, and log the memset value
+                  (7) Update check device profile version rule
+                  (8) Remove flash block protection without prompt and restore it after operation
+20261126  v1.1.12 (1) Support device profile v1.2.0 with partition type RAM/FLASH
+20261204  v1.1.13 (1) Optimize the download flow: faster download mode entry, floader boot and remote download
+                  (2) Added a configurable timeout for waiting until the device is ready for firmware flashing
+                  (3) Fixed an issue on Linux where the device could unexpectedly exit download mode
+                  (4) Support reading and writing the flash status registers
+                  (5) Support selecting the device state to handshake first with --handshake or Handshake in Settings.json

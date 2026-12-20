@@ -1081,6 +1081,7 @@ static int whc_xfer_download_image_entry(struct whc_xfer_adapter_t *adapter, str
 	struct whc_image_header_t *header;
 	struct file *fp;
 	loff_t offset = 0;
+	loff_t hash_offset;
 	char *image_path;
 	u8 *hash;
 	int image_file_size;
@@ -1171,9 +1172,12 @@ static int whc_xfer_download_image_entry(struct whc_xfer_adapter_t *adapter, str
 					break;
 				}
 
-				ret = whc_xfer_check_hash(adapter, fp, &offset, sub_image_size, hash);
+				/* The device hashes the sub-image with its header, which has been read already */
+				hash_offset = offset - WHC_XFER_IMAGE_HEADER_SIZE;
+				ret = whc_xfer_check_hash(adapter, fp, &hash_offset, sub_image_size, hash);
 				if (ret == 0) {
 					/* Hash match: skip download but still advance flash address */
+					offset = hash_offset;
 					WHC_XFER_LOG("Flash hash match, skip download (0x%08X)\n", sub_image_start_addr);
 					current_flash_addr += (sub_image_size + PAGE_SIZE_4K - 1) & ~(PAGE_SIZE_4K - 1);
 					remain_image_size -= sub_image_size;
