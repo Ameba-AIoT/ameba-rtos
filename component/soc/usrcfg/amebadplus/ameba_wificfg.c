@@ -41,7 +41,7 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.rx_ampdu_num = 4;
 #else
 	skb_num_np_rsvd = 6; /*4 for rx_ring_buffer + 2 for mgnt trx*/
-#ifdef CONFIG_HIGH_TP_TEST /*enable high tp in make menuconfig*/
+#if defined(CONFIG_WIFI_TP_HIGH) || defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
 	wifi_user_config.skb_num_np = 14;
 	wifi_user_config.skb_num_ap = 5;
 	wifi_user_config.rx_ampdu_num = 8;
@@ -50,7 +50,6 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.skb_num_ap = 4;
 	wifi_user_config.rx_ampdu_num = 4;
 #endif
-	wifi_user_config.tx_ampdu_num = 20; /* 0/1: equivalent to wifi_user_config.ampdu_tx_enable = 0, Otherwise: max aggregation number, up to 0x3F*/
 #if WIFI_LOGO_CERTIFICATION
 	wifi_user_config.skb_num_ap = 16;
 #endif
@@ -58,6 +57,7 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.skb_num_ap = 0;
 #endif
 #endif
+	wifi_user_config.tx_ampdu_num = 20; /* 0/1: equivalent to wifi_user_config.ampdu_tx_enable = 0, Otherwise: max aggregation number, up to 0x3F*/
 	wifi_user_config.skb_buf_size = MAX_SKB_BUF_SIZE;
 	wifi_user_config.wifi_wpa_mode_force = RTW_WPA_AUTO_MODE;
 

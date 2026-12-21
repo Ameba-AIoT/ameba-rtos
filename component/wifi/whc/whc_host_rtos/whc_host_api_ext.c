@@ -86,12 +86,16 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel)
 //----------------------------------------------------------------------------//
 s32 wifi_set_countrycode(u8 *cntcode)
 {
-	return wifi_set_regd_info_from_country_code(cntcode, 0);
+	return rtw_set_regd_info_from_country_code(cntcode);
 }
 
-s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
+s32 wifi_get_countrycode(u8 *cntcode)
 {
-	return wifi_get_regd_info(pinfo);
+	if (cntcode == NULL) {
+		return RTK_FAIL;
+	}
+	memcpy(cntcode, rtw_get_regd_info()->country_code, COUNTRY_CODE_LEN);
+	return RTK_SUCCESS;
 }
 
 s32 wifi_get_channel_list(struct rtw_channel_list *ch_list)
@@ -759,6 +763,19 @@ s32 wifi_radar_config(struct rtw_radar_action_parm *act_param)
 	param_buf[0] = (u32)act_param;
 	whc_host_api_message_send(WHC_API_WIFI_CONFIG_RADAR, (u8 *)param_buf, 4, (u8 *)&ret, sizeof(ret));
 	return ret;
+}
+
+/* Radar BB cfg is only forwarded over IPC */
+s32 wifi_radar_set_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	(void)cfg;
+	return -1;
+}
+
+s32 wifi_radar_get_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	(void)cfg;
+	return -1;
 }
 
 //----------------------------------------------------------------------------//

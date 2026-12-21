@@ -18,12 +18,11 @@
 #ifndef __WHC_HOST_REGD_H__
 #define __WHC_HOST_REGD_H__
 
-void wifi_set_regd_info_from_config(void);
-s32 wifi_set_regd_info_from_country_code(u8 *cntcode, u8 refresh_txpwr_11d);
-s32 wifi_get_regd_info(struct rtw_country_code_table *pinfo);
-s32 wifi_set_regd(struct rtw_regd_info *info);
-void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse);
-void wifi_get_chset_from_chplan(struct rtw_regd_info *info);
-bool wifi_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info);
+void rtw_set_regd_info_from_config(void);
+s32 rtw_set_regd_info_from_country_code(u8 *cntcode);
+const struct rtw_regd_info *rtw_get_regd_info(void);
+s32 rtw_set_regd(struct rtw_regd_info *info);
+void rtw_get_efuse_regd(struct rtw_efuse_regd *efuse);
+bool rtw_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info);
 
 #endif /* __WHC_HOST_REGD_H__ */

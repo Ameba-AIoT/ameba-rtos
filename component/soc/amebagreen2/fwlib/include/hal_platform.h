@@ -486,10 +486,10 @@ extern "C" {
 #define AP_MPC3			((MPC_TypeDef			*) MPC3_BASE_S)			/*AP */
 #define AP_PPC				((PPC_TypeDef			*) PPC_BASE_S)			/*AP */
 
-#define IPCAP_DEV 			((IPC_TypeDef 			*) IPC0_REG_BASE)				/*NP */
-#define IPCNP_DEV 			((IPC_TypeDef 			*) IPC1_REG_BASE)				/*AP */
-#define IPCAP_DEV_S 		((IPC_TypeDef 			*) IPC0_REG_BASE_S)				/*NP Secure */
-#define IPCNP_DEV_S 		((IPC_TypeDef 			*) IPC1_REG_BASE_S)				/*AP Secure*/
+#define IPCAP_DEV 			((IPC_TypeDef 			*) IPC0_REG_BASE)				/*AP */
+#define IPCNP_DEV 			((IPC_TypeDef 			*) IPC1_REG_BASE)				/*NP */
+#define IPCAP_DEV_S 		((IPC_TypeDef 			*) IPC0_REG_BASE_S)				/*AP Secure */
+#define IPCNP_DEV_S 		((IPC_TypeDef 			*) IPC1_REG_BASE_S)				/*NP Secure */
 
 #define TM_DEV				((THERMAL_TypeDef		*) THERMAL_REG_BASE)
 #define TM_DEV_S			((THERMAL_TypeDef		*) THERMAL_REG_BASE_S)

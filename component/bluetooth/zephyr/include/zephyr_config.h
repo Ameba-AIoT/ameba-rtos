@@ -201,6 +201,9 @@ extern "C" {
 #define CONFIG_BT_PER_ADV_SYNC_RSP   1
 #endif
 
+/*----------------------------- BT dtm test ----------------------------*/
+#define CONFIG_BT_DTM_TEST    1
+
 /*----------------------------- BT classic ----------------------------------*/
 #ifdef CONFIG_BT_DUAL_MODE
 #define CONFIG_BT_CLASSIC 1

@@ -1,4 +1,4 @@
-#include <cmsis.h>
+#include "ameba_soc.h"
 #include "ethernet_api.h"
 #include "ethernet.h"
 #include "ethernet_ex_api.h"

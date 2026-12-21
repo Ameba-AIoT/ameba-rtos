@@ -19,7 +19,7 @@
  */
 
 #include "whc_dev.h"
-#include "usbd_whc.h"		/* usbd_whc_transmit_data / usbd_whc_receive_data / USBD_WHC_ETH_EP* */
+#include "usbd_whc.h"		/* usbd_whc_transmit / usbd_whc_receive / USBD_WHC_ETH_EP* */
 #include "whc_usb_dev.h"	/* USB_BUFSZ */
 
 /*
@@ -76,7 +76,7 @@ void whc_dev_eth_usb_txdone_isr(void)
  */
 static void whc_dev_eth_usb_tx_submit(u32 len)
 {
-	if (usbd_whc_transmit_data(USBD_WHC_ETH_EP_BULK_IN, eth_tx_buf, len, NULL) != 0) {
+	if (usbd_whc_transmit(USBD_WHC_ETH_EP_BULK_IN, eth_tx_buf, len, NULL) != 0) {
 		rtos_sema_give(eth_tx_done_sema);	/* submit failed, release buffer */
 	}
 }
@@ -136,7 +136,7 @@ void whc_dev_eth_usb_recv_isr(u8 *buf, u16 len)
  * Returns 0 on success; on failure EP3 OUT stays unarmed and no host->dev frame is received. */
 int whc_dev_eth_usb_rxbuf_config(void)
 {
-	int ret = usbd_whc_receive_data(USBD_WHC_ETH_EP_BULK_OUT, eth_rx_buf, USB_BUFSZ, NULL);
+	int ret = usbd_whc_receive(USBD_WHC_ETH_EP_BULK_OUT, eth_rx_buf, USB_BUFSZ, NULL);
 
 	if (ret != 0) {
 		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "whc eth arm EP3 fail %d\n", ret);

@@ -49,9 +49,35 @@ config WIFI_CAST_ENABLE
     bool "Enable WIFI CAST"
     default n
 
-config HIGH_TP_TEST
-    bool "Enable HIGH TP"
-    default n
+choice
+    prompt "WiFi performance"
+    default WIFI_TP_HIGH if WIFI_TP_DEFAULT_HIGH
+    default WIFI_TP_BASIC
+    help
+        Trade-off between WiFi throughput and memory. The levels size the skb
+        pools, rx ampdu and the lwIP TCP window and send buffer. Each chip sets
+        its skb / ampdu values in component/soc/usrcfg/<ic>/ameba_wificfg.c.
+        Default is Basic, or High throughput on chips that need it by default.
+
+    config WIFI_TP_BASIC
+        bool "Basic"
+        help
+            For basic IoT use (control, cloud connection, low rate data).
+            Uses the least memory.
+
+    config WIFI_TP_HIGH
+        bool "High throughput"
+        help
+            Balances throughput and memory: larger skb pools, rx ampdu and
+            lwIP TCP window than Basic.
+
+    config WIFI_TP_MAX
+        bool "Max throughput"
+        help
+            Best throughput, uses the most memory: largest lwIP TCP window
+            (with window scaling) and send buffer. Chips without their own
+            Max tuning use the High throughput skb / ampdu values.
+endchoice
 
 config RMESH_EN
     bool "Enable R-mesh"
@@ -118,7 +144,8 @@ config WIFI_NAN_HOST_APP
       stubs that would otherwise mask the real weak handlers.
 
 # Only meaningful for IMG2 on FLASH (flash vs SRAM trade-off). For IMG2 on
-# PSRAM/SRAM the pre-link step just forces the TRX code to the default region.
+# PSRAM/SRAM the pre-link step forces the TRX code to the default region, or with
+# WIFI_TP_MAX puts all of it in SRAM (same as All below).
 config WIFI_MOVE_TRX_CODE_TO_SRAM
     bool "Move TRX code to SRAM"
     depends on IMG2_FLASH
@@ -127,11 +154,12 @@ config WIFI_MOVE_TRX_CODE_TO_SRAM
         Move the WLAN TX/RX path code (listed in section_placement.json5) into
         SRAM for better throughput. When disabled the code is grouped into
         .flash.only.text (flash). Applied by ameba_sections_rename.py at
-        pre-link (RTL8720F only for now).
+        pre-link (RTL8720F, RLE1509 and AmebaGreen2).
 
 if WIFI_MOVE_TRX_CODE_TO_SRAM
 choice
     prompt "TRX code in SRAM"
+    default WIFI_TRX_SRAM_ALL if WIFI_TP_MAX
     default WIFI_TRX_SRAM_PARTIAL
     config WIFI_TRX_SRAM_PARTIAL
         bool "Partial"
@@ -141,7 +169,7 @@ choice
     config WIFI_TRX_SRAM_ALL
         bool "All"
         help
-            All TRX functions go to SRAM.
+            All TRX functions go to SRAM. Default with WiFi performance Max throughput.
 endchoice
 endif
 

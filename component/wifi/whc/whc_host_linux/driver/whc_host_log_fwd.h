@@ -27,6 +27,9 @@ void whc_host_log_forward_ack(u8 op);
 /* Query whether log forwarding is currently enabled. */
 bool whc_host_log_forward_is_enabled(void);
 
+/* Enabled, or a command is in progress. Does not sleep: for USB runtime suspend, which must not wait on g_lock. */
+bool whc_host_log_forward_is_busy(void);
+
 /* Check module_param log_fwd_enable and auto-enable if set. */
 void whc_host_log_fwd_enable(bool enable);
 

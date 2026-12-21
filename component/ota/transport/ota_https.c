@@ -6,7 +6,6 @@
 
 #include "ameba_soc.h"
 #include "ota_internal.h"
-#include "lwip_netconf.h"
 
 static int ota_ssl_random(void *p_rng, u8 *output, size_t output_len)
 {

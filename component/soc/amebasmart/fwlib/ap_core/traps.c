@@ -132,7 +132,7 @@ _WEAK void Crash_DumpReg(uint32_t cstack[], uint32_t spsr)
 		i += 4;
 	}
 
-	DCache_Clean((uint32_t)sp, depth);
+	DCache_Clean((uint32_t)sp, depth * sizeof(uint32_t));
 }
 
 SRAMDRAM_ONLY_TEXT_SECTION

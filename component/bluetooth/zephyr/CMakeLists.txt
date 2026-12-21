@@ -70,6 +70,7 @@ ameba_list_append(private_sources
     stack/host/settings.c
     stack/host/aes_ccm.c
     stack/host/direction.c
+    stack/host/dtm.c
 )
 
 ameba_list_append_if(CONFIG_BT_DUAL_MODE private_sources
@@ -163,8 +164,6 @@ ameba_list_append(private_sources
     port/zephyr_mutex.c
     port/zephyr_poll.c
     port/zephyr_mem.c
-    port/zephyr_flash.c
-    port/zephyr_sys.c
 
     settings/settings.c
     settings/settings_store.c
@@ -173,7 +172,6 @@ ameba_list_append(private_sources
 
     util/dec.c
     util/hex.c
-    util/crc8_sw.c
 )
 
 ameba_list_append_if(CONFIG_BT_SDN private_sources
@@ -194,7 +192,6 @@ ameba_list_append(private_includes
 
 ameba_list_append(private_compile_options
     -include zephyr_config.h
-    # -O0
 )
 
 foreach(src ${private_sources})

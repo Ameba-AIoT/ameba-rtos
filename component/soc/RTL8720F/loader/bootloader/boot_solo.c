@@ -24,11 +24,12 @@ static void aes_sha_dma_abort(u8 GDMA_ChNum)
 
 	/*If ChEnReg[GDMA_ChNum] is not equal to 0, it means that
 	  the channel is working and the Suspend status must be checked.*/
-	while (timeout--) {
+	while (timeout) {
 		if ((GDMA_GET_CHENREG_L_1_CH_EN(GDMA->GDMA_CHENREG_L_1) & BIT(GDMA_ChNum)) == 0 || \
 			(GDMA->CH[GDMA_ChNum].GDMA_CFGx_L & GDMA_BIT_CFGx_L_INACTIVE)) {
 			break;
 		}
+		timeout--;
 	}
 	/*If the channel is still active after the timeout period, resume is required*/
 	if (timeout == 0) {

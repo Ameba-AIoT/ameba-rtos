@@ -22,11 +22,11 @@
 extern const struct rtw_country_code_table country_code_table[];
 
 #if defined(CONFIG_WHC_HOST)
-/* regd sent to device, returned by wifi_get_regd_info */
-static struct rtw_country_code_table regd_table;
+/* regd sent to device, returned by rtw_get_regd_info */
+static struct rtw_regd_info regd_table;
 
 #if defined(CONFIG_WHC_INTF_IPC)
-s32 wifi_set_regd(struct rtw_regd_info *info)
+s32 rtw_set_regd(struct rtw_regd_info *info)
 {
 	s32 ret;
 	u32 param_buf[1];
@@ -41,15 +41,13 @@ s32 wifi_set_regd(struct rtw_regd_info *info)
 	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_REGD, param_buf, 1);
 	rtos_mem_free((u8 *)buf);
 	if (ret == RTK_SUCCESS) {
-		memcpy(regd_table.char2, info->country_code, sizeof(regd_table.char2));
-		regd_table.channel_plan = info->channel_plan;
-		regd_table.pwr_lmt = info->pwr_lmt;
+		memcpy(&regd_table, info, sizeof(regd_table));
 	}
 	return ret;
 }
 
 /* device fills the buffer in place, efuse keeps its input if no reply */
-void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse)
+void rtw_get_efuse_regd(struct rtw_efuse_regd *efuse)
 {
 	u32 param_buf[1];
 	struct rtw_efuse_regd *buf = (struct rtw_efuse_regd *)rtos_mem_zmalloc(sizeof(struct rtw_efuse_regd));
@@ -66,45 +64,32 @@ void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse)
 	rtos_mem_free((u8 *)buf);
 }
 #else
-s32 wifi_set_regd(struct rtw_regd_info *info)
+s32 rtw_set_regd(struct rtw_regd_info *info)
 {
 	s32 ret = RTK_FAIL;
 
 	whc_host_api_message_send(WHC_API_WIFI_SET_REGD, (u8 *)info, sizeof(struct rtw_regd_info), (u8 *)&ret, sizeof(ret));
 	if (ret == RTK_SUCCESS) {
-		memcpy(regd_table.char2, info->country_code, sizeof(regd_table.char2));
-		regd_table.channel_plan = info->channel_plan;
-		regd_table.pwr_lmt = info->pwr_lmt;
+		memcpy(&regd_table, info, sizeof(regd_table));
 	}
 	return ret;
 }
 
-void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse)
+void rtw_get_efuse_regd(struct rtw_efuse_regd *efuse)
 {
 	whc_host_api_message_send(WHC_API_WIFI_GET_EFUSE_REGD, NULL, 0, (u8 *)efuse, sizeof(struct rtw_efuse_regd));
 }
 #endif
 
-s32 wifi_get_regd_info(struct rtw_country_code_table *pinfo)
+const struct rtw_regd_info *rtw_get_regd_info(void)
 {
-	if (pinfo == NULL) {
-		return RTK_FAIL;
-	}
-	memcpy(pinfo, &regd_table, sizeof(regd_table));
-	return RTK_SUCCESS;
-}
-
-#else
-/* 11d of single core and wpaod, same name as the device api that sends the request to host */
-void whc_dev_update_regd_req(u8 *country_code)
-{
-	wifi_set_regd_info_from_country_code(country_code, 1);
+	return &regd_table;
 }
 
 #endif
 
-/* wifi_set_countrycode of host, single core and wpaod; 11d (refresh_txpwr_11d = 1) */
-s32 wifi_set_regd_info_from_country_code(u8 *cntcode, u8 refresh_txpwr_11d)
+/* wifi_set_countrycode and 11d of host, single core and wpaod */
+s32 rtw_set_regd_info_from_country_code(u8 *cntcode)
 {
 	struct rtw_regd_info info = {0};
 
@@ -115,71 +100,34 @@ s32 wifi_set_regd_info_from_country_code(u8 *cntcode, u8 refresh_txpwr_11d)
 	for (int i = 0; i < 2; i++) {
 		info.country_code[i] = (cntcode[i] >= 'a' && cntcode[i] <= 'z') ? (cntcode[i] - 'a' + 'A') : cntcode[i];
 	}
-	if (!wifi_get_regd_info_from_cc_table(info.country_code, &info)) {
+	if (!rtw_get_regd_info_from_cc_table(info.country_code, &info)) {
 		RTK_LOGS(TAG_WLAN_INIC, RTK_LOG_ERROR, "country code invalid\n");
 		return -RTK_ERR_BADARG;
 	}
-	info.refresh_txpwr_11d = refresh_txpwr_11d;
-	return wifi_set_regd(&info);
+	return rtw_set_regd(&info);
 }
 
-/* call before every WIFI_ON, device applies it in wifi_on. Priority: user country > efuse country > efuse chplan */
-void wifi_set_regd_info_from_config(void)
+/* call before every WIFI_ON, device applies it in wifi_on. Priority: user country > efuse country > WW */
+void rtw_set_regd_info_from_config(void)
 {
 	struct rtw_efuse_regd efuse;
-	struct rtw_regd_info info = {0};
 	u8 *cntcode = wifi_user_config.country_code;
 
 	if (cntcode[0] == 0 || cntcode[1] == 0) {
 		memset(&efuse, 0xff, sizeof(efuse));
-		wifi_get_efuse_regd(&efuse);
-		if (efuse.country_code[0] == 0xff || efuse.country_code[1] == 0xff) {
-			memset(info.country_code, 0xff, sizeof(info.country_code));
-			info.channel_plan = efuse.channel_plan;
-			info.by_chplan = 1;
-			wifi_get_chset_from_chplan(&info);
-			wifi_set_regd(&info);
-			return;
-		}
+		rtw_get_efuse_regd(&efuse);
 		cntcode = efuse.country_code;
 	}
-	if (wifi_set_regd_info_from_country_code(cntcode, 0) == -RTK_ERR_BADARG) {
+	if (rtw_set_regd_info_from_country_code(cntcode) == -RTK_ERR_BADARG) {
 		/* use WW */
-		memcpy(info.country_code, "00", sizeof(info.country_code));
-		info.channel_plan = 0x17;
-		info.pwr_lmt = TXPWR_LMT_WW;
-		wifi_get_chset_from_chplan(&info);
-		wifi_set_regd(&info);
+		rtw_set_regd_info_from_country_code((u8 *)"00");
 	}
 }
 
-/* fill dfs_band and channel bitmaps by channel_plan, pwr_lmt also for by_chplan */
-void wifi_get_chset_from_chplan(struct rtw_regd_info *info)
+bool rtw_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info)
 {
-	const struct _RT_CHANNEL_PLAN_MAP *map;
 	const struct channel_set_bitmap_with_size *set5g;
-
-	if (info->channel_plan >= RT_CHANNEL_DOMAIN_MAX) {
-		/* efuse not programmed */
-		info->channel_plan = RT_CHANNEL_DOMAIN_WORLDWIDE;
-	}
-	map = &RTW_ChannelPlanMap[info->channel_plan];
-	if (info->by_chplan) {
-		info->pwr_lmt = map->PwrLmt;
-	}
-	info->dfs_band = rtw_channelplan_dfsflag_5g[map->Index5G];
-	info->chan_bitmap[CHANNEL_GROUP_2G] = RTW_ChannelPlanBitmap2G[map->Index2G].set.chan_bitmap;
-	info->passive_bitmap[CHANNEL_GROUP_2G] = RTW_ChannelPlanBitmap2G[map->Index2G].set.passive_bitmap;
-	set5g = RTW_ChannelPlanBitmap5G[map->Index5G];
-	for (int i = 0; i < 3; i++) {
-		info->chan_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.chan_bitmap;
-		info->passive_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.passive_bitmap;
-	}
-}
-
-bool wifi_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info)
-{
-	u8 i, j;
+	u8 i, j, index_2g, index_5g;
 
 	if (!country_code || !info) {
 		return false;
@@ -187,7 +135,8 @@ bool wifi_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *in
 
 	for (i = 0; i < country_code_table_num; i++) {
 		if (country_code_table[i].char2[0] == country_code[0] && country_code_table[i].char2[1] == country_code[1]) {
-			info->channel_plan = country_code_table[i].channel_plan;
+			index_2g = country_code_table[i].index_2g;
+			index_5g = country_code_table[i].index_5g;
 			info->pwr_lmt = country_code_table[i].pwr_lmt;
 			goto found;
 		}
@@ -196,7 +145,8 @@ bool wifi_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *in
 	for (i = 0; i < country_code_table_common_num; i++) {
 		for (j = 0; j < country_code_table_common[i].num; j++) {
 			if (country_code_table_common[i].country_table[j].char2[0] == country_code[0] && country_code_table_common[i].country_table[j].char2[1] == country_code[1]) {
-				info->channel_plan = country_code_table_common[i].channel_plan;
+				index_2g = country_code_table_common[i].index_2g;
+				index_5g = country_code_table_common[i].index_5g;
 				info->pwr_lmt = country_code_table_common[i].pwr_lmt;
 				goto found;
 			}
@@ -208,7 +158,14 @@ bool wifi_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *in
 found:
 	info->country_code[0] = country_code[0];
 	info->country_code[1] = country_code[1];
-	info->by_chplan = 0;
-	wifi_get_chset_from_chplan(info);
+	/* fill dfs_band and channel bitmaps by 2G/5G channel set index */
+	info->dfs_band = rtw_chan_set_dfsflag_5g[index_5g];
+	info->chan_bitmap[CHANNEL_GROUP_2G] = RTW_ChanSetBitmap2G[index_2g].set.chan_bitmap;
+	info->passive_bitmap[CHANNEL_GROUP_2G] = RTW_ChanSetBitmap2G[index_2g].set.passive_bitmap;
+	set5g = RTW_ChanSetBitmap5G[index_5g];
+	for (i = 0; i < 3; i++) {
+		info->chan_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.chan_bitmap;
+		info->passive_bitmap[CHANNEL_GROUP_5G_LOW + i] = set5g[i].set.passive_bitmap;
+	}
 	return true;
 }

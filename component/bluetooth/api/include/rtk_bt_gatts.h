@@ -57,6 +57,17 @@ extern "C"
 #define RTK_BT_GATT_VOID                    2
 
 /**
+ * @def       RTK_BT_GATT_CCCD_WRITE_APP
+ * @brief     This flag is only meaningful for CCC descriptors(@ref BT_UUID_GATT_CCC), and the CCC
+ *            is still stored and maintained by lower stack. When remote writes the CCC, lower stack
+ *            first indicates the write to user APP with @ref RTK_BT_GATTS_EVT_WRITE_IND and waits
+ *            for the response from @ref rtk_bt_gatts_write_resp. If the err_code in the response is
+ *            0, the written value is accepted and stored by lower stack; otherwise the write is
+ *            rejected with the ATT error equal to err_code and the CCC value remains unchanged.
+ */
+#define RTK_BT_GATT_CCCD_WRITE_APP          3
+
+/**
  * @}
  */
 /**

@@ -139,7 +139,8 @@ class Certificate_TypeDef_Ext(Structure):
         ('PQCSignature',c_uint8 * SIGN_MAX_LEN_EXT)] # PQC signature (up to 4096 bytes)
 
 class SB_HEADER(Structure):
-    _fields_=[('reserved', c_uint32*12),
+    _fields_=[('reserved', c_uint32*4),
+              ('img_hash', c_uint8*32),     # amebad IMG2: SHA256 of image body, including the first IMAGE_HEADER
               ('sb_sig', c_uint8*64)]
 
 class ManifestImageConfig:
@@ -149,17 +150,27 @@ class ManifestImageConfig:
         self.img_ver_major:Union[int, None] = config.get("img_ver_major", None)
         self.img_ver_minor:Union[int, None] = config.get("img_ver_minor", None)
         self.huk_epoch:Union[int, None] = config.get("huk_epoch", config.get("sec_epoch", None))
-        # Key Vault derivation of the boot ROM: huk_derive turns it on, kv_v0_curve and kv_v1_curve (0 to 9) ask for the V0 and V1 key pairs.
-        # They are packed into the u32 huk_epoch, one byte each from the lowest: epoch, derive, V0 curve, V1 curve. Without huk_derive nothing changes.
-        kv_v0_curve = config.get("kv_v0_curve", 0xFF)
-        kv_v1_curve = config.get("kv_v1_curve", 0xFF)
-        if config.get("huk_derive", False):
+        # Key Vault bits of the boot ROM, packed into the u32 huk_epoch, see MANIFEST_HUK_xxx in ameba_secure_boot.h:
+        # huk_derive turns the derivation on, kv_v0_curve and kv_v1_curve (0 to 9) ask for the V0 and V1 key pairs,
+        # kv_pcr_vault enables the PCR vault, it binds V0 as the PCR attestation key, kv_v0_lock and kv_v1_lock lock the slot.
+        # kv_pcr_sha (0 to 3: SHA-224, SHA-256, SHA-384, SHA-512) is the SHA of the PCR. The curves are packed only with huk_derive.
+        KV_CURVE_NONE = 0xF
+        kv_v0_curve = config.get("kv_v0_curve", KV_CURVE_NONE)
+        kv_v1_curve = config.get("kv_v1_curve", KV_CURVE_NONE)
+        kv_derive = int(config.get("huk_derive", False))
+        if self.huk_epoch is not None:
             if not 0 <= self.huk_epoch <= 0xFF:
-                raise ValueError("huk_epoch must be 0 to 255 with huk_derive")
+                raise ValueError("huk_epoch must be 0 to 255")
             for curve in (kv_v0_curve, kv_v1_curve):
-                if curve != 0xFF and not 0 <= curve <= 9:
+                if curve != KV_CURVE_NONE and not 0 <= curve <= 9:
                     raise ValueError(f"Key Vault curve {curve} is not in 0 to 9")
-            self.huk_epoch |= (1 << 8) | (kv_v0_curve << 16) | (kv_v1_curve << 24)
+            kv_pcr_sha = config.get("kv_pcr_sha", 0)
+            if not 0 <= kv_pcr_sha <= 3:
+                raise ValueError(f"Key Vault PCR SHA {kv_pcr_sha} is not in 0 to 3")
+            self.huk_epoch |= ((kv_derive << 8) | (int(config.get("kv_pcr_vault", False)) << 9) | (int(config.get("kv_v0_lock", False)) << 10) |
+                               (int(config.get("kv_v1_lock", False)) << 11) | (kv_pcr_sha << 12))
+            if kv_derive:
+                self.huk_epoch |= (kv_v0_curve << 16) | (kv_v1_curve << 20)
 
         if image_type != ImageType.CERT:
             #RSIP
@@ -939,7 +950,15 @@ class ManifestManager(ABC):
 
             sbHdr = SB_HEADER()
             memset(addressof(sbHdr), 0xFF, sizeof(sbHdr))
-            sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, new_content[0x20:], padded_size - 0x20, sbHdr.sb_sig)
+            if image_type == ImageType.IMAGE2:
+                # IMG2 is verified by bootloader: sign SHA256(whole image) instead of the image itself.
+                # The first IMAGE_HEADER is included so image_size/sb_header(patched above) are authenticated too.
+                img_hash = hashlib.sha256(new_content[:padded_size]).digest()
+                memmove(sbHdr.img_hash, img_hash, len(img_hash))
+                sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, img_hash, len(img_hash), sbHdr.sb_sig)
+            else:
+                # IMG1 is verified by ROM: keep signing the whole image
+                sboot.gen_signature(AuthAlg.AuthID_ED25519.value, image_config.sboot_private_key, image_config.sboot_public_key, new_content[0x20:], padded_size - 0x20, sbHdr.sb_sig)
 
             with open(output_file, 'wb') as f:
                 f.write(new_content)

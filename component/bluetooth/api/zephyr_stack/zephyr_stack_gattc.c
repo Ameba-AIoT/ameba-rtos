@@ -596,10 +596,6 @@ static uint16_t bt_stack_gattc_update_cccd(bool enable, void *p_param)
 	struct bt_gatt_subscribe_params *params = NULL;
 	int err = 0;
 
-	if (enable && (!cccd->bindicate && !cccd->bnotify)) {
-		return RTK_BT_ERR_PARAM_INVALID;
-	}
-
 	sub = (zephyr_bt_subscribe_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, sizeof(zephyr_bt_subscribe_t));
 	if (!sub) {
 		return RTK_BT_ERR_NO_MEMORY;

@@ -9,6 +9,7 @@
 
 #if !defined(CONFIG_WHC_HOST_LINUX) && !defined(CONFIG_REALTEK_AMEBA_ZEPHYR_WIFI)
 #include "ameba.h"
+#include "ameba_wificfg_common.h"
 #include "rtw_wifi_common.h"
 #include "rtw_byteorder.h"
 #include "dlist.h"
@@ -46,7 +47,7 @@ enum rtw_wlan_if_index {
  *  Otherwise, a normal scan is performed with a duration of 110 ms on the specified channel. */
 #define RTW_PSCAN_FAST_SURVEY	0x02
 
-/** Maximum number of channels in each channel plan. Defined as 14 for 2.4GHz only, or 42 when 5GHz is supported.*/
+/** Maximum number of channels in each channel set. Defined as 14 for 2.4GHz only, or 42 when 5GHz is supported.*/
 #if !defined(SUPPORT_5G_CHANNEL)
 #define	RTW_MAX_CHANNEL_NUM			14
 #else
@@ -1039,6 +1040,7 @@ union rtw_phy_stats {
 		u8	edcca_clm; /**< Channel loading measurement ratio by edcca (the ratio of EDCCA = 1 in number of samples). The value is also the lastest result. */
 		u8	clm_channel; /**< Channel corresponding to the latest clm result.*/
 		s8	idle_noise; /**< Channel idle noise corresponding to the latest noise histogram measurement(nhm) result. "idle" denotes exclusion of CCA and TX statistics.*/
+		s8	link_rssi_min; /**< Min rssi of all linked peers (SoftAP clients and the AP linked by STA), 0 if none. */
 	} cmn; /**< Common statistic.*/
 };
 
@@ -1236,19 +1238,20 @@ struct rtw_radar_action_parm {
 	u8 trig_period; /**< FMCW interval, unit: ms (recommended value: 15ms). */
 };
 
+/**
+  * @brief  Radar BB parameters, used by wifi_radar_set_bb_cfg() / wifi_radar_get_bb_cfg().
+  */
+struct rtw_radar_bb_cfg {
+	s8 noise_floor_dbm_th;	/**< dBm, report dropped when noise floor above this. */
+	s8 intf_det_l2h_th;	/**< dBm, external signal above this -> enter interference state. */
+	s8 intf_det_h2l_th;	/**< dBm, external signal below this -> exit interference state. */
+	u8 rfsrk_segnum;	/**< 1/2/4/8, self interference calibration segments, takes effect from next RTW_RADAR_ACT_CFG. */
+};
+
 
 /**********************************************************************************************
  *                                     other structures
  *********************************************************************************************/
-/**
-  * @brief  Power limit regulation map.
-  */
-struct _pwr_lmt_regu_remap {
-	u8	domain_code;
-	u8	PwrLmtRegu_2g;	/**< Not distinguish 2.4G and 5G; just set PwrLmtRegu_2g. */
-	u8	PwrLmtRegu_5g;
-};
-
 /**
   * @brief  Describes a raw frame to be transmitted.
   */
@@ -1299,11 +1302,12 @@ struct rtw_channel_list {
 
 
 /**
- * @brief  Describes channel plan and country code.
+ * @brief  Describes country code and channel set index.
  */
 struct rtw_country_code_table {
 	u8 char2[2];   /**< Country code. */
-	u8 channel_plan; /**< Channel plan code. */
+	u8 index_2g;     /**< 2G channel set index. */
+	u8 index_5g;     /**< 5G channel set index. */
 	u8 pwr_lmt;      /**< Tx power limit index. */
 };
 

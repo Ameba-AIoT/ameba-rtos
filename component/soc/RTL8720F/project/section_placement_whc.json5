@@ -115,8 +115,8 @@
   { func: "wifi_hal_interrupt_handle_rx",               section: ".flash.only.text",  core: "km55tz" },
   
   // wlan.sdio.trx (km55tz)
-  { func: "SPDIO_DeviceTx",                             section: ".sram.only.text",   core: "km55tz" },
-  { func: "SPDIO_TxBd_DataReady_DeviceRx",              section: ".sram.only.text",   core: "km55tz" },
+  { func: "SPDIO_DeviceTx",                             section: ".flash.only.text",  core: "km55tz" },
+  { func: "SPDIO_TxBd_DataReady_DeviceRx",              section: ".flash.only.text",  core: "km55tz" },
   { func: "SPDIO_Recycle_Rx_BD",                        section: ".sram.only.text",   core: "km55tz" },
   { func: "SPDIO_Notify_INT",                           section: ".sram.only.text",   core: "km55tz" },
   { func: "SPDIO_IRQ_Handler",                          section: ".sram.only.text",   core: "km55tz" },
@@ -205,4 +205,18 @@
   { func: "xTaskPriorityDisinherit",                    section: ".flash.only.text",      core: "km55tz" },
   { func: "xTaskRemoveFromEventList",                   section: ".flash.only.text",      core: "km55tz" },
   { func: "xTaskResumeAll",                             section: ".flash.only.text",      core: "km55tz" },
+
+  // wififw (km55tz)
+  { func: "SOCPS_HWSleepFilter_AP",                     section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_int_update_wlan_isr",                 section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_media_get_status",                    section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_ra_get_sta_info",                     section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_ra_rate_decision",                    section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_ra_rateidx_hw_to_sw",                 section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_task_idle",                           section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_txrpt_fetch",                         section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_txrpt_ra_handle",                     section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_txrpt_tx_ok",                         section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_txrpt_valid_check",                   section: ".flash.only.text",  core: "km55tz" },
+  { func: "wififw_wlan_int_handle",                     section: ".flash.only.text",  core: "km55tz" },
 ]

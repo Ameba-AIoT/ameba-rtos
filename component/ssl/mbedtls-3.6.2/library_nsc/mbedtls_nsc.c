@@ -1,4 +1,4 @@
-#include "cmsis.h"
+#include "ameba_soc.h"
 
 #if defined(__ICCARM__)
 void (__cmse_nonsecure_call *ns_device_mutex_lock)(uint32_t) = NULL;

@@ -38,7 +38,7 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.rx_ampdu_num = 8;
 #else
 	skb_num_np_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
-#ifdef CONFIG_HIGH_TP_TEST /*enable high tp in make menuconfig*/
+#if defined(CONFIG_WIFI_TP_HIGH) || defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
 	wifi_user_config.skb_num_np = 21; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
 	wifi_user_config.skb_num_ap = 20;
 	wifi_user_config.rx_ampdu_num = 4;

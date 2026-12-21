@@ -24,9 +24,7 @@
 #include "mbedtls/sha3.h"
 #include "mbedtls/platform_util.h"
 #include "mbedtls/error.h"
-#include "mbedtls/platform.h"
 
-#include "ameba_soc.h"
 
 /* The HAL and mbedtls error domains collide numerically, so the HAL code is mapped by meaning:
    a bad argument is the caller's mistake, anything else is a fault of the accelerator. */

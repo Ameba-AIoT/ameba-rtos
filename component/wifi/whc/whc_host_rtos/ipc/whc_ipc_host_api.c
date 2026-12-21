@@ -281,7 +281,7 @@ static void whc_ipc_host_api_wifi_event_handler(struct whc_ipc_host_unblk_api_no
 
 static void whc_ipc_host_api_update_regd_req_handler(struct whc_ipc_host_unblk_api_node *p_unblk_api_node)
 {
-	wifi_set_regd_info_from_country_code((u8 *)&p_unblk_api_node->param_buf[0], 1);
+	rtw_set_regd_info_from_country_code((u8 *)&p_unblk_api_node->param_buf[0]);
 }
 
 static void whc_ipc_host_api_set_netif_info_handler(struct whc_ipc_host_unblk_api_node *p_unblk_api_node)

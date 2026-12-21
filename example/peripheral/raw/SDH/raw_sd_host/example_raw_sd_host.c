@@ -57,7 +57,7 @@ void raw_sd_host_demo(void)
 	ret = SD_Init();
 	if (ret != SD_OK) {
 		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "SD Init Failed!\n");
-		return;
+		goto exit;
 	} else {
 		RTK_LOGS(NOTAG, RTK_LOG_INFO, "SD Host erase/read/write start.\n");
 	}

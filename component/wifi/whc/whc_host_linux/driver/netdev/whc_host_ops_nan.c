@@ -244,6 +244,7 @@ static int whc_host_nan_change_conf_ops(struct wiphy *wiphy,
 void whc_host_nan_handle_sdf(u8 type, u8 inst_id, u8 peer_inst_id, u8 *addr, u32 info_len, u8 *info, u64 cookie)
 {
 	struct cfg80211_nan_match_params match_param;
+	struct wireless_dev *wdev = global_idev.pwdev_global[2];
 
 	gfp_t kflags;
 
@@ -256,7 +257,11 @@ void whc_host_nan_handle_sdf(u8 type, u8 inst_id, u8 peer_inst_id, u8 *addr, u32
 	match_param.info_len = info_len;
 	match_param.info = info;
 	match_param.cookie = cookie;
-	cfg80211_nan_match(global_idev.pwdev_global[1], &match_param, kflags);
+	/* report matches on the NAN wdev like func_terminated; the wlan1 wdev can be NULL here */
+	if (wdev == NULL) {
+		return;
+	}
+	cfg80211_nan_match(wdev, &match_param, kflags);
 
 }
 

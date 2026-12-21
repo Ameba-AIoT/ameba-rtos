@@ -802,5 +802,5 @@ void example_usbh_cdc_ecm(void)
 	}
 }
 #else
-#error "No Lwip USB Ethernet Configuration"
+#error "USB Ethernet interface not enabled (CONFIG_USB_ETH_ITF)"
 #endif

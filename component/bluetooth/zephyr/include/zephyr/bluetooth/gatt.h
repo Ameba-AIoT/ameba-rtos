@@ -410,12 +410,38 @@ struct bt_gatt_cpf {
 void bt_gatt_cb_register(struct bt_gatt_cb *cb);
 
 #if ZEPHYR_RTK_PATCH
-/** Callback for notification/indication that matches no bt_gatt_subscribe_params. */
+/** @brief Callback for notification/indication that matches no bt_gatt_subscribe_params. */
 typedef void (*bt_gatt_common_notify_cb_t)(struct bt_conn *conn, uint16_t handle,
 					      const void *data, uint16_t length, bool is_indicate);
 
 /** @brief Register callback for notifications/indications without a matching subscription. */
 void bt_gatt_set_common_notify_cb(bt_gatt_common_notify_cb_t cb);
+
+/** @brief Callbacks for built-in static GATT service events. */
+struct bt_gatt_static_svc_cb {
+	/** @brief Service Changed CCC value updated.
+	 *
+	 *  @param conn Connection object.
+	 *  @param value New CCC value.
+	 */
+	void (*svc_changed_cccd_update)(struct bt_conn *conn, uint16_t value);
+#if defined(CONFIG_BT_GATT_CACHING)
+	/** @brief Client Supported Features written.
+	 *
+	 *  @param conn Connection object.
+	 *  @param value Client Supported Features after being written.
+	 */
+	void (*client_feat_write)(struct bt_conn *conn, uint8_t value);
+#endif
+};
+
+/** @brief Set callbacks for built-in static GATT service events.
+ *
+ *  The callback struct must remain valid until replaced or cleared.
+ *
+ *  @param cb Callback struct, or NULL to clear.
+ */
+void bt_gatt_set_static_service_cb(struct bt_gatt_static_svc_cb *cb);
 #endif
 
 /** @brief Register GATT authorization callbacks.

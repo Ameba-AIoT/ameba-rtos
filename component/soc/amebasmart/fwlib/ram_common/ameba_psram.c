@@ -675,7 +675,8 @@ bool PSRAM_calibration(void)
 
 	u32 caltempN = 0;
 	u32 phase = 0;
-	u32 tempPHYPara = psram_phy->PSPHY_CAL_PAR & (~PSPHY_MASK_CFG_CAL_N) & (~PSPHY_MASK_PRE_CAL_PHASE);
+	u32 par_bk = psram_phy->PSPHY_CAL_PAR;
+	u32 tempPHYPara = par_bk & (~PSPHY_MASK_CFG_CAL_N) & (~PSPHY_MASK_PRE_CAL_PHASE);
 	u32 *tempdatawr = PSRAM_CALIB_PATTERN;
 	u32 tempdatard[6] = {0, 0, 0, 0, 0, 0};
 	int window_start = -1;
@@ -742,6 +743,9 @@ bool PSRAM_calibration(void)
 	RTK_LOGI(TAG, "Cal win size %ld\n", window_size);
 
 	if ((window_size) < 9) {
+		/* keep the previous window and HW calibration on, not the last scanned tap */
+		psram_phy->PSPHY_CAL_PAR = par_bk;
+		psram_phy->PSPHY_CAL_CTRL |= PSPHY_BIT_CFG_CAL_EN;
 		return FALSE;
 	}
 	tempPHYPara &= (~0xfffff);

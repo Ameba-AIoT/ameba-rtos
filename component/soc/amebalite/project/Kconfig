@@ -79,6 +79,8 @@ menu "CONFIG Flash"
         default n
         help
             Not supported on this chip.
+
+    rsource "../../../soc/common/nor_flash/Kconfig"
 endmenu
 
 menu "CONFIG Link Option"

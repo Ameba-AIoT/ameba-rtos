@@ -217,12 +217,11 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel);
 s32 wifi_set_countrycode(u8 *cntcode);
 
 /**
- * @brief  Retrieve current country code information.
- * @param[in]  pinfo: Pointer to store the country code info table containing country code,
- *                    channel plan code, and TX power limit index.
+ * @brief  Retrieve current country code.
+ * @param[out]  cntcode: Pointer to a 2-byte buffer to store the country code.
  * @return  @ref RTK_SUCCESS : The API executed successfully.
  */
-s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo);
+s32 wifi_get_countrycode(u8 *cntcode);
 
 /**
  * @brief  Get the list of available WiFi channels for the current regulatory domain.
@@ -359,7 +358,7 @@ s32 wifi_get_traffic_stats(u8 wlan_idx, union rtw_traffic_stats *traffic_stats);
  * @param[in]  wlan_idx: The Wi-Fi interface:
  *                      - @ref STA_WLAN_INDEX or @ref SOFTAP_WLAN_INDEX : Get RSSI for the interface.
  *                      - @ref NONE_WLAN_INDEX : Get information that is common across all interfaces,
- *                        such as channel loading measurement.
+ *                        such as channel loading measurement and min rssi of all linked peers.
  * @param[in]  mac_addr: Client MAC address for SoftAP mode, NULL for STA and NONE mode.
  * @param[out]  phy_stats: Pointer to union rtw_phy_stats to store the information.
  * @return

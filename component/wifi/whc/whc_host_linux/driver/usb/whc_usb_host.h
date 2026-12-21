@@ -50,6 +50,7 @@ struct whc_usb {
 	struct mutex	lock; /* mutex to protect send host event_priv message */
 
 	struct usb_device *usb_dev;
+	struct usb_interface *wifi_usbintf;	/* WiFi interface, the one whose PM usage count TX holds */
 
 	struct device *dev;
 	s32 bSurpriseRemoved;
@@ -107,6 +108,8 @@ extern struct hci_ops_t whc_usb_host_intf_ops;
 void whc_usb_host_eth_probe(struct whc_usb *priv, struct usb_device *usb, struct usb_driver *drv);
 void whc_usb_host_eth_disconnect(struct whc_usb *priv);
 #endif
+void whc_usb_host_rx_kill(struct list_head *q);
+int whc_usb_host_rx_submit(struct whc_usb *priv, struct list_head *q, unsigned int pipe, gfp_t gfp);
 
 void whc_usb_host_rx_complete(struct urb *urb);
 void whc_usb_host_enqueue(struct list_head *q, struct rtw_usbreq *req, int *counter);

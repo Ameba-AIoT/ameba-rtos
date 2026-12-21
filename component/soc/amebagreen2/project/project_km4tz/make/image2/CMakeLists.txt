@@ -54,13 +54,15 @@ ameba_add_subdirectory_if_exist(${c_CMPT_TFLITE_DIR}/cmake)
 #                   All -> .sram.only.text (SRAM); Partial -> no remap
 #   IMG2 on PSRAM/SRAM: force all TRX back to .text (default region), clearing any
 #                   .flash.only/.sram.only baked into the shipped libs (otherwise
-#                   functions stay stuck in flash after switching from FLASH mode)
+#                   functions stay stuck in flash after switching from FLASH mode);
+#                   with WIFI_TP_MAX all TRX goes to SRAM instead (as All in FLASH mode)
 if(CONFIG_IMG2_FLASH)
   set(c_TRX_REMAP
     "$<$<NOT:$<BOOL:${CONFIG_WIFI_MOVE_TRX_CODE_TO_SRAM}>>:--remap=.sram.only.text=.flash.only.text>"
     "$<$<BOOL:${CONFIG_WIFI_TRX_SRAM_ALL}>:--remap=.flash.only.text=.sram.only.text>")
 else()
-  set(c_TRX_REMAP --remap=.flash.only.text=.text,.sram.only.text=.text)
+  set(c_TRX_REMAP
+    "$<IF:$<BOOL:${CONFIG_WIFI_TP_MAX}>,--remap=.flash.only.text=.sram.only.text,--remap=.flash.only.text=.text$<COMMA>.sram.only.text=.text>")
 endif()
 
 add_custom_command(

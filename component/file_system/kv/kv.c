@@ -365,7 +365,7 @@ exit:
 int rt_kv_list(char *buf, int32_t len)
 {
 	dirent *info;
-	void *dir;
+	void *dir = NULL;
 	char *path = NULL;
 	char *name_str = NULL;
 	int ret = -1;
@@ -420,8 +420,13 @@ int rt_kv_list(char *buf, int32_t len)
 	}
 
 	ret = closedir(dir);
+	dir = NULL;
 
 exit:
+	if (dir) {
+		closedir(dir);
+	}
+
 	if (path) {
 		rtos_mem_free(path);
 	}
