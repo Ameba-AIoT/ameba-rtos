@@ -246,8 +246,8 @@ extern "C" {
 
 #define IPCNP_DEV 			((IPC_TypeDef 			*) IPC1_REG_BASE)				/*NP */
 #define IPCAP_DEV 			((IPC_TypeDef 			*) IPC0_REG_BASE)				/*AP */
-#define IPCAP_DEV_S 		((IPC_TypeDef 			*) IPC1_REG_BASE_S)				/*NP Secure */
-#define IPCNP_DEV_S 		((IPC_TypeDef 			*) IPC0_REG_BASE_S)				/*AP Secure*/
+#define IPCAP_DEV_S 		((IPC_TypeDef 			*) IPC0_REG_BASE_S)				/*AP Secure */
+#define IPCNP_DEV_S 		((IPC_TypeDef 			*) IPC1_REG_BASE_S)				/*NP Secure */
 
 #define GDMA_BASE			((GDMA_TypeDef			*) (GDMA0_REG_BASE))
 

@@ -2879,7 +2879,26 @@ struct bt_le_per_adv_response_params {
 int bt_le_per_adv_set_response_data(struct bt_le_per_adv_sync *per_adv_sync,
 				    const struct bt_le_per_adv_response_params *params,
 				    const struct net_buf_simple *data);
-
+#if ZEPHYR_RTK_PATCH
+#if defined(CONFIG_BT_DTM_TEST)
+int le_dtm_receiver_test_v1(uint8_t rx_channel);
+int le_dtm_receiver_test_v2(uint8_t rx_channel, uint8_t phy, uint8_t modulation_index);
+int le_dtm_receiver_test_v3(uint8_t rx_channel, uint8_t phy, uint8_t modulation_index,
+							uint8_t expected_cte_length, uint8_t expected_cte_type, uint8_t slot_durations,
+							uint8_t switching_pattern_length, uint8_t *p_antenna_ids);
+int le_dtm_transmitter_test_v1(uint8_t tx_channel, uint8_t test_data_length, uint8_t packet_payload);
+int le_dtm_transmitter_test_v2(uint8_t tx_channel, uint8_t test_data_length, uint8_t packet_payload,
+							   uint8_t phy);
+int le_dtm_transmitter_test_v3(uint8_t tx_channel, uint8_t test_data_length, uint8_t packet_payload,
+							   uint8_t phy, uint8_t cte_length, uint8_t cte_type,
+							   uint8_t switching_pattern_length, uint8_t *p_antenna_ids);
+int le_dtm_transmitter_test_v4(uint8_t tx_channel, uint8_t test_data_length, uint8_t packet_payload,
+							   uint8_t phy, uint8_t cte_length, uint8_t cte_type,
+							   uint8_t switching_pattern_length, uint8_t *p_antenna_ids,
+							   int8_t tx_power_level);
+int le_dtm_test_end(uint16_t *num_packets);
+#endif /* CONFIG_BT_DTM_TEST */
+#endif /* ZEPHYR_RTK_PATCH */
 /**
  * @}
  */

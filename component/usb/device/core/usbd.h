@@ -665,6 +665,19 @@ void usbd_ep_deinit(usb_dev_t *dev, usbd_ep_t *ep);
 int usbd_ep_transmit(usb_dev_t *dev, usbd_ep_t *ep);
 
 /**
+ * @brief Checks whether the controller still holds a transfer on the specified endpoint.
+ * @note
+ *     - A missed ISOC IN transfer stays enabled in the controller, which sends it in a later (micro)frame.
+ *     - Do not call @ref usbd_ep_transmit on an endpoint while this returns true: reprogramming an enabled
+ *       endpoint corrupts the controller's DMA state.
+ *     - Callable from the class callbacks (ISR context).
+ * @param[in] dev: USB device.
+ * @param[in] ep: USB endpoint.
+ * @return true if a transfer is still pending in the controller, false otherwise.
+ */
+bool usbd_ep_is_xfer_pending(usb_dev_t *dev, usbd_ep_t *ep);
+
+/**
  * @brief  Prepares to receive OUT transfer data from the USB host through a specified endpoint.
  * @note
  *     - The transfer executes asynchronously: function return doesn't indicate completion.

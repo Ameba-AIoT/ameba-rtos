@@ -380,7 +380,6 @@ extern struct k_work_q bt_long_wq;
 int zephyr_res_free(void)
 {
 	zephyr_static_sem_deinit();
-
 	k_work_sys_work_queue_delete();
 
 	STRUCT_SECTION_FOREACH(k_sem, _sem) {
@@ -434,6 +433,7 @@ void zephyr_internal_res_free(void)
 	void *msg;
 	while (osif_msg_recv(bt_workq.queue, &msg, BT_TIMEOUT_NONE));
 	osif_msg_queue_delete(bt_workq.queue); /* thread is abort in bt_disable() */
+	bt_workq.queue = NULL;
 #endif
 	struct net_buf *buf;
 	/* Buf in bt_dev.rx_queue is handled and freed in bt_workq thread. Here, when bt_workq.queue is cleared,

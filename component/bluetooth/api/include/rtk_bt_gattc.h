@@ -181,7 +181,7 @@ typedef struct {
  * @brief     Bluetooth GATT Client write cccd parameter.
  */
 typedef struct {
-	uint16_t profile_id;                      /*!< Profile ID‌. */
+	uint16_t profile_id;                      /*!< Profile ID. */
 	uint16_t conn_handle;                     /*!< Connection handle of the ACL connection to update CCCD.
                                                *   Range: 0x0000 to 0x0EFF. */
 	bool srv_cfg;                             /*!< Whether this CCCD update applies to the entire service.
@@ -189,12 +189,12 @@ typedef struct {
                                                *   - false: update only the CCCD of the characteristic identified by char_uuid. */
 	rtk_bt_gattc_uuid_t srv_uuid;             /*!< UUID of the service containing the target characteristic(s). */
 	rtk_bt_gattc_uuid_t char_uuid;            /*!< UUID of the target characteristic; ignored when srv_cfg is true. */
-	bool bnotify;                             /*!< Whether to update the notification bit of the CCCD.
-                                               *   - true: set the notification enable bit.
-                                               *   - false: leave the notification bit unchanged. */
-	bool bindicate;                           /*!< Whether to update the indication bit of the CCCD.
-                                               *   - true: set the indication enable bit.
-                                               *   - false: leave the indication bit unchanged. */
+	bool bnotify;                             /*!< Whether to set the notification bit of the CCCD.
+                                               *   - true: set the notification bit.
+                                               *   - false: clear the notification bit. */
+	bool bindicate;                           /*!< Whether to set the indication bit of the CCCD.
+                                               *   - true: set the indication bit.
+                                               *   - false: clear the indication bit. */
 } rtk_bt_gattc_update_cccd_param_t;
 
 /**
@@ -389,12 +389,12 @@ typedef struct {
 	rtk_bt_gattc_uuid_t uuid;             /*!< UUID of the characteristic whose CCCD was updated. */
 	rtk_bt_status_t status;               /*!< Overall result of the CCCD write operation. */
 	uint16_t err_code;                    /*!< Status of the Characteristic cccd update procedure. 0x00: success. */
-	bool bnotify;                         /*!< Whether the notification enable bit changed.
-                                           *   - true: notification bit was modified.
-                                           *   - false: notification bit was not changed. */
-	bool bindicate;                       /*!< Whether the indication enable bit changed.
-                                           *   - true: indication bit was modified.
-                                           *   - false: indication bit was not changed. */
+	bool bnotify;                         /*!< Whether the notification bit is written to the CCCD. Only valid with event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
+                                           *   - true: notification bit was set.
+                                           *   - false: notification bit was not set. */
+	bool bindicate;                       /*!< Whether the indication bit is written to the CCCD. Only valid with event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
+                                           *   - true: indication bit was set.
+                                           *   - false: indication bit was not set. */
 } rtk_bt_gattc_cccd_update_ind_t;
 
 /**
@@ -486,6 +486,7 @@ uint16_t rtk_bt_gattc_write(rtk_bt_gattc_write_param_t *p_write_param);
  * @brief     Enable notifications or indications on one or more remote server characteristics by writing their CCCDs.
  *            The result is reported asynchronously via event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
  * @param[in] p_update_cccd_param: Pointer to GATT Client update cccd parameters.
+ *                                 At least one of bnotify and bindicate of this param shall be true.
  *                                 Must not be NULL.
  * @return
  *            - @ref rtk_bt_err_common
@@ -494,9 +495,9 @@ uint16_t rtk_bt_gattc_enable_notify_or_indicate(
 	rtk_bt_gattc_update_cccd_param_t *p_update_cccd_param);
 
 /**
- * @brief     Disable notifications or indications on one or more remote server characteristics by clearing their CCCDs.
+ * @brief     Disable both notifications and indications on one or more remote server characteristics by clearing their CCCDs.
  *            The result is reported asynchronously via event @ref RTK_BT_GATTC_EVT_CCCD_DISABLE_IND.
- * @param[in] p_update_cccd_param: Pointer to GATT Client update cccd parameters.
+ * @param[in] p_update_cccd_param: Pointer to GATT Client update cccd parameters. Field bnotify and bindicate of this param are ignored.
  *                                 Must not be NULL.
  * @return
  *            - @ref rtk_bt_err_common
@@ -798,11 +799,11 @@ typedef struct {
 	uint16_t char_val_handle;          /*!< Characteristic value handle associated with the CCCD. */
 	uint16_t cccd_handle;              /*!< Client characteristic configuration descriptor (CCCD) handle. */
 	bool bnotify;                      /*!< Whether to set the Notify bit in the CCCD.
-                                        *   - true: request notification.
-                                        *   - false: leave the Notify bit unchanged. */
+                                        *   - true: set notification bit.
+                                        *   - false: clear notification bit. */
 	bool bindicate;                    /*!< Whether to set the Indicate bit in the CCCD.
-                                        *   - true: request indication.
-                                        *   - false: leave the Indicate bit unchanged. */
+                                        *   - true: set indication bit.
+                                        *   - false: clear indication bit. */
 } rtk_bt_gattc_update_cccd_param_t;
 
 /**
@@ -817,10 +818,10 @@ typedef struct {
 	rtk_bt_status_t status;      /*!< GATTC cccd update status. */
 	uint16_t err_code;           /*!< Status of the Characteristic cccd update procedure. 0x00: success. */
 	uint16_t cccd_handle;        /*!< Client characteristic configuration descriptor (CCCD) handle. */
-	bool bnotify;                /*!< Whether the Notify bit was written to the CCCD.
+	bool bnotify;                /*!< Whether the Notify bit was set in the CCCD. Only valid with event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
                                   *   - true: the Notify bit was set.
                                   *   - false: the Notify bit was not set. */
-	bool bindicate;              /*!< Whether the Indicate bit was written to the CCCD.
+	bool bindicate;              /*!< Whether the Indicate bit was set in the CCCD. Only valid with event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
                                   *   - true: the Indicate bit was set.
                                   *   - false: the Indicate bit was not set. */
 } rtk_bt_gattc_cccd_update_ind_t;
@@ -904,7 +905,8 @@ uint16_t rtk_bt_gattc_write(rtk_bt_gattc_write_param_t *p_write_param);
 /**
  * @brief     Write the CCCD of a remote characteristic to enable notifications or indications.
  *            The result is reported asynchronously via event @ref RTK_BT_GATTC_EVT_CCCD_ENABLE_IND.
- * @param[in] p_update_cccd_param: CCCD enable parameters.
+ * @param[in] p_update_cccd_param: CCCD enable parameters. Field bnotify and bindicate of this param decide whether
+ *                                 notify/indicate bits or both of them are set. At least one of bnotify and bindicate shall be true.
  *                                 Must not be NULL.
  * @return
  *            - @ref rtk_bt_err_common
@@ -913,9 +915,9 @@ uint16_t rtk_bt_gattc_enable_notify_or_indicate(
 	rtk_bt_gattc_update_cccd_param_t *p_update_cccd_param);
 
 /**
- * @brief     Write the CCCD of a remote characteristic to disable notifications or indications.
+ * @brief     Clear the CCCD of a remote characteristic to disable both notifications and indications.
  *            The result is reported asynchronously via event @ref RTK_BT_GATTC_EVT_CCCD_DISABLE_IND.
- * @param[in] p_update_cccd_param: CCCD disable parameters.
+ * @param[in] p_update_cccd_param: CCCD disable parameters. Field bnotify and bindicate of this param are ignored.
  *                                 Must not be NULL.
  * @return
  *            - @ref rtk_bt_err_common

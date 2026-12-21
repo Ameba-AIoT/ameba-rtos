@@ -142,6 +142,11 @@ uint16_t rtk_bt_gatts_service_changed_indicate(uint16_t conn_handle, uint16_t ci
 uint16_t rtk_bt_gatts_get_attribute_handle(uint16_t app_id, uint16_t attr_index, uint16_t *attr_handle)
 {
 	uint16_t ret = RTK_BT_OK;
+
+	if (!attr_handle) {
+		return RTK_BT_ERR_POINTER_INVALID;
+	}
+
 	rtk_bt_gatts_get_attr_handle_param_t param = {
 		.app_id = app_id,
 		.attr_index = attr_index,
@@ -272,6 +277,10 @@ uint16_t rtk_bt_gattc_enable_notify_or_indicate(
 
 	if (!p_update_cccd_param) {
 		return RTK_BT_ERR_POINTER_INVALID;
+	}
+
+	if (!p_update_cccd_param->bindicate && !p_update_cccd_param->bnotify) {
+		return RTK_BT_ERR_PARAM_INVALID;
 	}
 
 	ret = rtk_bt_send_cmd(RTK_BT_LE_GP_GATTC, RTK_BT_GATTC_ACT_CCCD_ENABLE,

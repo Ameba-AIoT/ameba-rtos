@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include "ameba.h"
+#include "ameba_flashcfg.h"
 #include "time.h"
 #include "vfs_internal.h"
 #include "ameba_ota.h"

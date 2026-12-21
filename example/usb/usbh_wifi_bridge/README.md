@@ -1,15 +1,16 @@
 # Example Description
 
-In this application, Ameba is designed as a layer-2 bridge between a USB CDC ECM device (USB-to-Ethernet adapter) and a Wi-Fi router. Ameba connects to the router as a Wi-Fi station and forwards Ethernet frames between the Wi-Fi STA interface and the USB Ethernet interface, so a downstream device plugged into the adapter gets its IP address from the router by DHCP and talks to the router network directly.
+In this application, Ameba is designed as a layer-2 bridge between a USB CDC ECM device (USB-to-Ethernet adapter) and a Wi-Fi router. Ameba connects to the router as a Wi-Fi station and forwards Ethernet frames between the Wi-Fi STA interface and the USB Ethernet interface, so the USB CDC ECM host (the network host plugged into the adapter, e.g. a PC) gets its IP address from the router by DHCP and talks to the router network directly.
 
 The topology:
 ```
-[Other device]---RJ45---[USB CDC ECM device]---USB Cable---[Ameba]---Wifi---[Router]
+[USB CDC ECM host]---RJ45---[USB CDC ECM device]---USB Cable---[Ameba]---Wifi---[Router]
 ```
 
 Notes:
 - Ameba itself runs no DHCP on either interface (lwIP prints `skip DHCP !!`); it does not route or NAT.
-- The source MAC of every frame sent to Wi-Fi is replaced by the Ameba STA MAC (also inside ARP), and frames from Wi-Fi are delivered to the MAC of the downstream device, so only one downstream device is supported.
+- The source MAC of every frame sent to Wi-Fi is replaced by the Ameba STA MAC (also inside ARP), and unicast frames from Wi-Fi are delivered to the MAC of the USB CDC ECM host, learned from the frames it sends; broadcast and multicast frames are passed as they are. Only one USB CDC ECM host is supported.
+- The DHCP requests of the USB CDC ECM host get the BOOTP broadcast flag, so the router broadcasts its replies: a reply unicast to the host MAC would not be delivered by the AP to the Ameba STA.
 - IPv6 frames are dropped in both directions; IPv4 and ARP are forwarded.
 
 # HW Configuration
@@ -79,7 +80,7 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 # Expect result
 
-1. Set up the test environment as the topology. The USB CDC ECM device shall be a standard CDC ECM USB-to-Ethernet adapter (bInterfaceSubClass 0x06); e.g. an RTL8152/RTL8153/RTL8156 based adapter (its CDC ECM configuration is selected automatically). RNDIS/NCM-only or vendor-specific adapters are not supported. Set the "other device" (e.g. a PC) to obtain its IP address automatically (DHCP).
+1. Set up the test environment as the topology. The USB CDC ECM device shall be a standard CDC ECM USB-to-Ethernet adapter (bInterfaceSubClass 0x06); e.g. an RTL8152/RTL8153/RTL8156 based adapter (its CDC ECM configuration is selected automatically). RNDIS/NCM-only or vendor-specific adapters are not supported. Set the USB CDC ECM host (e.g. a PC) to obtain its IP address automatically (DHCP).
 
 2. Reset the board, following log shall be printed on the LOGUART console, make sure there is no USB related error reported:
 	```
@@ -100,10 +101,10 @@ Refer to the [EVB User Guide](https://aiot.realmcu.com/filelist?document_type=9)
 
 4. Type command `AT+WLCONN=ssid,xx,pw,yy` to connect to the router, xx is the router ssid name, yy is the password. Type `AT+WLCONN` to get more details about the command. Once connected, the `Wait for WIFI connection` log stops and the bridge is active.
 
-5. Verify the bridge on the "other device":
-	- `ipconfig` (Windows) or `ip addr` (Linux): the Ethernet interface gets an IP address in the router subnet (renew it with `ipconfig /renew` if it was assigned before the bridge was up).
+5. Verify the bridge on the USB CDC ECM host:
+	- `ipconfig` (Windows) or `ip addr` (Linux): the Ethernet interface gets an IP address in the router subnet (renew it with `ipconfig /renew` if it was assigned before the bridge was up). Check a Linux client as well, which does not ask for a broadcast reply by itself: `sudo dhclient -v <ifname>` shall end with `bound to <ip>`.
 	- `ping <router IP>`: make sure the ping succeeds and no packet is lost.
-	- (Optional) Throughput: run `iperf -s` on a PC behind the router and `iperf -c <server IP>` on the "other device", or the reverse.
+	- (Optional) Throughput: run `iperf -s` on a PC behind the router and `iperf -c <server IP>` on the USB CDC ECM host, or the reverse.
 
 6. Hotplug: unplug the USB CDC ECM device, the stack is torn down and re-initialized:
 	```

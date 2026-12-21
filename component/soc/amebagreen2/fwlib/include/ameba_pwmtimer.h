@@ -695,6 +695,9 @@ _LONG_CALL_ void RTIM_ChangePeriod(RTIM_TypeDef *TIMx, u32 Autoreload);
 _LONG_CALL_ void RTIM_ChangePeriodImmediate(RTIM_TypeDef *TIMx, u32 Autoreload);
 _LONG_CALL_ void RTIM_ChangePeriod_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us);
 _LONG_CALL_ void RTIM_ChangePeriodImmediate_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us);
+/// @cond
+_LONG_CALL_ u64 RTIM_GetPeriodTicks_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us);
+/// @endcond
 _LONG_CALL_ void RTIM_Reset(RTIM_TypeDef *TIMx);
 /**
   * @}

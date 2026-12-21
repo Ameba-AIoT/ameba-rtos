@@ -59,6 +59,9 @@ config WIFI_POWER_TABLE_USRCFG_1v8
 config WIFI_POWER_TABLE_USRCFG_3v3_1v25
     def_bool y
 
+config SUPPORT_WLAN_CRITICAL_CODE_IN_RAM
+    def_bool y
+
 #---------- FEATURE LIST END-------------#
 
 rsource "../../../soc/common/image3/Kconfig.trustzone"
@@ -86,6 +89,8 @@ menu "CONFIG Memory Arch"
         default n
         help
             Not supported on this chip.
+
+    rsource "../../../soc/common/nor_flash/Kconfig"
 endmenu
 
 menu "CONFIG Link Option"

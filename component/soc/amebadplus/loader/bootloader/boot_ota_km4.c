@@ -80,7 +80,7 @@ u8 BOOT_OTA_SlotSelect(void)
 	for (i = 0; i < 2; i++) {
 		_memcpy((void *)&Cert[i], (void *)OTA_Region[IMG_CERT][i], sizeof(Certificate_TypeDef));
 
-		if (_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) {
+		if ((_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) && (Cert[i].TableSize <= sizeof(Certificate_TypeDef))) {
 			/* Update 8K certificate size if cert version is 2 */
 			if (Cert[i].Ver >= CERT_VERSION_8KB) {
 				OTA_Region[IMG_IMG2][i] = OTA_Region[IMG_CERT][i] + CERT_SIZE_8K_ALIGN;

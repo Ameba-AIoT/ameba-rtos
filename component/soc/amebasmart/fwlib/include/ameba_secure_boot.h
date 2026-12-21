@@ -49,15 +49,15 @@ extern "C" {
 #define SBOOT_ECP_MAX_PT_LEN			( 2 * SBOOT_ECP_MAX_BYTES)
 #define SBOOT_ECP_BIT2BYTE(x)			( ( (x) + 7 ) / 8 )
 
-#define IS_EDDSA(x)				(x == AUTHID_EDDSA_25519)
-#define IS_ECDSA(x)				(x == AUTHID_ECDSA_SECP192R1) || \
-								(x == AUTHID_ECDSA_SECP224R1) || \
-								(x == AUTHID_ECDSA_SECP256R1) || \
-								(x == AUTHID_ECDSA_BP256R1) || \
-								(x == AUTHID_ECDSA_CURVE25519) || \
-								(x == AUTHID_ECDSA_SECP192K1) || \
-								(x == AUTHID_ECDSA_SECP224K1) || \
-								(x == AUTHID_ECDSA_SECP256K1)
+#define IS_EDDSA(x)				((x) == AUTHID_EDDSA_25519)
+#define IS_ECDSA(x)				(((x) == AUTHID_ECDSA_SECP192R1) || \
+								((x) == AUTHID_ECDSA_SECP224R1) || \
+								((x) == AUTHID_ECDSA_SECP256R1) || \
+								((x) == AUTHID_ECDSA_BP256R1) || \
+								((x) == AUTHID_ECDSA_CURVE25519) || \
+								((x) == AUTHID_ECDSA_SECP192K1) || \
+								((x) == AUTHID_ECDSA_SECP224K1) || \
+								((x) == AUTHID_ECDSA_SECP256K1))
 
 /*HashAlg_TypeDef*/
 #define HASHID_SHA256		0

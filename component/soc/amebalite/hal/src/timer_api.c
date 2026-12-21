@@ -57,6 +57,13 @@ static u32 gtimer_timeout_handler(void *data)
 	return 0;
 }
 
+static u64 gtimer_period_ticks_us(u32 tid, u32 period_us)
+{
+	u64 ticks = tid <= TIMER7 ? ((u64)period_us * 32768 / 1000000) : period_us;
+
+	return ticks;
+}
+
 /**
   * @brief  Initialize the timer device, including timer registers and interrupt.
   * @param  obj Timer object defined in application software.
@@ -122,7 +129,7 @@ uint64_t gtimer_read_us(gtimer_t *obj)   //need to be test in IAR(64bit computin
 
 	uint64_t time_us = 0;
 	if (obj->timer_id <= TIMER7) {
-		time_us = (uint64_t)(gtimer_read_tick(obj) * ((float)1000000 / 32768));
+		time_us = (uint64_t)gtimer_read_tick(obj) * 1000000 / 32768;
 	} else if (obj->timer_id >= TIMER10) {
 		time_us = gtimer_read_tick(obj);
 	}
@@ -138,15 +145,15 @@ uint64_t gtimer_read_us(gtimer_t *obj)   //need to be test in IAR(64bit computin
 void gtimer_reload(gtimer_t *obj, uint32_t duration_us)
 {
 	uint32_t tid = obj->timer_id;
-	uint32_t temp = 0;
+	u64 ticks;
 
-	assert_param(obj->timer_id < GTIMER_MAX && (obj->timer_id != TIMER8) && (obj->timer_id != TIMER9));
-	if (obj->timer_id <= TIMER7) {
-		temp = (uint32_t)((float)duration_us / 1000000 * 32768) - 1;
-	} else {
-		temp = (uint32_t)duration_us - 1;
+	assert_param(tid < GTIMER_MAX && tid != TIMER8 && tid != TIMER9);
+	ticks = gtimer_period_ticks_us(tid, duration_us);
+	if (ticks == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
 	}
-	RTIM_ChangePeriodImmediate(TIMx[tid], temp);
+	RTIM_ChangePeriodImmediate(TIMx[tid], (u32)(ticks - 1));
 }
 
 /**
@@ -173,7 +180,12 @@ void gtimer_start(gtimer_t *obj)
   */
 void gtimer_start_one_shout(gtimer_t *obj, uint32_t duration_us, void *handler, uint32_t hid)
 {
-	assert_param(obj->timer_id < GTIMER_MAX);
+	assert_param(obj->timer_id < GTIMER_MAX && obj->timer_id != TIMER8 && obj->timer_id != TIMER9);
+
+	if (gtimer_period_ticks_us(obj->timer_id, duration_us) == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
+	}
 
 	obj->is_periodcal = FALSE;
 	obj->handler = handler;
@@ -193,7 +205,12 @@ void gtimer_start_one_shout(gtimer_t *obj, uint32_t duration_us, void *handler, 
   */
 void gtimer_start_periodical(gtimer_t *obj, uint32_t duration_us, void *handler, uint32_t hid)
 {
-	assert_param(obj->timer_id < GTIMER_MAX);
+	assert_param(obj->timer_id < GTIMER_MAX && obj->timer_id != TIMER8 && obj->timer_id != TIMER9);
+
+	if (gtimer_period_ticks_us(obj->timer_id, duration_us) == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
+	}
 
 	obj->is_periodcal = TRUE;
 	obj->handler = handler;

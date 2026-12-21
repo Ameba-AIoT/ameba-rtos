@@ -612,6 +612,10 @@ u32 I2C_MasterReadDW(I2C_TypeDef *I2Cx, u8 *pBuf, u32 len)
 {
 	u32 cnt = 0;
 
+	if (len == 0) {
+		return 0;
+	}
+
 	/* read in the DR register the data to be received */
 	for (cnt = 0; cnt < len; cnt++) {
 		if (cnt >= len - 1) {

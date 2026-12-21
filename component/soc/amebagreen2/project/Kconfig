@@ -52,6 +52,9 @@ config SUPPORT_USBH_ECM_BRIDGE
 config SUPPORT_HEAP_TRACE
     def_bool y
 
+config SUPPORT_WIFI_TRX_SRAM
+    def_bool y
+
 #---------- FEATURE LIST END-------------#
 
 rsource "../../../soc/common/image3/Kconfig.trustzone"
@@ -83,6 +86,8 @@ menu "CONFIG Memory Arch"
         default n
         help
             Not supported on this chip.
+
+    rsource "../../../soc/common/nor_flash/Kconfig"
 endmenu
 
 menu "CONFIG Link Option"

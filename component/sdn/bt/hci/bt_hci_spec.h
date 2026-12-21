@@ -2877,4 +2877,22 @@ struct bt_hci_evt_le_cs_config_complete {
 	uint8_t  t_pm_time;
 } __attribute__((packed));
 
+#define BT_HCI_EVT_LE_CS_PROCEDURE_ENABLE_COMPLETE 0x30
+struct bt_hci_evt_le_cs_procedure_enable_complete {
+	uint8_t  subevent;
+	uint8_t  status;
+	uint16_t handle;
+	uint8_t  config_id;
+	uint8_t  state;
+	uint8_t  tone_antenna_config_selection;
+	uint8_t  selected_tx_power;
+	uint8_t  subevent_len[3];
+	uint8_t  subevents_per_event;
+	uint16_t subevent_interval;
+	uint16_t event_interval;
+	uint16_t procedure_interval;
+	uint16_t procedure_count;
+	uint16_t max_procedure_len;
+} __attribute__((packed));
+
 #endif

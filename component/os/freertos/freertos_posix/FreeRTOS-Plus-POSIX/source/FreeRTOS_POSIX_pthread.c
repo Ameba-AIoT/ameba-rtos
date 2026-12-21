@@ -36,7 +36,6 @@
 #include "FreeRTOS_POSIX.h"
 #include "FreeRTOS_POSIX/errno.h"
 #include "FreeRTOS_POSIX/pthread.h"
-#include "FreeRTOS_POSIX/utils.h"
 
 #define pthreadDETACH_STATE_MASK      0x8000
 #define pthreadSCHED_PRIORITY_MASK    0x7FFF

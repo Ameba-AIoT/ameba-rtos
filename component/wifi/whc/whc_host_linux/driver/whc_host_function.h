@@ -126,13 +126,11 @@ int whc_host_get_dfs_master(u8 *dfs_master);
 int whc_host_get_txpower(u8 rate, s8 *txpwr);
 int whc_host_get_ant_info(u8 *antdiv_mode, u8 *curr_ant);
 int whc_host_set_country_code(char *cc);
-int whc_host_set_regd_info_from_country_code(char *cc, u8 refresh_txpwr_11d);
+int whc_host_set_regd_info_from_country_code(char *cc);
 void whc_host_get_efuse_regd(struct rtw_efuse_regd *efuse);
 int whc_host_set_regd(struct rtw_regd_info *info);
-void whc_host_save_regd_info(u8 *cc, u8 chplan, u8 pwr_lmt);
+void whc_host_save_regd_info(struct rtw_regd_info *info);
 bool whc_host_get_regd_info_from_cc_table(u8 *country_code, struct rtw_regd_info *info);
-int whc_host_get_country_code(struct rtw_country_code_table *table);
-int whc_host_get_regd_info(struct rtw_country_code_table *table);
 int whc_host_dev_driver_is_mp(u8 *is_mp);
 #ifdef CONFIG_WHC_HCI_IPC
 void whc_host_atomic_work_handler(struct work_struct *work);

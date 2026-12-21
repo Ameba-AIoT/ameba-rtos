@@ -93,6 +93,15 @@ config WHC_ETH
 	  independent Linux netdev on the host. The frames use a dedicated
 	  interface (EP2 BULK IN / EP3 BULK OUT).
 
+config WHC_USB_AUTOSUSPEND
+	bool "USB runtime autosuspend"
+	depends on WHC_HCI_USB
+	default n
+	help
+	  Let the USB core suspend the idle link: TX resumes the device first,
+	  device data wakes the host by remote wakeup. Enabled at probe, and can
+	  be toggled at runtime by power/control (auto/on) of the USB device.
+
 config NAN
 	bool "NAN (Wi-Fi Aware)"
 

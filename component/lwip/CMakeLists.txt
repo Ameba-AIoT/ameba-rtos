@@ -115,32 +115,36 @@ ameba_list_append(private_compile_options
 # usb_eth_itf.h, the network interface control of the USB Ethernet examples
 if(CONFIG_LWIP_USB_ETHERNET)
 ameba_list_append(private_includes
-    ../usb/common/app
+    ${c_CMPT_USB_DIR}/common/app
 )
 endif()
 ameba_list_append_if(CONFIG_USB_ETH_ITF private_sources
-    ../usb/common/app/usb_eth_itf.c
+    ${c_CMPT_USB_DIR}/common/app/usb_eth_itf.c
+)
+# usb_eth_bridge.c: the lwIP side of usb_eth_bridge.h, the layer 2 bridge between the Wi-Fi STA and the USB netif
+ameba_list_append_if(CONFIG_USB_ETH_BRIDGE private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_eth_bridge.c
 )
 
 # USB Ethernet support for R-NAT
 if(CONFIG_LWIP_USB_ETHERNET)
 if(CONFIG_USBD_CDC_ECM)
 ameba_list_append(private_includes
-    ../usb/device/core
-    ../usb/device/cdc_ecm
-    ../usb/device/common/cdc
-    ../usb/common/core
-    ../usb/common/class
+    ${c_CMPT_USB_DIR}/device/core
+    ${c_CMPT_USB_DIR}/device/cdc_ecm
+    ${c_CMPT_USB_DIR}/device/common/cdc
+    ${c_CMPT_USB_DIR}/common/core
+    ${c_CMPT_USB_DIR}/common/class
 )
 endif()
 if(CONFIG_USBH_CDC_ECM)
 ameba_list_append(private_includes
-    ../usb/host/core
-    ../usb/host/cdc_ecm
-    ../usb/host/common/cdc
-    ../usb/host/cdc_acm
-    ../usb/common/core
-    ../usb/common/class
+    ${c_CMPT_USB_DIR}/host/core
+    ${c_CMPT_USB_DIR}/host/cdc_ecm
+    ${c_CMPT_USB_DIR}/host/common/cdc
+    ${c_CMPT_USB_DIR}/host/cdc_acm
+    ${c_CMPT_USB_DIR}/common/core
+    ${c_CMPT_USB_DIR}/common/class
 )
 endif()
 endif()

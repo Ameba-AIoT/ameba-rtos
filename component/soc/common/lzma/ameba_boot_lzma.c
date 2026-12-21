@@ -217,6 +217,16 @@ static u8 bootLzma_decompress(/* void *adaptor,*/ u32 read_addr, u32 lzmafile_re
 			outputFileSize |= (u32)(p_curr_lzma_file_addr[BOOTLZMA_LZMA_UNCOMPRESSED_SIZE - 2]) << 8;
 			outputFileSize |= (u32)(p_curr_lzma_file_addr[BOOTLZMA_LZMA_UNCOMPRESSED_SIZE - 3]); //LSB
 
+			/* the tool writes "size unknown" (0xFFFFFFFF), so the output is bounded by the 16KB buffer, not the header */
+			if (outputFileSize > BOOTLZMA_DECOMP_FILE_SIZE) {
+				outputFileSize = BOOTLZMA_DECOMP_FILE_SIZE;
+			}
+			if (curr_lzmaFileSize <= LZMA_PROPS_SIZE + BOOTLZMA_LZMA_UNCOMPRESSED_SIZE) {
+				RTK_LOGE(TAG, "LZMA chunk %d size err\n", n_file);
+				retVal = FALSE;
+				break;
+			}
+
 			srcLen = (curr_lzmaFileSize - LZMA_PROPS_SIZE) - BOOTLZMA_LZMA_UNCOMPRESSED_SIZE;
 			/* LZMA DECODE */
 			result = (int)LzmaDecode(&output_buf[0], (SizeT *)&outputFileSize,
@@ -283,7 +293,7 @@ u8 bootLzma_main_function(u32 read_addr, u32 write_addr_st, u32 write_addr_end)
 		bootLzma_flash_range_erase(write_addr_st, totalFiles * BOOTLZMA_DECOMP_FILE_SIZE);
 	} else {
 		RTK_LOGE(TAG, "OTA file is too big\r\n");
-		return retVal;
+		return FALSE;
 	}
 
 	/* Step 3. check if hash check ok */

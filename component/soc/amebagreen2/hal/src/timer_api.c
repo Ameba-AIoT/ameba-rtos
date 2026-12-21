@@ -118,26 +118,40 @@ uint64_t gtimer_read_us(gtimer_t *obj)   //need to be test in IAR(64bit computin
 
 	uint64_t time_us = 0;
 	uint8_t clk_source = 0;
+	uint32_t clk_divider = 1;
 
 	switch (obj->timer_id) {
 	case 0:
 		clk_source = RCC_PeriphClockSourceGet(LTIM0);
+		if (clk_source) {
+			clk_divider = RCC_PeriphClockDividerGet(XTAL_LTIM0);
+		}
 		break;
 	case 1:
 		clk_source = RCC_PeriphClockSourceGet(LTIM1);
+		if (clk_source) {
+			clk_divider = RCC_PeriphClockDividerGet(XTAL_LTIM1);
+		}
 		break;
 	case 2:
 		clk_source = RCC_PeriphClockSourceGet(LTIM2);
+		if (clk_source) {
+			clk_divider = RCC_PeriphClockDividerGet(XTAL_LTIM2);
+		}
 		break;
 	case 3:
 		clk_source = RCC_PeriphClockSourceGet(LTIM3);
+		if (clk_source) {
+			clk_divider = RCC_PeriphClockDividerGet(XTAL_LTIM3);
+		}
 		break;
 	}
 
 	if (!clk_source) {
-		time_us = (uint64_t)(gtimer_read_tick(obj) * ((float)1000000 / 32768));
+		time_us = (uint64_t)gtimer_read_tick(obj) * 1000000 / 32768;
 	} else {
-		time_us = gtimer_read_tick(obj);
+		/* 40MHz/divider: one tick is divider/40 us. */
+		time_us = (uint64_t)gtimer_read_tick(obj) * clk_divider / 40;
 	}
 
 	return (time_us);
@@ -181,13 +195,21 @@ void gtimer_start(gtimer_t *obj)
   */
 void gtimer_start_one_shout(gtimer_t *obj, uint32_t duration_us, void *handler, uint32_t hid)
 {
-	assert_param(obj->timer_id < GTIMER_MAX);
+	uint32_t tid = obj->timer_id;
+
+	assert_param(tid < GTIMER_MAX);
+
+	uint64_t ticks = RTIM_GetPeriodTicks_us(TIMx[tid], (uint8_t)tid, duration_us);
+	if (ticks == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
+	}
 
 	obj->is_periodcal = FALSE;
 	obj->handler = handler;
 	obj->hid = hid;
 
-	gtimer_reload(obj, duration_us);
+	RTIM_ChangePeriodImmediate(TIMx[tid], (uint32_t)(ticks - 1));
 	gtimer_start(obj);
 }
 
@@ -201,13 +223,21 @@ void gtimer_start_one_shout(gtimer_t *obj, uint32_t duration_us, void *handler, 
   */
 void gtimer_start_periodical(gtimer_t *obj, uint32_t duration_us, void *handler, uint32_t hid)
 {
-	assert_param(obj->timer_id < GTIMER_MAX);
+	uint32_t tid = obj->timer_id;
+
+	assert_param(tid < GTIMER_MAX);
+
+	uint64_t ticks = RTIM_GetPeriodTicks_us(TIMx[tid], (uint8_t)tid, duration_us);
+	if (ticks == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
+	}
 
 	obj->is_periodcal = TRUE;
 	obj->handler = handler;
 	obj->hid = hid;
 
-	gtimer_reload(obj, duration_us);
+	RTIM_ChangePeriodImmediate(TIMx[tid], (uint32_t)(ticks - 1));
 	gtimer_start(obj);
 }
 

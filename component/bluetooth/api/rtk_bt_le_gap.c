@@ -2146,6 +2146,12 @@ uint16_t rtk_bt_le_gap_dtm_tx_test(rtk_bt_le_dtm_tx_param_t *p_tx_param, rtk_bt_
 	}
 
 	if (tx_version > RTK_BT_LE_DTM_TX_VERSION_V3) {
+		if (p_tx_param->tx_power_level < -127 ||
+			(p_tx_param->tx_power_level > 20 &&
+			 p_tx_param->tx_power_level != 0x7E &&
+			 p_tx_param->tx_power_level != 0x7F)) {
+			return RTK_BT_ERR_PARAM_INVALID;
+		}
 		act = RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V4;
 	}
 

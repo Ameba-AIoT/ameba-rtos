@@ -251,7 +251,7 @@ s32 wifi_on(u8 mode)
 	whc_ipc_host_init_skb();
 	whc_ipc_host_init_rtwpbuf_pool();
 
-	wifi_set_regd_info_from_config();
+	rtw_set_regd_info_from_config();
 
 	param_buf[0] = mode;
 	ret = whc_host_api_message_send(WHC_API_WIFI_ON, param_buf, 1);

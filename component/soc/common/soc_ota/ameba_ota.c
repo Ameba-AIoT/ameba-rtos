@@ -5,6 +5,7 @@
  */
 
 #include "ameba_soc.h"
+#include "ameba_flashcfg.h"
 #include "ameba_ota.h"
 
 u32 IMG_ADDR[OTA_IMGID_MAX][2] = {0}; /* IMG Flash Physical Address use for OTA */

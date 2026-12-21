@@ -893,10 +893,17 @@ uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 {
 	int ret;
 	int t;
+	/* also called from traceTASK_SWITCHED_OUT (PendSV), where vTaskSuspendAll is not allowed */
+	u32 is_isr = CPU_InInterrupt();
+	UBaseType_t saved_status = 0;
 
 	(void)COMPREHENSIVE_CHECK; /* only consumed when CORRUPTION_DETECT_LITE is on */
 
-	vTaskSuspendAll();
+	if (is_isr) {
+		saved_status = taskENTER_CRITICAL_FROM_ISR();
+	} else {
+		vTaskSuspendAll();
+	}
 
 	for (t = 0; t < TYPE_ALL; t++) {
 		tlsf_inst_t *inst = &g_tlsf[t];
@@ -906,7 +913,11 @@ uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 
 		ret = tlsf_check(inst->handle);
 		if (ret != 0) {
-			(void)xTaskResumeAll();
+			if (is_isr) {
+				taskEXIT_CRITICAL_FROM_ISR(saved_status);
+			} else {
+				(void)xTaskResumeAll();
+			}
 			configASSERT(pdFALSE);
 			return pdFALSE;
 		}
@@ -921,7 +932,11 @@ uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 #endif /* CONFIG_HEAP_CORRUPTION_DETECT_LITE */
 	}
 
-	(void) xTaskResumeAll();
+	if (is_isr) {
+		taskEXIT_CRITICAL_FROM_ISR(saved_status);
+	} else {
+		(void) xTaskResumeAll();
+	}
 
 	return pdTRUE;
 }

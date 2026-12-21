@@ -8,14 +8,12 @@
 
 #ifdef CONFIG_SUPPORT_ATCMD
 
-#include "lwip_netconf.h"
 #include "at_intf_uart.h"
 #include "at_intf_spi.h"
 #include "at_intf_sdio.h"
 #include "at_intf_usbd.h"
 #include "at_intf_usbh.h"
 #include "atcmd_service.h"
-#include "atcmd_sys_common.h"
 #if defined(CONFIG_VFS_SUPPORTED)
 #include "vfs.h"
 #include "kv.h"
@@ -24,7 +22,6 @@
 #endif
 #endif
 
-#include "atcmd_sys.h"
 #ifdef CONFIG_DIAGNOSE_EN
 #include "atcmd_diag.h"
 #endif
@@ -42,8 +39,6 @@
 #include "atcmd_ota.h"
 #endif
 #endif
-#include "atcmd_fs.h"
-#include "atcmd_ethernet.h"
 #endif
 
 #if defined(CONFIG_BT) && CONFIG_BT
@@ -59,7 +54,6 @@
 #endif
 
 #ifndef CONFIG_AMEBAD
-#include "atcmd_otp.h"
 #endif
 
 #if (defined CONFIG_ATCMD_HOST_CONTROL && (defined CONFIG_WHC_HOST || defined CONFIG_WHC_NONE))

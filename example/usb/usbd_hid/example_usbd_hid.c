@@ -249,13 +249,14 @@ static const usbd_hid_cb_t hid_usr_cb = {
 	.status_changed = hid_cb_status_changed,
 };
 
-/* Exported variables --------------------------------------------------------*/
-
-/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
+/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not. Static and used:
+   the section, kept by the linker, is the only user, and the name stays local in a usb_drd image */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t hid_cmd_table[] = {
+__attribute__((used)) static const log_item_t hid_cmd_table[] = {
 	{"+USBDHID", hid_atcmd},
 };
+
+/* Exported variables --------------------------------------------------------*/
 
 /* Private functions ---------------------------------------------------------*/
 

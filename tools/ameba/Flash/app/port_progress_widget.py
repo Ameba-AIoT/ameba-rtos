@@ -23,6 +23,14 @@ class PortProgressWidget(QWidget):
             "QProgressBar::chunk { background-color: #2196F3; }"
         )
 
+    def set_waiting(self, text: str):
+        self.bar.setValue(0)
+        self.bar.setFormat(text)
+        self.bar.setStyleSheet(
+            "QProgressBar::chunk { background-color: #2196F3; }"
+        )
+        self.bar.setToolTip("")
+
     def set_progress(self, pct: int):
         self.bar.setValue(pct)
         self.bar.setFormat(f"{pct}%")

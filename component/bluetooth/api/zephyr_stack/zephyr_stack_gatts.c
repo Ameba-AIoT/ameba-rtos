@@ -209,42 +209,13 @@ static bool _copy_write_buf(zephyr_gatts_received_req_t *req, const void *buf, u
 	return true;
 }
 
-static ssize_t bt_stack_gatts_write_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+static ssize_t bt_stack_gatts_common_write_cb(struct bt_conn *conn, zephyr_gatts_received_req_t *req, uint16_t app_id,
+											  uint16_t index, uint16_t offset, uint16_t len, uint8_t flag)
 {
 	rtk_bt_gatts_write_ind_t *p_ind = NULL;
 	rtk_bt_evt_t *p_evt = NULL;
-	uint16_t app_id;
-	uint16_t index = 0;
-	zephyr_gatts_received_req_t *req = &received_req[bt_conn_index(conn)];
 	void *sem = wait_rsp_sem[bt_conn_index(conn)];
 	ssize_t ret = -1;
-
-	index = bt_stack_gatts_evt_get_attr_index(attr, &app_id);
-	if (index == 0) {
-		goto end;
-	}
-
-	/* just buffer data */
-	if (flags & BT_GATT_WRITE_FLAG_PREPARE) {
-		/* data mismatch */
-		if (req->data && ((req->conn_handle != conn->handle) || (req->index != index) || (req->app_id != app_id))) {
-			clear_received_req(req);
-		}
-
-		if (!_copy_write_buf(req, buf, len, conn->handle, index, app_id)) {
-			goto end;
-		}
-
-		return 0;
-	}
-
-	if (flags & BT_GATT_WRITE_FLAG_EXECUTE) {
-		if (!req->data || ((req->conn_handle != conn->handle) || (req->index != index))) {/* data mismatch */
-			goto end;
-		}
-	} else if (!_copy_write_buf(req, buf, len, conn->handle, index, app_id)) {
-		goto end;
-	}
 
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTS, RTK_BT_GATTS_EVT_WRITE_IND, sizeof(rtk_bt_gatts_write_ind_t) + req->len);
 	if (!p_evt) {
@@ -252,7 +223,7 @@ static ssize_t bt_stack_gatts_write_cb(struct bt_conn *conn, const struct bt_gat
 	}
 
 	p_ind = (rtk_bt_gatts_write_ind_t *)p_evt->data;
-	p_ind->type = (flags & BT_GATT_WRITE_FLAG_CMD) ? RTK_BT_GATTS_WRITE_NO_RESP : RTK_BT_GATTS_WRITE_REQ;
+	p_ind->type = (flag & BT_GATT_WRITE_FLAG_CMD) ? RTK_BT_GATTS_WRITE_NO_RESP : RTK_BT_GATTS_WRITE_REQ;
 	p_ind->app_id = app_id;
 	p_ind->conn_handle = conn->handle;
 	p_ind->index = index;
@@ -287,6 +258,68 @@ static ssize_t bt_stack_gatts_write_cb(struct bt_conn *conn, const struct bt_gat
 end:
 	clear_received_req(req);
 	return ret;
+}
+
+static ssize_t bt_stack_gatts_ccc_write_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, uint16_t value)
+{
+	uint16_t app_id;
+	uint16_t index = 0;
+	zephyr_gatts_received_req_t *req = &received_req[bt_conn_index(conn)];
+
+	index = bt_stack_gatts_evt_get_attr_index(attr, &app_id);
+	if (index == 0) {
+		goto end;
+	}
+
+	if (!_copy_write_buf(req, &value, 2, conn->handle, index, app_id)) {
+		goto end;
+	}
+
+	return bt_stack_gatts_common_write_cb(conn, req, app_id, index, 0, 2, 0);
+
+end:
+	clear_received_req(req);
+	return -1;
+}
+
+static ssize_t bt_stack_gatts_write_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	uint16_t app_id;
+	uint16_t index = 0;
+	zephyr_gatts_received_req_t *req = &received_req[bt_conn_index(conn)];
+
+	index = bt_stack_gatts_evt_get_attr_index(attr, &app_id);
+	if (index == 0) {
+		goto end;
+	}
+
+	/* just buffer data */
+	if (flags & BT_GATT_WRITE_FLAG_PREPARE) {
+		/* data mismatch */
+		if (req->data && ((req->conn_handle != conn->handle) || (req->index != index) || (req->app_id != app_id))) {
+			clear_received_req(req);
+		}
+
+		if (!_copy_write_buf(req, buf, len, conn->handle, index, app_id)) {
+			goto end;
+		}
+
+		return 0;
+	}
+
+	if (flags & BT_GATT_WRITE_FLAG_EXECUTE) {
+		if (!req->data || ((req->conn_handle != conn->handle) || (req->index != index))) {/* data mismatch */
+			goto end;
+		}
+	} else if (!_copy_write_buf(req, buf, len, conn->handle, index, app_id)) {
+		goto end;
+	}
+
+	return bt_stack_gatts_common_write_cb(conn, req, app_id, index, offset, len, flags);
+
+end:
+	clear_received_req(req);
+	return -1;
 }
 
 static void bt_stack_gatts_indicate_cb(struct bt_conn *conn, struct bt_gatt_indicate_params *params, uint8_t err)
@@ -377,6 +410,51 @@ static void bt_stack_gatts_ccc_update_cb(struct bt_conn *conn, const struct bt_g
 	rtk_bt_evt_indicate(p_evt, NULL);
 }
 
+static void bt_stack_gatts_svc_changed_cccd_update(struct bt_conn *conn, uint16_t value)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_gatts_service_changed_cccd_ind_t *p_ind = NULL;
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTS, RTK_BT_GATTS_EVT_SERVICE_CHANGED_CCCD_IND,
+								sizeof(rtk_bt_gatts_service_changed_cccd_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_gatts_service_changed_cccd_ind_t *)p_evt->data;
+	p_ind->conn_handle = conn->handle;
+	p_ind->cccd_enable = (value & BT_GATT_CCC_INDICATE) ? true : false;
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+#if defined(CONFIG_BT_GATT_CACHING)
+static void bt_stack_gatts_svc_client_feat_write(struct bt_conn *conn, uint8_t value)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_gatts_client_supported_features_ind_t *p_ind = NULL;
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GATTS, RTK_BT_GATTS_EVT_CLIENT_SUPPORTED_FEATURES,
+								sizeof(rtk_bt_gatts_client_supported_features_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_gatts_client_supported_features_ind_t *)p_evt->data;
+	p_ind->conn_handle = conn->handle;
+	p_ind->features = value;
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+#endif
+
+static struct bt_gatt_static_svc_cb bt_stack_gatts_builtin_service_cb = {
+	.svc_changed_cccd_update = bt_stack_gatts_svc_changed_cccd_update,
+#if defined(CONFIG_BT_GATT_CACHING)
+	.client_feat_write = bt_stack_gatts_svc_client_feat_write,
+#endif
+};
+
 uint16_t bt_stack_gatts_init(rtk_bt_app_conf_t *app_conf)
 {
 	(void)app_conf;
@@ -395,6 +473,7 @@ uint16_t bt_stack_gatts_init(rtk_bt_app_conf_t *app_conf)
 	if (is_stack_never_enabled()) {
 		bt_gatt_cb_register(&bt_zephyr_gatts_cb);
 	}
+	bt_gatt_set_static_service_cb(&bt_stack_gatts_builtin_service_cb);
 
 	return 0;
 
@@ -430,6 +509,8 @@ void bt_stack_gatts_deinit(void)
 		osif_sem_delete(wait_rsp_sem[i]);
 		wait_rsp_sem[i] = NULL;
 	}
+
+	bt_gatt_set_static_service_cb(NULL);
 }
 
 void bt_stack_gatts_disconnect_clear(struct bt_conn *conn)
@@ -512,6 +593,9 @@ static uint16_t _duplicate_attrs(rtk_bt_gatt_attr_t *src, struct bt_gatt_attr *d
 
 		memset(p_ccc, 0, sizeof(struct _bt_gatt_ccc));
 		p_ccc->cfg_updated = bt_stack_gatts_ccc_update_cb;
+		if (RTK_BT_GATT_CCCD_WRITE_APP == src->flag) {
+			p_ccc->cfg_write = bt_stack_gatts_ccc_write_cb;
+		}
 		dst->read = bt_gatt_attr_read_ccc;
 		dst->write = bt_gatt_attr_write_ccc;
 		dst->user_data = p_ccc;  // user_data is struct _bt_gatt_ccc
@@ -912,6 +996,35 @@ uint16_t bt_stack_gatts_service_changed_indicate(void *param)
 #endif
 }
 
+uint16_t bt_stack_gatts_get_attribute_handle(void *param)
+{
+	rtk_bt_gatts_get_attr_handle_param_t *get_handle = (rtk_bt_gatts_get_attr_handle_param_t *)param;
+	zephyr_svc_node *node = NULL;
+	uint16_t handle;
+
+	node = bt_stack_gatts_find_register_srv(get_handle->app_id);
+	if (!node) {
+		return RTK_BT_ERR_NO_ENTRY;
+	}
+
+	if (!node->registered) {
+		return RTK_BT_ERR_STATE_INVALID;
+	}
+
+	if (get_handle->attr_index >= node->svc.attr_count) {
+		return RTK_BT_ERR_PARAM_INVALID;
+	}
+
+	handle = bt_gatt_attr_get_handle(node->svc.attrs + get_handle->attr_index);
+	if (!handle) {
+		return RTK_BT_ERR_LOWER_STACK_API;
+	}
+
+	*get_handle->attr_handle = handle;
+
+	return RTK_BT_OK;
+}
+
 uint16_t bt_stack_gatts_act_handle(rtk_bt_cmd_t *p_cmd)
 {
 	uint16_t ret = RTK_BT_OK;
@@ -942,6 +1055,9 @@ uint16_t bt_stack_gatts_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 	case RTK_BT_GATTS_ACT_SERVICE_CHANGED_INDICATE:
 		ret = bt_stack_gatts_service_changed_indicate(p_cmd->param);
+		break;
+	case RTK_BT_GATTS_ACT_GET_ATTR_HANDLE:
+		ret = bt_stack_gatts_get_attribute_handle(p_cmd->param);
 		break;
 	default:
 		BT_LOGE("%s:unknown act: %d \r\n", __func__, p_cmd->act);

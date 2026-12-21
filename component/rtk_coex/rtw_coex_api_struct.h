@@ -94,6 +94,8 @@ enum rtk_coex_wl_spec_packet_evt {
 	RTK_COEX_WL_PACKET_EVT_DHCP  = 0x1,
 	RTK_COEX_WL_PACKET_EVT_ARP   = 0x2,
 	RTK_COEX_WL_PACKET_EVT_EAPOL = 0x3,
+	RTK_COEX_WL_PACKET_EVT_AUTH  = 0x4,
+	RTK_COEX_WL_PACKET_EVT_ASSOC = 0x5,
 };
 
 /**

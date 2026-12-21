@@ -182,7 +182,7 @@ extern unsigned int sys_now(void);
 #define LWIP_HOOK_IP6_ROUTE             nd6_find_nhb_netif
 #endif
 
-#if defined(CONFIG_HIGH_TP_TEST)
+#if defined(CONFIG_WIFI_TP_HIGH) || defined(CONFIG_WIFI_TP_MAX)
 #if (defined(CONFIG_AMEBAPRO3) && (CONFIG_AMEBAPRO3 == 1))
 #undef	LWIP_WND_SCALE
 #define	LWIP_WND_SCALE                  1
@@ -240,6 +240,27 @@ extern unsigned int sys_now(void);
 
 #undef DEFAULT_ACCEPTMBOX_SIZE
 #define DEFAULT_ACCEPTMBOX_SIZE         600
+#elif defined(CONFIG_WIFI_TP_MAX)
+/* larger rx window to keep more segments in flight; mboxes sized to hold a full window.
+ * rx window beyond 64 MSS gave no further gain, and tcp.c needs TCP_WND/2 <= 0xFFFF (limit about 89 MSS) */
+#undef TCP_WND
+#define TCP_WND                         (64 * TCP_MSS)
+/* window scaling lets the send and rx windows exceed 64KB.
+ * TCP_SNDLOWAT must stay below 0xFFFF - 4*MSS (u16 sndbuf API), so it is set explicitly */
+#undef LWIP_WND_SCALE
+#define LWIP_WND_SCALE                  1
+#undef TCP_RCV_SCALE
+#define TCP_RCV_SCALE                   1
+#undef TCP_SND_BUF
+#define TCP_SND_BUF                     (88 * TCP_MSS)
+#undef TCP_SNDLOWAT
+#define TCP_SNDLOWAT                    (22 * TCP_MSS)
+#undef TCPIP_MBOX_SIZE
+#define TCPIP_MBOX_SIZE                 80
+#undef DEFAULT_UDP_RECVMBOX_SIZE
+#define DEFAULT_UDP_RECVMBOX_SIZE       18
+#undef DEFAULT_TCP_RECVMBOX_SIZE
+#define DEFAULT_TCP_RECVMBOX_SIZE       64
 #else
 #undef TCP_WND
 #define TCP_WND                         (16 * TCP_MSS)

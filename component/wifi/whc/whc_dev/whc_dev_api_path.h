@@ -67,6 +67,7 @@ void whc_event_wifi_get_efuse_regd(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_regd(u32 api_id, u32 *param_buf);
 void whc_event_wifi_get_ant_info(u32 api_id, u32 *param_buf);
 void whc_event_wifi_set_ant_info(u32 api_id, u32 *param_buf);
+void whc_event_wifi_set_keepalive_enable(u32 api_id, u32 *param_buf);
 #ifdef CONFIG_WAR_OFFLOAD
 void whc_event_war_offload_ctrl(u32 api_id, u32 *param_buf);
 void whc_event_war_set_mdns_para(u32 api_id, u32 *param_buf);

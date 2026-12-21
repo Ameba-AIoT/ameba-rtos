@@ -87,7 +87,7 @@ exit:
 
 int32_t at_fs_get_offset(const char *key, void *buffer, int32_t len, int32_t offset)
 {
-	FILE *finfo;
+	FILE *finfo = NULL;
 	int res = -1;
 	char *path = NULL;
 	char *prefix = vfs_get_prefix(g_cert_fs);
@@ -126,9 +126,12 @@ int32_t at_fs_get_offset(const char *key, void *buffer, int32_t len, int32_t off
 	if (res < 0) {
 		RTK_LOGE(TAG, "fread failed,err is %d!!\r\n", res);
 	}
-	fclose(finfo);
 
 exit:
+	if (finfo) {
+		fclose(finfo);
+	}
+
 	if (path) {
 		rtos_mem_free(path);
 	}
@@ -138,7 +141,7 @@ exit:
 
 int32_t at_fs_set_offset(const char *key, const void *val, int32_t len, int32_t offset)
 {
-	FILE *finfo;
+	FILE *finfo = NULL;
 	int res = -1;
 	char *path = NULL;
 	char *prefix = vfs_get_prefix(g_cert_fs);
@@ -180,9 +183,12 @@ int32_t at_fs_set_offset(const char *key, const void *val, int32_t len, int32_t 
 	if (res != len) {
 		RTK_LOGE(TAG, "fwrite failed\r\n");
 	}
-	fclose(finfo);
 
 exit:
+	if (finfo) {
+		fclose(finfo);
+	}
+
 	if (path) {
 		rtos_mem_free(path);
 	}
@@ -193,7 +199,7 @@ exit:
 int at_fs_list(char *buf, int32_t len)
 {
 	dirent *info;
-	void *dir;
+	void *dir = NULL;
 	char *path = NULL;
 	char *name_str = NULL;
 	char *prefix = vfs_get_prefix(g_cert_fs);
@@ -244,8 +250,13 @@ int at_fs_list(char *buf, int32_t len)
 	}
 
 	ret = closedir(dir);
+	dir = NULL;
 
 exit:
+	if (dir) {
+		closedir(dir);
+	}
+
 	if (path) {
 		rtos_mem_free(path);
 	}

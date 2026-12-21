@@ -109,12 +109,16 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel)
 //----------------------------------------------------------------------------//
 s32 wifi_set_countrycode(u8 *cntcode)
 {
-	return wifi_set_regd_info_from_country_code(cntcode, 0);
+	return rtw_set_regd_info_from_country_code(cntcode);
 }
 
-s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
+s32 wifi_get_countrycode(u8 *cntcode)
 {
-	return wifi_get_regd_info(pinfo);
+	if (cntcode == NULL) {
+		return RTK_FAIL;
+	}
+	memcpy(cntcode, rtw_get_regd_info()->country_code, COUNTRY_CODE_LEN);
+	return RTK_SUCCESS;
 }
 
 s32 wifi_get_channel_list(struct rtw_channel_list *ch_list)
@@ -445,6 +449,17 @@ s32 wifi_set_wowlan_ipv6_wake(u8 enable)
 
 	param_buf[0] = (u32)enable;
 	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_WOWLAN_IPV6_WAKE, param_buf, 1);
+	return ret;
+}
+
+s32 wifi_set_keepalive_enable(u8 enable, u8 interval)
+{
+	int ret = 0;
+	u32 param_buf[2];
+
+	param_buf[0] = (u32)enable;
+	param_buf[1] = (u32)interval;
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_KEEPALIVE_EN, param_buf, 2);
 	return ret;
 }
 //----------------------------------------------------------------------------//
@@ -1059,6 +1074,55 @@ s32 wifi_radar_send_data(u16 frame_num, u8 frame_type, u8 *data)
 	param_buf[2] = (u32)radar_send_data_buf;
 	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_RADAR_SEND_DATA, param_buf, 3);
 
+	return ret;
+}
+
+s32 wifi_radar_set_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	int ret = 0;
+	u32 param_buf[1];
+	struct rtw_radar_bb_cfg *cfg_temp;
+
+	if (cfg == NULL) {
+		return -1;
+	}
+	cfg_temp = (struct rtw_radar_bb_cfg *)rtos_mem_zmalloc(sizeof(struct rtw_radar_bb_cfg));
+	if (cfg_temp == NULL) {
+		return -1;
+	}
+	memcpy(cfg_temp, cfg, sizeof(struct rtw_radar_bb_cfg));
+	DCache_Clean((u32)cfg_temp, sizeof(struct rtw_radar_bb_cfg));
+
+	param_buf[0] = (u32)cfg_temp;
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_RADAR_SET_BB_CFG, param_buf, 1);
+
+	rtos_mem_free(cfg_temp);
+	return ret;
+}
+
+s32 wifi_radar_get_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	int ret = 0;
+	u32 param_buf[1];
+	struct rtw_radar_bb_cfg *cfg_temp;
+
+	if (cfg == NULL) {
+		return -1;
+	}
+	cfg_temp = (struct rtw_radar_bb_cfg *)rtos_mem_zmalloc(sizeof(struct rtw_radar_bb_cfg));
+	if (cfg_temp == NULL) {
+		return -1;
+	}
+	DCache_CleanInvalidate((u32)cfg_temp, sizeof(struct rtw_radar_bb_cfg));
+
+	param_buf[0] = (u32)cfg_temp;
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_RADAR_GET_BB_CFG, param_buf, 1);
+	DCache_Invalidate((u32)cfg_temp, sizeof(struct rtw_radar_bb_cfg));
+	if (ret == RTK_SUCCESS) {	/* a failed get keeps the caller's cfg */
+		memcpy(cfg, cfg_temp, sizeof(struct rtw_radar_bb_cfg));
+	}
+
+	rtos_mem_free(cfg_temp);
 	return ret;
 }
 

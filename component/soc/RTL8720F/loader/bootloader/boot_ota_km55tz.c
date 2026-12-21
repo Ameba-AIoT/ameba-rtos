@@ -83,7 +83,7 @@ u8 BOOT_OTA_SlotSelect(void)
 	for (i = 0; i < 2; i++) {
 		BOOT_ImgCopy((void *)&Cert[i], (void *)OTA_Region[IMG_CERT][i], sizeof(Certificate_TypeDef));
 
-		if (_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) {
+		if ((_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) && (Cert[i].TableSize <= sizeof(Certificate_TypeDef))) {
 
 			/* update 8K PQC certificate size */
 			if (Cert[i].Ver >= CERT_VERSION_8KB) {
@@ -262,6 +262,9 @@ fih_ret BOOT_OTA_LoadIMGAll(u8 ImgIndex)
 	/*NP IMG2 OTF configurations*/
 	FIH_CALL(BOOT_ROM_OTFCheck, fih_rc, LogAddr, (u32)__km4ns_flash_text_end__, RSIP_IV1, RSIP_REGION1, Img2KeyGrp,
 			 NP_GCM_TagBase, Manifest[ImgIndex].RSIPConfig, MANIFEST_AP_NP_IMG2_ID);
+	if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
+		goto SBOOT_FAIL;
+	}
 
 	/* NP XIP & SRAM, read with virtual addr in case of encryption */
 	Cnt = sizeof(NpLabel) / sizeof(char *);
@@ -304,6 +307,9 @@ fih_ret BOOT_OTA_LoadIMGAll(u8 ImgIndex)
 	/*AP IMG2 OTF configurations*/
 	FIH_CALL(BOOT_ROM_OTFCheck, fih_rc, LogAddr, (u32)__km4tz_flash_text_end__, RSIP_IV1, RSIP_REGION2, Img2KeyGrp,
 			 AP_GCM_TagBase, Manifest[ImgIndex].RSIPConfig, MANIFEST_AP_NP_IMG2_ID);
+	if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
+		goto SBOOT_FAIL;
+	}
 
 	/* AP XIP & SRAM, read with virtual addr in case of encryption */
 	Cnt = sizeof(ApLabel) / sizeof(char *);
@@ -635,7 +641,7 @@ int BOOT_OTA_LoadNP(void)
 	/* step2: load NP certificate(Slot A & B), get version, select slot */
 	for (i = 0; i < 2; i++) {
 		BOOT_ImgCopy((void *)&Cert[i], (void *)OTA_Region[IMG_CERT][i], sizeof(Certificate_TypeDef));
-		if (_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) {
+		if ((_memcmp(Cert[i].Pattern, ImagePattern, sizeof(ImagePattern)) == 0) && (Cert[i].TableSize <= sizeof(Certificate_TypeDef))) {
 			if (Cert[i].Ver >= CERT_VERSION_8KB) {
 				OTA_Region[IMG_IMG2][i] = OTA_Region[IMG_CERT][i] + CERT_SIZE_8K_ALIGN;
 			}
@@ -703,6 +709,10 @@ int BOOT_OTA_LoadNP(void)
 
 		FIH_CALL(BOOT_ROM_OTFCheck, fih_rc, LogAddr, (u32)__km55ns_app_flash_text_end__, RSIP_IV2, RSIP_REGION1, RSIP_KEY_NUM1,
 				 NP_GCM_TagBase, Manifest[ImgIndex].RSIPConfig, MANIFEST_AP_NP_IMG2_ID);
+		if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
+			ImgIndex = (ImgIndex + 1) % 2;
+			continue;
+		}
 
 		Cnt = sizeof(NpLabel) / sizeof(char *);
 		ImgAddr = LogAddr;

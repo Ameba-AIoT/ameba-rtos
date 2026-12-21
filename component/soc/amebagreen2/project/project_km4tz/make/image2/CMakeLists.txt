@@ -49,18 +49,21 @@ ameba_add_subdirectory_if_exist(${c_CMPT_TFLITE_DIR}/cmake)
 
 ###############################  GENERATE IMAGE  ###################################
 #---------------- PRE LINK -------------------#
-# TRX code placement remap for ameba_sections_rename.py:
-#   IMG2 on FLASH : off -> group all TRX into .flash.only.text (flash);
-#                   All -> .sram.only.text (SRAM); Partial -> no remap
-#   IMG2 on PSRAM/SRAM: force all TRX back to .text (default region), clearing any
-#                   .flash.only/.sram.only baked into the shipped libs (otherwise
-#                   functions stay stuck in flash after switching from FLASH mode)
+# TRX hot function placement remap for ameba_sections_rename.py. The levels are the same for
+# IMG2 on FLASH, PSRAM and SRAM (WIFI_TRX_SRAM_MODE): None keeps them out of SRAM, Partial puts
+# part of them (.sram.only.text, the core ones) in SRAM, All puts all of them (.sram.only.text
+# and .flash.only.text) in SRAM. Functions that are not in SRAM stay in the default region of
+# the image: .flash.only.text on FLASH, and .text on PSRAM/SRAM (clearing any
+# .flash.only/.sram.only baked into the shipped libs, otherwise functions stay stuck in flash
+# after switching from FLASH mode).
 if(CONFIG_IMG2_FLASH)
   set(c_TRX_REMAP
     "$<$<NOT:$<BOOL:${CONFIG_WIFI_MOVE_TRX_CODE_TO_SRAM}>>:--remap=.sram.only.text=.flash.only.text>"
     "$<$<BOOL:${CONFIG_WIFI_TRX_SRAM_ALL}>:--remap=.flash.only.text=.sram.only.text>")
 else()
-  set(c_TRX_REMAP --remap=.flash.only.text=.text,.sram.only.text=.text)
+  set(c_TRX_REMAP
+    "$<$<NOT:$<BOOL:${CONFIG_WIFI_MOVE_TRX_CODE_TO_SRAM}>>:--remap=.sram.only.text=.text>"
+    "$<IF:$<BOOL:${CONFIG_WIFI_TRX_SRAM_ALL}>,--remap=.flash.only.text=.sram.only.text,--remap=.flash.only.text=.text>")
 endif()
 
 add_custom_command(

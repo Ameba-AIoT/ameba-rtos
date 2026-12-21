@@ -105,6 +105,17 @@ class RtSettings():
         self.reorder_mode = int(_g("ReorderMode", _g("REORDERMODE", 0)))
         port_slot_map = _g("PortSlotMap", {})
         self.port_slot_map = dict(port_slot_map) if isinstance(port_slot_map, dict) else {}
+        # Continuous (JIG) download: one Download click keeps downloading one
+        # board per JIG press. The JIG state is read from CTS and RTS is driven
+        # low once the press is debounced so the device boots into download mode.
+        self.continuous_download = bool(_g("ContinuousDownload", False))
+        # How long RTS is held low after the debounced JIG press before the download starts.
+        self.jig_start_delay_in_second = round(max(0, int(_g("JigStartDelayInMillisecond", 500))) / 1000, 3)
+        # How long CTS has to stay stable before a JIG press/release is accepted.
+        self.jig_debounce_in_second = round(max(0, int(_g("JigDebounceInMillisecond", 100))) / 1000, 3)
+        # Clear the previous result when the JIG is pressed instead of when it is
+        # released (mirrors CMODECLRRES of the 1-N MP ImageTool).
+        self.jig_clear_result_on_press = bool(_g("JigClearResultOnPress", False))
 
     def to_dict(self):
         return {
@@ -161,5 +172,9 @@ class RtSettings():
                 "GuiVisiblePorts": self.gui_visible_ports,
                 "ReorderMode": self.reorder_mode,
                 "PortSlotMap": self.port_slot_map,
+                "ContinuousDownload": self.continuous_download,
+                "JigStartDelayInMillisecond": int(round(self.jig_start_delay_in_second * 1000)),
+                "JigDebounceInMillisecond": int(round(self.jig_debounce_in_second * 1000)),
+                "JigClearResultOnPress": self.jig_clear_result_on_press,
             },
         }

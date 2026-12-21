@@ -93,6 +93,23 @@ s32 wifi_set_wowlan_rx_broadcast(u8 enable);
 s32 wifi_set_wowlan_ipv6_wake(u8 enable);
 
 /**
+ * @brief   Dynamically enable/disable STA keepalive.
+ * @param[in]  enable: 0 = disable keepalive, 1 = enable keepalive.
+ * @param[in]  interval: Keepalive interval when enable, unit: second, must be > 0. Ignored when disable.
+ * @return
+ *    - @ref RTK_SUCCESS : The API executed successfully.
+ *    - @ref RTK_FAIL : Failed to send the setting to Wi-Fi FW.
+ *    - -@ref RTK_ERR_BADARG : enable is 1 but interval is 0.
+ * @note
+ *      - Takes effect immediately if STA is connected, otherwise applies on next connection.
+ *      - This function overrides the default setting in ameba_wificfg.c (wifi_user_config.keepalive_interval),
+ *        the setting is kept after reconnection, until next wifi_on() or this API is called again.
+ *      - RTL8720F: limited by HW (6-bit TBTT counter, unit 16 TBTT), interval should be in range [2, 102],
+ *        and the actual interval is aligned down to a step of about 1.6s (based on 100TU beacon interval).
+ */
+s32 wifi_set_keepalive_enable(u8 enable, u8 interval);
+
+/**
  * @brief Set up custom TCP/UDP broadcast port filter white list for wifi wake application core under tickless state
  * @warning There are up to 6 port numbers.
  * @param[in] port_list: port list need to add in port filter white list
@@ -217,12 +234,11 @@ s32 wifi_set_channel(u8 wlan_idx, u8 channel);
 s32 wifi_set_countrycode(u8 *cntcode);
 
 /**
- * @brief  Retrieve current country code information.
- * @param[in]  pinfo: Pointer to store the country code info table containing country code,
- *                    channel plan code, and TX power limit index.
+ * @brief  Retrieve current country code.
+ * @param[out]  cntcode: Pointer to a 2-byte buffer to store the country code.
  * @return  @ref RTK_SUCCESS : The API executed successfully.
  */
-s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo);
+s32 wifi_get_countrycode(u8 *cntcode);
 
 /**
  * @brief  Get the list of available WiFi channels for the current regulatory domain.
@@ -359,7 +375,7 @@ s32 wifi_get_traffic_stats(u8 wlan_idx, union rtw_traffic_stats *traffic_stats);
  * @param[in]  wlan_idx: The Wi-Fi interface:
  *                      - @ref STA_WLAN_INDEX or @ref SOFTAP_WLAN_INDEX : Get RSSI for the interface.
  *                      - @ref NONE_WLAN_INDEX : Get information that is common across all interfaces,
- *                        such as channel loading measurement.
+ *                        such as channel loading measurement and min rssi of all linked peers.
  * @param[in]  mac_addr: Client MAC address for SoftAP mode, NULL for STA and NONE mode.
  * @param[out]  phy_stats: Pointer to union rtw_phy_stats to store the information.
  * @return

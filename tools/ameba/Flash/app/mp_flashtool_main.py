@@ -10,7 +10,7 @@ from PySide6.QtGui import QFont, QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
     QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QScrollArea, QStatusBar,
+    QMenu, QMessageBox, QScrollArea, QSpinBox, QStatusBar,
     QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget, QPushButton,
 )
 
@@ -22,6 +22,7 @@ from base.rt_settings import RtSettings
 from app.port_progress_widget import PortProgressWidget
 from app.download_worker import DownloadWorker
 from app.detect_layout_worker import DetectLayoutWorker
+from app.jig_monitor import JigSession
 
 # Oldest device profile version supported, profiles older than 1.2.0 are converted on load
 MinSupportedDeviceProfileVersion = (1, 1, 0)
@@ -76,8 +77,12 @@ class MPFlashToolMain(QMainWindow):
         self._saved_ports = None
         self._active_workers = 0
         self._running_workers = set()
-        self._workers_with_results = set()
         self._active_batch_log_file = None
+        # Workers whose current download has not reported a result yet; a worker
+        # that exits while listed here is counted as a failure.
+        self._workers_pending_result = set()
+        self._jig_session = None   # JigSession of the running continuous download
+        self._jig_debounce_s = 0.1
         self._detect_layout_worker = None
         self._port_slot_map = {}
         self._port_rows = []       # list of (device_str, QCheckBox, QLabel, PortProgressWidget)
@@ -374,12 +379,64 @@ class MPFlashToolMain(QMainWindow):
         self.lang_checkbox = QCheckBox("中文")
         self.lang_checkbox.setChecked(False)
         right_layout.addWidget(self.lang_checkbox)
+        right_layout.addSpacing(12)
+        right_layout.addWidget(self._create_continuous_download_group())
         right_layout.addStretch()
 
         top_section.addLayout(right_layout)
 
         tab_layout.addLayout(top_section)
         tab_layout.addStretch()
+
+    def _create_continuous_download_group(self):
+        """Continuous (JIG) download options: one Download click keeps downloading
+        one board per JIG press, detected from CTS; RTS is driven low during the
+        start delay and the download so the device boots into download mode."""
+        self.continuous_group = QGroupBox("Continuous Download (JIG)")
+        grid = QGridLayout(self.continuous_group)
+        grid.setSpacing(8)
+
+        self.continuous_download_checkbox = QCheckBox("Enable")
+        grid.addWidget(self.continuous_download_checkbox, 0, 0, 1, 2)
+
+        self._lbl_jig_start_delay = QLabel("Start Delay (ms):")
+        self.jig_start_delay_spin = QSpinBox()
+        self.jig_start_delay_spin.setRange(0, 10000)
+        self.jig_start_delay_spin.setSingleStep(50)
+        self.jig_start_delay_spin.setValue(500)
+        self.jig_start_delay_spin.setToolTip(
+            "How long RTS is held low after the JIG is pressed before the download starts."
+        )
+        grid.addWidget(self._lbl_jig_start_delay, 1, 0)
+        grid.addWidget(self.jig_start_delay_spin, 1, 1)
+
+        self.jig_clear_on_press_checkbox = QCheckBox("Clear result when JIG is pressed")
+        self.jig_clear_on_press_checkbox.setToolTip(
+            "Keep the result after the JIG is released and clear it on the next press."
+        )
+        grid.addWidget(self.jig_clear_on_press_checkbox, 2, 0, 1, 2)
+
+        self._update_continuous_widgets()
+        return self.continuous_group
+
+    # Continuous download needs the CTS/RTS lines of a UART port: it and USB download are
+    # never checked together, also when loaded from Settings.json, so that factory mode
+    # (both checkboxes locked) cannot be left with a combination the Download check rejects.
+    def _on_continuous_download_changed(self, checked):
+        if checked and self.usb_download_checkbox.isChecked():
+            self.usb_download_checkbox.setChecked(False)
+        self._update_continuous_widgets()
+
+    def _on_usb_download_changed(self, checked):
+        if checked and self.continuous_download_checkbox.isChecked():
+            self.continuous_download_checkbox.setChecked(False)
+
+    def _update_continuous_widgets(self):
+        enabled = (self.continuous_download_checkbox.isChecked()
+                   and self.continuous_download_checkbox.isEnabled())
+        for widget in (self._lbl_jig_start_delay, self.jig_start_delay_spin,
+                       self.jig_clear_on_press_checkbox):
+            widget.setEnabled(enabled)
 
     def create_device_list_layout(self):
         root_layout = QVBoxLayout()
@@ -418,7 +475,13 @@ class MPFlashToolMain(QMainWindow):
     def setup_connections(self):
         self.scan_button.clicked.connect(lambda: self.scan_and_populate_devices())
         self.detect_layout_button.clicked.connect(self._on_detect_layout_clicked)
-        self.download_button.clicked.connect(lambda: self.start_download())
+        self.download_button.clicked.connect(self._on_download_button_clicked)
+        self.continuous_download_checkbox.stateChanged.connect(
+            lambda state: self._on_continuous_download_changed(state == Qt.CheckState.Checked.value)
+        )
+        self.usb_download_checkbox.stateChanged.connect(
+            lambda state: self._on_usb_download_changed(state == Qt.CheckState.Checked.value)
+        )
         self.browse_button.clicked.connect(self.browse_image_file)
         self.profile_browse_button.clicked.connect(self.open_profile_file)
         self.factory_mode_checkbox.stateChanged.connect(
@@ -667,7 +730,14 @@ class MPFlashToolMain(QMainWindow):
 
     # ── Download ───────────────────────────────────────────────────────────
 
+    def _on_download_button_clicked(self):
+        if self._jig_session is not None:
+            self.stop_continuous_download()
+        else:
+            self.start_download()
+
     def start_download(self):
+        cn_mode = self.lang_checkbox.isChecked()
         if not getattr(self, "profile_info", None):
             QMessageBox.warning(self, "Missing Profile", "Please load a device profile first.")
             return
@@ -691,6 +761,20 @@ class MPFlashToolMain(QMainWindow):
 
         if not checked_rows:
             QMessageBox.warning(self, "No Device", "Please select at least one device.")
+            return
+
+        continuous = self.continuous_download_checkbox.isChecked()
+        if continuous and self.usb_download_checkbox.isChecked():
+            QMessageBox.warning(
+                self,
+                "不支持连续烧录" if cn_mode else "Continuous Download Unsupported",
+                ("USB 下载不支持连续烧录（治具检测依赖串口 CTS/RTS），"
+                 "请取消 USB 下载或在配置页关闭连续烧录。"
+                 if cn_mode else
+                 "Continuous download needs the CTS/RTS lines of a serial port and does not "
+                 "support USB download. Uncheck USB Download or disable continuous download "
+                 "in the Configuration tab."),
+            )
             return
 
         # Build RtSettings from file then override with GUI selections
@@ -717,9 +801,22 @@ class MPFlashToolMain(QMainWindow):
         # whole image is programmed into flash as-is.
         split_by_layout = self.split_single_image_by_layout_checkbox.isChecked()
 
-        self.download_button.setEnabled(False)
+        self._jig_session = None
+        if continuous:
+            self._jig_session = JigSession(
+                start_delay_s=self.jig_start_delay_spin.value() / 1000,
+                debounce_s=self._jig_debounce_s,
+            )
+
         self.scan_button.setEnabled(False)
         self.detect_layout_button.setEnabled(False)
+        if continuous:
+            # The Download button turns into Stop for the continuous session;
+            # everything a running session depends on is locked meanwhile.
+            self.download_button.setText("停止" if cn_mode else "Stop")
+            self._set_session_inputs_locked(True)
+        else:
+            self.download_button.setEnabled(False)
         self._active_workers = len(checked_rows)
         self._active_batch_log_file = self._log_file
 
@@ -728,7 +825,7 @@ class MPFlashToolMain(QMainWindow):
         self._total_timer = QTimer(self)
         self._total_timer.timeout.connect(self._update_total_timer)
         self._total_timer.start(500)
-        prefix = "Total: " if not self.lang_checkbox.isChecked() else "总计："
+        prefix = "Total: " if not cn_mode else "总计："
         self.total_time_label.setText(f"{prefix}00:00")
 
         # Stop any leftover per-port timers from a previous run
@@ -740,15 +837,11 @@ class MPFlashToolMain(QMainWindow):
         pending_workers = []
         for row, port in checked_rows:
             _, _, timer_lbl, prog = self._port_rows[row]
-            timer_lbl.setText("00:00")
-            prog.reset()
-
-            # Per-port elapsed timer
-            self._port_starts[row] = time.monotonic()
-            pt = QTimer(self)
-            pt.timeout.connect(lambda r=row: self._update_port_timer(r))
-            pt.start(500)
-            self._port_timers[row] = pt
+            if continuous:
+                timer_lbl.setText("--:--")
+                prog.set_waiting(self._jig_waiting_text())
+            else:
+                self._start_port_timer(row)
 
             worker = DownloadWorker(
                 port=port,
@@ -761,10 +854,13 @@ class MPFlashToolMain(QMainWindow):
                 split_by_layout=split_by_layout,
                 log_file=self._log_file,
                 log_level=settings.log_level,
+                jig_session=self._jig_session,
                 parent=self,
             )
             pending_workers.append((row, worker))
             self._running_workers.add(worker)
+            if not continuous:
+                self._workers_pending_result.add(worker)
             worker.progress_updated.connect(
                 lambda pct, r=row: self._on_download_progress(r, pct)
             )
@@ -773,12 +869,113 @@ class MPFlashToolMain(QMainWindow):
                     r, w, ok, msg
                 )
             )
+            worker.jig_pressed.connect(
+                lambda r=row, w=worker: self._on_jig_pressed(r, w)
+            )
+            worker.cycle_started.connect(
+                lambda r=row, w=worker: self._on_jig_cycle_started(r, w)
+            )
+            worker.jig_released.connect(
+                lambda r=row: self._on_jig_released(r)
+            )
+            worker.jig_stopped.connect(
+                lambda r=row: self._on_jig_stopped(r)
+            )
             worker.finished.connect(
                 lambda r=row, w=worker: self._on_worker_thread_finished(r, w)
             )
 
+        if continuous:
+            self.status_bar.showMessage(
+                "连续烧录已启动，请压下治具开始烧录。" if cn_mode
+                else "Continuous download started. Press the JIG to start downloading."
+            )
+
         for _, worker in pending_workers:
             worker.start()
+
+    def stop_continuous_download(self):
+        """Stop the continuous session; downloads in progress run to completion."""
+        if self._jig_session is None or self._jig_session.is_stopped():
+            return
+        self._jig_session.stop()
+        cn_mode = self.lang_checkbox.isChecked()
+        self.download_button.setEnabled(False)
+        self.status_bar.showMessage(
+            "正在停止连续烧录，等待进行中的烧录完成..." if cn_mode
+            else "Stopping continuous download, waiting for running downloads to finish..."
+        )
+
+    def _jig_waiting_text(self):
+        return "等待治具" if self.lang_checkbox.isChecked() else "Wait JIG"
+
+    def _jig_stopped_text(self):
+        return "已停止" if self.lang_checkbox.isChecked() else "Stopped"
+
+    def _set_session_inputs_locked(self, locked):
+        """Lock the inputs a running continuous session depends on; unlocking
+        restores the state implied by factory mode."""
+        self.main_tab_widget.tabBar().setEnabled(not locked)
+        for widget in (self.browse_button, self.image_line_edit, self.all_label,
+                       self.none_label, self.usb_download_checkbox, self.lang_checkbox):
+            widget.setEnabled(not locked)
+        for _, checkbox, _, _ in self._port_rows:
+            checkbox.setEnabled(not locked)
+        if locked:
+            for widget in (self.baudrate_combo, self.addr_hex_edit, self.len_hex_edit,
+                           self.chip_erase_checkbox):
+                widget.setEnabled(False)
+        else:
+            self._apply_factory_mode(self.factory_mode_checkbox.isChecked())
+
+    def _start_port_timer(self, row):
+        if row in self._port_timers:
+            self._port_timers.pop(row).stop()
+        self._port_rows[row][2].setText("00:00")
+        self._port_rows[row][3].reset()
+        self._port_starts[row] = time.monotonic()
+        pt = QTimer(self)
+        pt.timeout.connect(lambda r=row: self._update_port_timer(r))
+        pt.start(500)
+        self._port_timers[row] = pt
+
+    def _stop_port_timer(self, row):
+        if row in self._port_timers:
+            self._port_timers.pop(row).stop()
+        self._update_port_timer(row)  # one last tick to show final value
+
+    def _on_jig_pressed(self, row: int, worker):
+        """Clear the previous result as soon as the press is confirmed, before the
+        start delay; the timer starts with the download (_on_jig_cycle_started)."""
+        if worker not in self._running_workers:
+            return
+        if 0 <= row < len(self._port_rows):
+            self._port_starts.pop(row, None)
+            self._port_rows[row][2].setText("00:00")
+            self._port_rows[row][3].reset()
+
+    def _on_jig_cycle_started(self, row: int, worker):
+        if worker not in self._running_workers:
+            return
+        self._workers_pending_result.add(worker)
+        if 0 <= row < len(self._port_rows):
+            self._start_port_timer(row)
+
+    def _on_jig_stopped(self, row: int):
+        """Stopped during the start delay: the pressed board was not downloaded,
+        not counted as a pass or a fail."""
+        if 0 <= row < len(self._port_rows):
+            self._port_starts.pop(row, None)
+            self._port_rows[row][2].setText("--:--")
+            self._port_rows[row][3].set_waiting(self._jig_stopped_text())
+
+    def _on_jig_released(self, row: int):
+        if self.jig_clear_on_press_checkbox.isChecked():
+            return
+        if 0 <= row < len(self._port_rows):
+            self._port_starts.pop(row, None)
+            self._port_rows[row][2].setText("--:--")
+            self._port_rows[row][3].set_waiting(self._jig_waiting_text())
 
     def _load_rt_settings(self) -> RtSettings:
         """Load Settings.json into an RtSettings object (empty defaults if file absent).
@@ -812,36 +1009,36 @@ class MPFlashToolMain(QMainWindow):
             self._port_rows[row][3].set_progress(pct)
 
     def _on_download_finished(self, row: int, worker, success: bool, msg: str):
-        if worker in self._workers_with_results:
+        if worker not in self._workers_pending_result:
             return
 
-        self._workers_with_results.add(worker)
+        self._workers_pending_result.discard(worker)
         self._record_download_result(success)
 
         if 0 <= row < len(self._port_rows):
             self._port_rows[row][3].set_done(success, msg)
             # Stop per-port timer; freeze label at final elapsed time
-            if row in self._port_timers:
-                self._port_timers[row].stop()
-                del self._port_timers[row]
-            self._update_port_timer(row)  # one last tick to show final value
+            self._stop_port_timer(row)
 
     def _on_worker_thread_finished(self, row: int, worker):
         if worker not in self._running_workers:
             return
 
-        if worker not in self._workers_with_results:
+        if worker in self._workers_pending_result:
             message = "Worker exited without a download result"
-            self._workers_with_results.add(worker)
+            self._workers_pending_result.discard(worker)
             self._record_download_result(False)
             if 0 <= row < len(self._port_rows):
                 self._port_rows[row][3].set_done(False, message)
-                if row in self._port_timers:
-                    self._port_timers[row].stop()
-                    del self._port_timers[row]
-                self._update_port_timer(row)
+                self._stop_port_timer(row)
+        elif self._jig_session is not None and 0 <= row < len(self._port_rows):
+            prog = self._port_rows[row][3]
+            if not self._jig_session.is_stopped():
+                prog.set_done(False, "Continuous download stopped unexpectedly, see log")
+            elif prog.bar.format() == self._jig_waiting_text():
+                # Stopped while waiting for the JIG: drop the waiting indicator.
+                prog.bar.setFormat("Idle")
 
-        self._workers_with_results.discard(worker)
         self._running_workers.remove(worker)
         self._active_workers = len(self._running_workers)
         worker.deleteLater()
@@ -850,14 +1047,21 @@ class MPFlashToolMain(QMainWindow):
                 self._total_timer.stop()
                 self._total_timer = None
             self._update_total_timer()  # one last tick
+            if self._jig_session is not None:
+                self._jig_session = None
+                self._set_session_inputs_locked(False)
+                self.download_button.setText(
+                    "下载" if self.lang_checkbox.isChecked() else "Download"
+                )
             self.download_button.setEnabled(True)
             self.scan_button.setEnabled(True)
             self.detect_layout_button.setEnabled(
                 not self.factory_mode_checkbox.isChecked()
             )
-            self._append_statistics_to_download_log(
-                self._active_batch_log_file
-            )
+            if self._session_total:
+                self._append_statistics_to_download_log(
+                    self._active_batch_log_file
+                )
             self._active_batch_log_file = None
             self.status_bar.showMessage(
                 "下载完成。" if self.lang_checkbox.isChecked()
@@ -1200,6 +1404,22 @@ class MPFlashToolMain(QMainWindow):
             "按 Profile 布局拆分单固件" if cn_mode else "Split single image by profile layout"
         )
         self.save_log_checkbox.setText("保存日志" if cn_mode else "Save Log")
+        self.continuous_group.setTitle("连续烧录（治具）" if cn_mode else "Continuous Download (JIG)")
+        self.continuous_download_checkbox.setText("启用" if cn_mode else "Enable")
+        self._lbl_jig_start_delay.setText("启动延时 (ms)：" if cn_mode else "Start Delay (ms):")
+        self.jig_start_delay_spin.setToolTip(
+            "压下治具后拉低 RTS 并保持的时间，之后开始烧录。"
+            if cn_mode else
+            "How long RTS is held low after the JIG is pressed before the download starts."
+        )
+        self.jig_clear_on_press_checkbox.setText(
+            "压下治具时清除结果" if cn_mode else "Clear result when JIG is pressed"
+        )
+        self.jig_clear_on_press_checkbox.setToolTip(
+            "抬起治具后保留烧录结果，下次压下治具时再清除。"
+            if cn_mode else
+            "Keep the result after the JIG is released and clear it on the next press."
+        )
 
         self._lbl_log_level.setText("日志级别：" if cn_mode else "Log Level:")
         self._lbl_post_process.setText("后处理：" if cn_mode else "Post Process:")
@@ -1409,6 +1629,9 @@ class MPFlashToolMain(QMainWindow):
         settings.split_single_image_by_layout = self.split_single_image_by_layout_checkbox.isChecked()
         settings.gui_language_zh = self.lang_checkbox.isChecked()
         settings.port_slot_map = dict(self._port_slot_map)
+        settings.continuous_download = self.continuous_download_checkbox.isChecked()
+        settings.jig_start_delay_in_second = self.jig_start_delay_spin.value() / 1000
+        settings.jig_clear_result_on_press = self.jig_clear_on_press_checkbox.isChecked()
 
         try:
             JsonUtils.save_to_file(self._settings_path(), settings.to_dict(), need_encrypt=False)
@@ -1492,6 +1715,10 @@ class MPFlashToolMain(QMainWindow):
         self.split_single_image_by_layout_checkbox.setChecked(
             bool(settings.split_single_image_by_layout)
         )
+        self.continuous_download_checkbox.setChecked(settings.continuous_download)
+        self.jig_start_delay_spin.setValue(int(round(settings.jig_start_delay_in_second * 1000)))
+        self.jig_clear_on_press_checkbox.setChecked(settings.jig_clear_result_on_press)
+        self._jig_debounce_s = settings.jig_debounce_in_second
 
         cn_mode = bool(settings.gui_language_zh)
         self.lang_checkbox.setChecked(cn_mode)
@@ -1508,6 +1735,8 @@ class MPFlashToolMain(QMainWindow):
         self.auto_switch_to_download_mode_with_dtr_rts_checkbox.setEnabled(configurable)
         self.auto_reset_device_with_dtr_rts_checkbox.setEnabled(configurable)
         self.split_single_image_by_layout_checkbox.setEnabled(configurable)
+        self.continuous_download_checkbox.setEnabled(configurable)
+        self._update_continuous_widgets()
         self.baudrate_combo.setEnabled(configurable)
         self.addr_hex_edit.setEnabled(configurable)
         self.len_hex_edit.setEnabled(configurable)
@@ -1555,6 +1784,16 @@ class MPFlashToolMain(QMainWindow):
 
         if self._active_workers or self._running_workers:
             event.ignore()
+            if self._jig_session is not None:
+                QMessageBox.information(
+                    self,
+                    "请稍候" if cn_mode else "Please Wait",
+                    ("连续烧录进行中，请先点击“停止”，待全部任务结束后再关闭工具。"
+                     if cn_mode else
+                     "Continuous download is running. Click Stop and close the tool "
+                     "after all tasks finish."),
+                )
+                return
             QMessageBox.information(
                 self,
                 "请稍候" if cn_mode else "Please Wait",

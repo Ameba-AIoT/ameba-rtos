@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include "time.h"
 #include "os_wrapper.h"
-#include <cmsis.h>
+#include "ameba_soc.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include "section_config.h"

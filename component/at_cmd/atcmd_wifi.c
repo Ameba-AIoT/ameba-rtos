@@ -716,7 +716,7 @@ void at_wlstartap_help(void)
 	RTK_LOGI(NOTAG, "\t<type>:\tA string as \"ssid\",\"ch\",\"pw\",\"sec\"\r\n");
 	RTK_LOGI(NOTAG, "\t<value>:\tAny type of <ssid>, <ch>, <pw>, <sec>\r\n");
 	RTK_LOGI(NOTAG, "\t<ssid>:\tThe ssid of AP, could not be empty\r\n");
-	RTK_LOGI(NOTAG, "\t<ch>:\t2G:scope is [1,14], step is 1,5G:scope is [36,177],step is 4.it depends on selected channel plan\r\n");
+	RTK_LOGI(NOTAG, "\t<ch>:\t2G:scope is [1,14], step is 1,5G:scope is [36,177],step is 4.it depends on selected channel set\r\n");
 	RTK_LOGI(NOTAG, "\t<sec>:\topen/wep/tkip/wpa2/wpa3\r\n");
 	RTK_LOGI(NOTAG, "\t<pw>:\tWith length in [8,64]\r\n");
 #ifdef CONFIG_LWIP_LAYER
@@ -1770,7 +1770,10 @@ void at_wlp2p_peers(u16 argc, char **argv)
 	UNUSED(argv);
 
 	RTK_LOGI(NOTAG, "[+WLP2PPEERS]: _AT_P2P_PEERS_\n\r");
-	wifi_p2p_show_peers();
+	if (wifi_p2p_show_peers() != RTK_SUCCESS) {
+		RTK_LOGW(NOTAG, "[+WLP2PPEERS] P2P not started\r\n");
+		error_no = RTW_AT_ERR_INVALID_WIFI_STATUS;
+	}
 
 	if (error_no == RTW_AT_OK) {
 		at_printf(ATCMD_OK_END_STR);

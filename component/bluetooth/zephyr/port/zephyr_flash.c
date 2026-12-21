@@ -1,5 +1,6 @@
 #include <zephyr_flash.h>
 #include <flash_api.h>
+#include <ameba_flashcfg.h>
 
 static uint32_t flash_location = 0;
 static uint16_t flash_sec_cnt = 0;

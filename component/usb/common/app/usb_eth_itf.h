@@ -185,6 +185,14 @@ void usb_eth_itf_set_ip(u32 ip, u32 netmask, u32 gw);
 u32 usb_eth_itf_get_ip(void);
 
 /**
+ * @brief  Set the DNS server of the network stack, a.b.c.d as CONCAT_TO_UINT32(a, b, c, d).
+ * @note   Task context. For a static address: a DHCP lease brings its own server.
+ * @param  dns: Server address.
+ * @return None
+ */
+void usb_eth_itf_set_dns(u32 dns);
+
+/**
  * @brief  Run the DHCP client until it is bound, times out or is stopped.
  * @note   Blocking, task context.
  * @return A value of usb_eth_itf_dhcpc_status_t.

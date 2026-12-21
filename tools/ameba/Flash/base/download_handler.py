@@ -67,9 +67,10 @@ CmdEnter = b'\r\n'
 # download mode sends NAK every 50ms
 APP_PROBE_TIMEOUT_IN_SECONDS = 0.1
 APP_SHELL_PROMPT = ord('#')
-# BAUDSET response timeout right after a ROM NAK: the ROM waits 50ms for input after each NAK
-# and answers at once, see Ameba.handshake_on_rom_nak()
-ROM_NAK_BAUDSET_TIMEOUT_IN_SECONDS = 0.05
+# BAUDSET response timeout right after a ROM NAK, see Ameba.handshake_on_rom_nak(). Most ROMs
+# answer at once (50ms NAK period), the AmebaLite ROM (115200 handshake) answers 100ms later: a
+# shorter timeout resends BAUDSET, the ROM gets two and NAKs the first STX
+ROM_NAK_BAUDSET_TIMEOUT_IN_SECONDS = 0.2
 
 # USB port reopen after the floader boot: poll interval, and the time allowed on top of
 # the boot delay (the former fixed delay was followed by 10 open retries 100ms apart)
@@ -123,18 +124,23 @@ class Ameba(object):
                  remote_port: Optional[int] = None,
                  remote_password: Optional[str] = None,
                  close_tcp_on_cleanup: bool = False,
-                 cancel_event=None):
+                 cancel_event=None,
+                 opened_serial_port=None):
         self.logger = logger
         self.setting = setting
         self.profile_info = profile
         self.serial_port = None
         self.serial_port_name = serial_port
+        # An already opened local serial port owned by the caller (e.g. the GUI JIG
+        # monitor keeping RTS asserted): used as is and never closed here.
+        self.external_serial_port = opened_serial_port
         self.remote_server = remote_server
         self.remote_port = remote_port
         self.remote_password = remote_password
         self.close_tcp_on_cleanup = close_tcp_on_cleanup
         self.cancel_event = cancel_event
-        self.is_usb = self.is_realtek_usb() if not remote_server else False
+        # An opened port is a local UART: the GUI JIG mode does not support USB download
+        self.is_usb = self.is_realtek_usb() if not (remote_server or opened_serial_port) else False
         # Remote port: USB or UART is only known from the VID the server reports on open
         self.port_type_known = not remote_server
         self.probe_got_rom_nak = False
@@ -173,7 +179,7 @@ class Ameba(object):
 
     def __del__(self):
         if self.serial_port:
-            if self.is_open():
+            if self.is_open() and self.serial_port is not self.external_serial_port:
                 try:
                     self.logger.info(f"close {self.serial_port.port}...")
                     if RemoteSerial and isinstance(self.serial_port, RemoteSerial):
@@ -210,6 +216,9 @@ class Ameba(object):
                 except Exception as err:
                     self.logger.debug(f"{method_name} failed during cancellation: {err}")
 
+        if self.serial_port is self.external_serial_port:
+            return
+
         try:
             if self.is_open():
                 if RemoteSerial and isinstance(self.serial_port, RemoteSerial):
@@ -220,6 +229,10 @@ class Ameba(object):
             self.logger.debug(f"Close serial port during cancellation failed: {err}")
 
     def clean_up(self):
+        if self.serial_port is not None and self.serial_port is self.external_serial_port:
+            # Owned by the caller: leave it open (and its DTR/RTS untouched).
+            self.serial_port = None
+            return
         if self.serial_port:
             try:
                 if self.serial_port.is_open:
@@ -241,6 +254,15 @@ class Ameba(object):
             self.serial_port = None
 
     def initial_serial_port(self):
+        if self.external_serial_port is not None:
+            # Reuse the caller's open port; changing baudrate/timeout on an open
+            # pyserial port keeps its DTR/RTS state.
+            self.serial_port = self.external_serial_port
+            self.serial_port.baudrate = self.profile_info.handshake_baudrate
+            self.serial_port.timeout = self.setting.serial_initial_read_timeout_in_second
+            self.serial_port.reset_input_buffer()
+            return
+
         # initial serial port
         try:
             # determine whether to use a remote serial port
@@ -603,25 +625,26 @@ class Ameba(object):
             ret, is_floader = ErrType.SYS_IO, False
         return ret, is_floader
 
-    def probe_states(self):
-        """The states to try in turn: Handshake (--handshake) first, then the others in
+    def probe_states(self, first=None):
+        """The states to try in turn: first (default Handshake, --handshake), then the others in
         HANDSHAKE_PROBE_ORDER. USB: only the ROM download mode and the floader enumerate the
         port, and the port has no APP shell, so app and rom are taken as download. An old remote
         server without the port VID (USB or UART unknown): the default order only, as before."""
         if self.is_usb:
             return ["download", "floader"] if self.setting.handshake != "floader" else ["floader", "download"]
-        if not self.port_type_known:
-            return list(self.HANDSHAKE_PROBE_ORDER)
-        first = self.setting.handshake
+        if first is None:
+            if not self.port_type_known:
+                return list(self.HANDSHAKE_PROBE_ORDER)
+            first = self.setting.handshake
         return [first] + [s for s in self.HANDSHAKE_PROBE_ORDER if s != first]
 
-    def check_download_mode(self):
-        """Handshake with the device in the Handshake (--handshake) state first, without the
-        timeouts of the other states; if it fails, probe the other states in
+    def check_download_mode(self, first=None):
+        """Handshake with the device in the first state (default Handshake, --handshake), without
+        the timeouts of the other states; if it fails, probe the other states in
         HANDSHAKE_PROBE_ORDER: ROM download mode (NAK), empty flash (ESC + reboot uartburn),
         APP, floader. Returns (ret, is_floader)."""
         boot_delay = self.setting.usb_rom_boot_delay_in_second if self.use_usb_boot_delay() else self.setting.rom_boot_delay_in_second
-        states = self.probe_states()
+        states = self.probe_states(first)
         self.logger.debug(f"Handshake first: {states[0]}, then {', '.join(states[1:])}")
         ret, is_floader = ErrType.SYS_IO, False
         for i, state in enumerate(states):
@@ -789,9 +812,14 @@ class Ameba(object):
     def _enter_download_mode_once(self):
         """One round of entering download mode: ROM handshake -> ESC + reboot uartburn ->
         floader SENSE (check_download_mode()), with the DTR/RTS timing on UART if enabled,
-        either first or after check_download_mode() fails. Returns (ret, is_floader, error)."""
+        either first or after check_download_mode() fails. Returns (ret, is_floader, error).
+
+        After the DTR/RTS timing the device should be in the ROM download mode: handshake it as
+        download first, since the ESC sent by rom cancels the ROM download mode and boots the
+        device normally when the handshake baudrate is the log baudrate (e.g. RTL8720F)."""
         is_floader = False
         dtr_rts = (not self.is_usb) and (self.setting.auto_switch_to_download_mode_with_dtr_rts != 0)
+        first = None
 
         # default disable auto_switch_to_download_mode_with_dtr_rts_first
         # if need to enter download mode with dtr/rts first, enable auto_switch_to_download_mode_with_dtr_rts_first
@@ -799,8 +827,9 @@ class Ameba(object):
             ret = self.auto_enter_download_mode()
             if ret != ErrType.OK:
                 return ret, is_floader, f"Enter download mode by DTR/RTS fail: {ret}"
+            first = "download"
 
-        ret, is_floader = self.check_download_mode()
+        ret, is_floader = self.check_download_mode(first)
         if ret == ErrType.OK:
             return ret, is_floader, None
 
@@ -813,7 +842,7 @@ class Ameba(object):
         if ret != ErrType.OK:
             return ret, is_floader, f"Enter download mode by DTR/RTS fail: {ret}"
 
-        ret, is_floader = self.check_download_mode()
+        ret, is_floader = self.check_download_mode("download")
         if ret != ErrType.OK:
             return ret, is_floader, f"Enter download mode fail: {ret}"
         return ret, is_floader, None

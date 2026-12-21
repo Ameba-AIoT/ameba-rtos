@@ -225,4 +225,5 @@ void bt_hci_evt_le_subrate_change(uint16_t conn_handle, uint8_t status);
 void bt_hci_evt_le_cs_report_remote_cap(uint16_t conn_handle, uint8_t status);
 void bt_hci_evt_le_cs_sec_enable(uint16_t conn_handle, uint8_t status);
 void bt_hci_evt_le_cs_config_complete(uint16_t conn_handle, uint8_t status, uint8_t config_id, uint8_t action);
+void bt_hci_evt_le_cs_procedure_complete(uint16_t conn_handle, uint8_t enable, uint8_t status, uint8_t config_id);
 #endif

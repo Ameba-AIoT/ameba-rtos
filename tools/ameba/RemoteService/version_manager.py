@@ -7,11 +7,8 @@
 from packaging.version import parse as Version
 
 version = "2.0.4"
-# Oldest server version the client still works with. The newer server features (port VID, write queue)
-# are reported by the server and used only when present, so an older server keeps the former flow.
-min_compatible_version = "2.0.3"
 # latest_url = "https://aiot.realmcu.com/en/latest/tools/vscode/index.html#advanced-features"
-latest_url = f"https://aiot.realmcu.com/download/misc/AmebaRemoteService_v{version}.exe"
+latest_url = f"https://aiot.realmcu.com/download/latest/Tools/AmebaRemoteService.zip"
 
 def isVersionLatest(remote_version, local_version) -> bool:
     if Version(remote_version) < Version(local_version):

@@ -124,12 +124,14 @@ def _nm_scan(archive: Path, wanted: set, cross: str) -> list[tuple[str, str]]:
 
     hits = []
     for line in r.stdout.splitlines():
-        # Split on first two colons: archive : obj : rest
-        c1 = line.find(':')
-        if c1 < 0:
-            continue
-        c2 = line.find(':', c1 + 1)
+        # Split on the LAST two colons: archive : obj : rest
+        # The archive path may itself contain a colon (Windows drive letter),
+        # so the first two colons cannot be used.
+        c2 = line.rfind(':')
         if c2 < 0:
+            continue
+        c1 = line.rfind(':', 0, c2)
+        if c1 < 0:
             continue
 
         obj_name = Path(line[c1 + 1: c2]).name   # basename of .o

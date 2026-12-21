@@ -410,10 +410,9 @@ u32 SDIOH_SendCommand(SDIOH_CmdTypeDef *cmd_attrib, u32 timeout_us)
 		cmd_code = SDIOH_TUNING;
 		break;
 	case SD_CMD_RdSingleBlk:
-#if defined(SDIO) && (SDIO == EMMC)
 	case EMMC_CMD_SendExtCsd:
-#endif
-		cmd_code = SDIOH_AUTO_READ2;
+		cmd_code = ((cmd_attrib->data_present) == SDIOH_NO_DATA) ? \
+				   SDIOH_SEND_CMD_GET_RSP : SDIOH_AUTO_READ2;
 		break;
 	case SD_CMD_RdMulBlk:
 		cmd_code = SDIOH_AUTO_READ1;

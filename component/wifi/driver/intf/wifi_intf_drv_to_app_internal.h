@@ -451,25 +451,20 @@ struct rtw_edcca_param_t {
 };
 
 /**
- * @brief  Country code and channel plan read from efuse.
+ * @brief  Country code read from efuse.
  */
 struct rtw_efuse_regd {
 	u8 country_code[2]; /**< Country code, 0xff 0xff if not programmed. */
-	u8 channel_plan;    /**< Channel plan code. */
-	u8 rsvd;            /**< Reserved. */
+	u8 rsvd[2];         /**< Reserved. */
 };
 
 /**
  * @brief  Regulatory domain to apply.
  */
 struct rtw_regd_info {
-	u8 country_code[2];     /**< Country code, 0xff 0xff if set by channel plan. */
-	u8 channel_plan;        /**< Channel plan code. */
+	u8 country_code[2];     /**< Country code. */
 	u8 pwr_lmt;             /**< Tx power limit index. */
-	u8 dfs_band;            /**< DFS_5G_BAND2/3/4 bits of the 5G channel plan. */
-	u8 by_chplan : 1;         /**< 1: set by channel plan. */
-	u8 refresh_txpwr_11d : 1; /**< 1: refresh tx power if pwr_lmt changed (11d). */
-	u8 rsvd[2];             /**< Reserved. */
+	u8 dfs_band;            /**< DFS_5G_BAND2/3/4 bits of the 5G channel set. */
 	u16 chan_bitmap[4];     /**< Channel bitmap of 2G / 5G_LOW / 5G_MID / 5G_HIGH. */
 	u16 passive_bitmap[4];  /**< Passive scan channel bitmap, same layout as chan_bitmap. */
 };
@@ -712,6 +707,9 @@ void wifi_indication_ext(u32 event, u8 *info_buf, s32 info_len, u8 *frame_buf, s
 int wifi_event_handle(u32 event_cmd, u8 *evt_info);
 void wifi_set_task_size(void);
 s32 wifi_radar_send_data(u16 frame_num, u8 frame_type, u8 *data);
+/* Radar BB parameters. set: range check all fields first, apply only if all valid, RTK_FAIL otherwise. */
+s32 wifi_radar_set_bb_cfg(struct rtw_radar_bb_cfg *cfg);
+s32 wifi_radar_get_bb_cfg(struct rtw_radar_bb_cfg *cfg);
 s32 wifi_dev_dhcp(u8 idx, u32 *ipinfo);
 extern struct rtw_task_size g_rtw_task_size;
 

@@ -68,19 +68,19 @@ extern "C" {
 #define SBOOT_ECP_MAX_PT_LEN			( 2 * SBOOT_ECP_MAX_BYTES)
 #define SBOOT_ECP_BIT2BYTE(x)			( ( (x) + 7 ) / 8 )
 
-#define IS_PQC_ML_DSA_65(x)     (x == AUTHID_PQC_ML_DSA_65)
-#define IS_EDDSA(x)				(x == AUTHID_EDDSA_25519)
-#define IS_ECDSA(x)				(x == AUTHID_ECDSA_SECP192R1) || \
-								(x == AUTHID_ECDSA_SECP224R1) || \
-								(x == AUTHID_ECDSA_SECP256R1) || \
-								(x == AUTHID_ECDSA_SECP384R1) || \
-								(x == AUTHID_ECDSA_BP256R1) || \
-								(x == AUTHID_ECDSA_BP384R1) || \
-								(x == AUTHID_ECDSA_BP512R1) || \
-								(x == AUTHID_ECDSA_CURVE25519) || \
-								(x == AUTHID_ECDSA_SECP192K1) || \
-								(x == AUTHID_ECDSA_SECP224K1) || \
-								(x == AUTHID_ECDSA_SECP256K1)
+#define IS_PQC_ML_DSA_65(x)     ((x) == AUTHID_PQC_ML_DSA_65)
+#define IS_EDDSA(x)				((x) == AUTHID_EDDSA_25519)
+#define IS_ECDSA(x)				(((x) == AUTHID_ECDSA_SECP192R1) || \
+								((x) == AUTHID_ECDSA_SECP224R1) || \
+								((x) == AUTHID_ECDSA_SECP256R1) || \
+								((x) == AUTHID_ECDSA_SECP384R1) || \
+								((x) == AUTHID_ECDSA_BP256R1) || \
+								((x) == AUTHID_ECDSA_BP384R1) || \
+								((x) == AUTHID_ECDSA_BP512R1) || \
+								((x) == AUTHID_ECDSA_CURVE25519) || \
+								((x) == AUTHID_ECDSA_SECP192K1) || \
+								((x) == AUTHID_ECDSA_SECP224K1) || \
+								((x) == AUTHID_ECDSA_SECP256K1))
 
 /*HashAlg_TypeDef*/
 #define HASHID_SHA256		0
@@ -124,11 +124,11 @@ extern "C" {
 #define MANIFEST_BOOTLOADER_IMG1_ID                1
 #define MANIFEST_AP_NP_IMG2_ID                     2
 #define MANIFEST_SECURE_IMG3_ID                    3
-#define MANIFEST_IMG_ID_IS_VALID(x)                (x == MANIFEST_BOOTLOADER_IMG1_ID) || \
-												   (x == MANIFEST_AP_NP_IMG2_ID) || \
-												   (x == MANIFEST_SECURE_IMG3_ID)
+#define MANIFEST_IMG_ID_IS_VALID(x)                (((x) == MANIFEST_BOOTLOADER_IMG1_ID) || \
+												   ((x) == MANIFEST_AP_NP_IMG2_ID) || \
+												   ((x) == MANIFEST_SECURE_IMG3_ID))
 
-#define MANIFEST_RSIP_GET_IMG_MODE(id, cfg)                ((u32)(((cfg >> 2 * (id)) & 0x00000003)))  /* IMG1 is bit[7:6] */
+#define MANIFEST_RSIP_GET_IMG_MODE(id, cfg)                ((u32)((((cfg) >> (2 * (id))) & 0x00000003)))  /* bit[3:2]=IMG1, bit[5:4]=IMG2, bit[7:6]=IMG3 */
 
 /* These 3 mode define keep same with manifest.json */
 #define MANIFEST_RSIP_CTR_MODE                     0  /* rsip CTR MODE */
