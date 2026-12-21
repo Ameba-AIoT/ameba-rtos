@@ -545,10 +545,22 @@ static void whc_host_event_nan_match_indicate(struct event_priv_t *event_priv, s
 	u8 type = p_ipc_msg->param_buf[0];
 	u8 inst_id = p_ipc_msg->param_buf[1];
 	u8 peer_inst_id = p_ipc_msg->param_buf[2];
-	unsigned char *mac_addr = llhw_ipc_fw_phy_to_virt(p_ipc_msg->param_buf[3]);
-	unsigned char *IEs = llhw_ipc_fw_phy_to_virt(p_ipc_msg->param_buf[4]);
+	unsigned char *mac_addr = NULL;
+	unsigned char *IEs = NULL;
 	u32 info_len = p_ipc_msg->param_buf[5];
 	u64 cookie = p_ipc_msg->param_buf[7] << 32 | p_ipc_msg->param_buf[6];
+
+	if (!p_ipc_msg->param_buf[3]) {
+		dev_err(global_idev.pwhc_dev, "%s: invalid fw ptr\n", __func__);
+		goto func_exit;
+	}
+	mac_addr = llhw_ipc_fw_phy_to_virt(p_ipc_msg->param_buf[3]);
+
+	if (p_ipc_msg->param_buf[4] && info_len > 0) {
+		IEs = llhw_ipc_fw_phy_to_virt(p_ipc_msg->param_buf[4]);
+	} else {
+		info_len = 0;
+	}
 
 	pdev = global_idev.ipc_dev;
 	if (!pdev) {
