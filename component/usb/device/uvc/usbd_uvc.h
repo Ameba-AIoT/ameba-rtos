@@ -110,7 +110,7 @@ extern "C" {
 #endif
 #define USBD_UVC_PAYLOAD_HAS_PTS             ((USBD_UVC_PAYLOAD_HEADER_LEN == 6U) || (USBD_UVC_PAYLOAD_HEADER_LEN == 12U))
 #define USBD_UVC_PAYLOAD_HAS_SCR             ((USBD_UVC_PAYLOAD_HEADER_LEN == 8U) || (USBD_UVC_PAYLOAD_HEADER_LEN == 12U))
-#define USBD_UVC_STALL_SOF_MAX               2U         /* SOF watchdog: an ISOC IN xfer must finish within 1 microframe; >= this many SOFs while armed => incompISOIN, recover */
+#define USBD_UVC_STALL_SOF_MAX               2U         /* SOF watchdog: >= this many SOFs while armed => check EPENA; drop the payload only if the core released it */
 #define USBD_UVC_DUMP_INTERVAL_MS            2000U      /* Stats dump thread period in milliseconds */
 
 /* ISOC IN endpoint configuration */
@@ -343,7 +343,7 @@ typedef struct {
 	u32 cur_pts;                     /**< PTS (48MHz units) captured at frame start; constant for the whole frame. */
 	__IO u16 sof_count;              /**< Software SOF counter (11-bit) maintained in .sof; used as SCR SOF token. */
 	__IO u8 armed;                 /**< 1 = an ISOC IN xfer is in flight (set/cleared only in ISR). */
-	__IO u8 stall_sof;               /**< SOF count since arm; watchdog for incompISOIN recovery. */
+	__IO u8 stall_sof;               /**< SOF count since arm (or last watchdog check); SOF watchdog. */
 	u8 wait_keyframe;                /**< 1 = streaming just started; drop payloads until a key frame. */
 	u8 keyframe_gate_left;           /**< Frames the key-frame gate may still drop before giving up. */
 
@@ -364,7 +364,7 @@ typedef struct {
 	/* Diagnostics counters — updated in ISR; read only by the dump thread */
 	__IO u32 tx_payloads;  /**< Total microframe payloads transmitted (XFRC). */
 	__IO u32 tx_frames;    /**< Total UVC frames fully queued into ring by producer. */
-	__IO u32 incomp_cnt;   /**< incompISOIN recoveries: SOF watchdog triggered. */
+	__IO u32 incomp_cnt;   /**< Payloads dropped by the SOF watchdog after the core released the EP. */
 	__IO u32 underrun_cnt; /**< Ring underrun: try_arm found empty ring. */
 } usbd_uvc_video_t;
 

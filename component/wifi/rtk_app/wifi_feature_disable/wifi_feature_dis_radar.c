@@ -51,6 +51,18 @@ s32 wifi_hal_radar_cfg(void)
 	return -1;
 }
 
+s32 wifi_hal_radar_set_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	UNUSED(cfg);
+	return -1;
+}
+
+s32 wifi_hal_radar_get_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	UNUSED(cfg);
+	return -1;
+}
+
 s32 wifi_hal_radar_en(void)
 {
 	return -1;

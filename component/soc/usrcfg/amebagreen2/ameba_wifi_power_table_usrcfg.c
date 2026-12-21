@@ -8,11 +8,6 @@
 
 #define CH_NULL 1
 
-/* allow customer to adjust the pwrlmt regu corresponding to domain code, for example*/
-volatile struct _pwr_lmt_regu_remap pwrlmt_regu_remapping[1] = {{0}};
-
-volatile u8 array_len_of_pwrlmt_regu_remapping = sizeof(pwrlmt_regu_remapping) / sizeof(struct _pwr_lmt_regu_remap);
-
 /******************************************************************************
  *                             TX_Power Limit
  ******************************************************************************/

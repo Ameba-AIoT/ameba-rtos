@@ -146,7 +146,6 @@
 #endif
 #endif
 
-#include "whc_host_regd.h"
 #ifdef CONFIG_IEEE80211R
 #include "whc_host_ft.h"
 #endif

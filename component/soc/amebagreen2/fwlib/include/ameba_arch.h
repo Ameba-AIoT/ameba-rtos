@@ -17,17 +17,14 @@ void SystemInit(void);
 void SystemCoreClockUpdate(void);
 void Systick_Cmd(u32 enable);
 u32 Systick_State(void);
+void Systick_update(void);
 
 /**
-  * @brief  Set CPU clock Source.
+  * @brief  Set CPU (HP) clock Source.
   * @param  Source: This parameter can be one of the following values:
-  * For LP:
-  *		 @arg CLK_NP_PLL
-  *		 @arg CLK_NP_XTAL
-  *		 @arg CLK_NP_ANA_4M
-  *For HP
-  *		 @arg CLK_AP_PLL
-  *		 @arg CLK_AP_XTAL
+  *		 @arg CLK_CPU_USB_PLL
+  *		 @arg CLK_CPU_SYS_PLL
+  *		 @arg CLK_CPU_XTAL
   */
 void CPU_ClkSrcSet(u32 Source);
 u32 CPU_InInterrupt(void);

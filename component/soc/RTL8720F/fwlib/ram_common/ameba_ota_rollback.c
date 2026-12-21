@@ -51,7 +51,7 @@ void OTA_Rollback_Clear(void)
 
 /* ------------------------------------ anti-rollback ------------------------------------ */
 
-/* Number of 0 bits in OTP physical [Addr, Addr + Len), the version. Returns 0 if a byte can not be read. */
+/* Number of 0 bits in OTP physical [Addr, Addr + Len), the version. Returns 0xFFFFFFFF if a byte can not be read. */
 static u32 OTA_AntiRollback_OtpCountZero(u32 Addr, u32 Len)
 {
 	u32 Ver = 0;
@@ -60,7 +60,7 @@ static u32 OTA_AntiRollback_OtpCountZero(u32 Addr, u32 Len)
 
 	for (i = 0; i < Len; i++) {
 		if (OTP_Read8(Addr + i, &Data) != RTK_SUCCESS) {
-			return 0;
+			return 0xFFFFFFFF;	/* fail-closed: treat as the highest version */
 		}
 		for (b = 0; b < 8; b++) {
 			if (!(Data & BIT(b))) {

@@ -15,6 +15,8 @@ config SUPPORT_HEAP_TRACE
 #---------- FEATURE LIST START-----------#
 #All features are invisible in menuconfig
 
+config SUPPORT_WLAN_CRITICAL_CODE_IN_RAM
+    def_bool y
 
 #---------- FEATURE LIST END-------------#
 
@@ -79,6 +81,8 @@ menu "CONFIG Flash"
         default n
         help
             Not supported on this chip.
+
+    rsource "../../../soc/common/nor_flash/Kconfig"
 endmenu
 
 menu "CONFIG Link Option"

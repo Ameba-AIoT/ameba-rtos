@@ -9,17 +9,28 @@ from base.errno import ErrType
 from base.flash_utils import FlashBPS
 from base.image_info import ImageInfo
 from base.memory_info import MemoryInfo
+from app.jig_monitor import JigPortMonitor
 from app.progress_log_handler import ProgressLogHandler
 
 
 class DownloadWorker(QThread):
     progress_updated = Signal(int)   # 0-100
     result_ready = Signal(bool, str)  # success, message
+    # Continuous (JIG) mode only: the JIG press was confirmed (debounced), before
+    # RTS is driven low and the start delay.
+    jig_pressed = Signal()
+    # Continuous (JIG) mode only: the start delay is over and a download starts.
+    cycle_started = Signal()
+    # Continuous (JIG) mode only: the JIG was released after a download.
+    jig_released = Signal()
+    # Continuous (JIG) mode only: the session was stopped during the start delay,
+    # the pressed board is not downloaded.
+    jig_stopped = Signal()
 
     def __init__(self, port, baudrate, profile_info, settings,
                  image_path, start_address, chip_erase,
                  split_by_layout=True,
-                 log_file=None, log_level="info", parent=None):
+                 log_file=None, log_level="info", jig_session=None, parent=None):
         super().__init__(parent)
         self.port = port
         self.baudrate = baudrate
@@ -34,21 +45,15 @@ class DownloadWorker(QThread):
         self.split_by_layout = split_by_layout
         self.log_file = log_file
         self.log_level = log_level
+        # When set, the worker keeps downloading one device per JIG press until
+        # the session is stopped instead of downloading once.
+        self.jig_session = jig_session
 
     def run(self):
         logger = None
         progress_handler = None
         error_handler = None
-        ameba = None
-        flash_status = None
         stage_errors = []
-
-        def run_stage(action, *args, **kwargs):
-            stage_errors.clear()
-            return action(*args, **kwargs)
-
-        def failure_message(default):
-            return "\n".join(stage_errors) if stage_errors else default
 
         try:
             logger = create_logger(
@@ -80,6 +85,90 @@ class DownloadWorker(QThread):
             error_handler = _ErrorCaptureHandler()
             logger.addHandler(error_handler)
 
+            if self.jig_session is None:
+                self.result_ready.emit(*self._download_once(logger, stage_errors))
+            else:
+                self._run_jig_loop(logger, stage_errors)
+
+        except Exception as e:
+            message = "\n".join(stage_errors) if stage_errors else str(e)
+            self.result_ready.emit(False, message)
+        finally:
+            if logger is not None:
+                try:
+                    if progress_handler is not None:
+                        logger.removeHandler(progress_handler)
+                    if error_handler is not None:
+                        logger.removeHandler(error_handler)
+                except Exception:
+                    pass
+
+    def _run_jig_loop(self, logger, stage_errors):
+        """Download one device per JIG press until the session is stopped.
+
+        Each cycle: wait for the JIG to be pressed (CTS asserted and debounced),
+        drive RTS low and wait the start delay so the device boots into download
+        mode, download over the monitor's open port so RTS stays low, drive RTS
+        high again, then wait for the JIG to be released before waiting for the
+        next board. A stop request only takes effect between downloads.
+        """
+        # The DTR/RTS timing files (Reburn.cfg / Reset.cfg) would release RTS;
+        # self.settings is this worker's own copy.
+        self.settings.auto_switch_to_download_mode_with_dtr_rts = 0
+        self.settings.auto_reset_device_with_dtr_rts = 0
+        monitor = JigPortMonitor(self.port, self.jig_session, logger)
+        try:
+            logger.info("JIG: wait for JIG press")
+            while monitor.wait_press():
+                logger.info("JIG: pressed, start download")
+                # Before hand_over(), which waits the start delay: the GUI clears
+                # the previous result on the press itself.
+                self.jig_pressed.emit()
+                serial_port = monitor.hand_over()
+                if self.jig_session.is_stopped():
+                    # Stopped during the start delay: do not download this board
+                    monitor.release_rts()
+                    logger.info("JIG: stopped before the download started")
+                    self.jig_stopped.emit()
+                    break
+                self.cycle_started.emit()
+                if serial_port is None:
+                    result = (False, f"Drive RTS of {self.port} low failed")
+                else:
+                    result = self._download_once(logger, stage_errors, serial_port)
+                monitor.release_rts()
+                self.result_ready.emit(*result)
+                if not monitor.wait_release():
+                    break
+                logger.info("JIG: released, wait for next JIG press")
+                self.jig_released.emit()
+        except Exception as err:
+            logger.error(f"JIG: continuous download aborted: {err}")
+            raise
+        finally:
+            monitor.close()
+            logger.info("JIG: continuous download stopped")
+
+    def _download_once(self, logger, stage_errors, serial_port=None):
+        """Download to the device once; return (success, message).
+
+        serial_port is an already opened port to download over (JIG mode); it is
+        left open afterwards.
+        """
+        ameba = None
+        flash_status = None
+
+        def run_stage(action, *args, **kwargs):
+            stage_errors.clear()
+            return action(*args, **kwargs)
+
+        def failure_message(default):
+            return "\n".join(stage_errors) if stage_errors else default
+
+        stage_errors.clear()
+        try:
+            profile_info = self.profile_info
+
             # Flash session by default: the NOR/NAND flash type is reported by the device,
             # the device profile does not tell it. The GUI has no memory-type selector, so
             # a single image downloaded to a RAM address is a RAM session (mirrors the
@@ -89,7 +178,7 @@ class DownloadWorker(QThread):
             image_dir = None
             images_info = None
             if os.path.isfile(self.image_path):
-                if self.profile_info.is_ram_address(self.start_address):
+                if profile_info.is_ram_address(self.start_address):
                     memory_type = MemoryInfo.PARTITION_TYPE_RAM
                     logger.info(
                         f"Start address 0x{self.start_address:08X} is a RAM address, "
@@ -121,43 +210,34 @@ class DownloadWorker(QThread):
                 # profile_info by the GUI, so expand_merged_image emits only the
                 # selected partitions.
                 if self.split_by_layout:
-                    self.profile_info = deepcopy(self.profile_info)
+                    profile_info = deepcopy(profile_info)
             elif os.path.isdir(self.image_path):
                 image_dir = self.image_path
             else:
-                self.result_ready.emit(False, "Invalid image path")
-                return
+                return False, "Invalid image path"
 
             def make_ameba():
                 return Ameba(
-                    self.profile_info, self.port, self.baudrate,
+                    profile_info, self.port, self.baudrate,
                     image_dir, self.settings, logger,
                     download_img_info=deepcopy(images_info),
                     chip_erase=self.chip_erase,
                     memory_type=memory_type,
                     erase_info=None,
+                    opened_serial_port=serial_port,
                 )
 
             ameba = run_stage(make_ameba)
 
             if not run_stage(ameba.check_protocol_for_download):
-                ameba.clean_up()
-                self.result_ready.emit(
-                    False, failure_message("Protocol check failed")
-                )
-                return
+                return False, failure_message("Protocol check failed")
 
             # Flash: SPIC address mode check, NOR only and skipped inside on NAND, as the
             # flash type is only known after QUERY
             if memory_type != MemoryInfo.PARTITION_TYPE_RAM:
                 ret, is_reburn = run_stage(ameba.check_supported_flash_size)
                 if ret != ErrType.OK:
-                    ameba.clean_up()
-                    self.result_ready.emit(
-                        False,
-                        failure_message(f"Flash size check failed: {ret}"),
-                    )
-                    return
+                    return False, failure_message(f"Flash size check failed: {ret}")
                 if is_reburn:
                     ameba.clean_up()
                     ameba = run_stage(make_ameba)
@@ -168,28 +248,16 @@ class DownloadWorker(QThread):
                 ret = run_stage(ameba.prepare)
 
             if ret != ErrType.OK:
-                ameba.clean_up()
-                self.result_ready.emit(
-                    False, failure_message(f"Prepare failed: {ret}")
-                )
-                return
+                return False, failure_message(f"Prepare failed: {ret}")
 
             ret = run_stage(ameba.verify_images)
             if ret != ErrType.OK:
-                ameba.clean_up()
-                self.result_ready.emit(
-                    False, failure_message(f"Image verify failed: {ret}")
-                )
-                return
+                return False, failure_message(f"Image verify failed: {ret}")
 
             if not ameba.is_all_ram:
                 ret = run_stage(ameba.post_verify_images)
                 if ret != ErrType.OK:
-                    ameba.clean_up()
-                    self.result_ready.emit(
-                        False, failure_message(f"Post verify failed: {ret}")
-                    )
-                    return
+                    return False, failure_message(f"Post verify failed: {ret}")
 
             flash_status = FlashBPS()
             if not ameba.is_all_ram:
@@ -199,54 +267,34 @@ class DownloadWorker(QThread):
                 if ret != ErrType.OK:
                     # A partly applied unlock is restored as well
                     ameba.restore_flash_lock(flash_status)
-                    ameba.clean_up()
-                    self.result_ready.emit(
-                        False,
-                        failure_message(f"Flash lock check failed: {ret}"),
-                    )
-                    return
+                    return False, failure_message(f"Flash lock check failed: {ret}")
 
             ret = run_stage(ameba.download_images)
             if ret != ErrType.OK:
                 # Restore the block protection on failure too: a retry would find the
                 # flash unlocked, so nothing would restore it any more
                 ameba.restore_flash_lock(flash_status)
-                ameba.clean_up()
-                self.result_ready.emit(
-                    False, failure_message(f"Download failed: {ret}")
-                )
-                return
+                return False, failure_message(f"Download failed: {ret}")
 
             if flash_status.need_unlock:
                 ret = run_stage(ameba.restore_flash_lock, flash_status)
                 if ret != ErrType.OK:
-                    ameba.clean_up()
-                    self.result_ready.emit(
-                        False,
-                        failure_message(
-                            f"Restore flash protection failed: {ret}"
-                        ),
+                    return False, failure_message(
+                        f"Restore flash protection failed: {ret}"
                     )
-                    return
 
             ret = run_stage(ameba.post_process)
             if ret != ErrType.OK:
-                ameba.clean_up()
-                self.result_ready.emit(
-                    False, failure_message(f"Post process failed: {ret}")
-                )
-                return
+                return False, failure_message(f"Post process failed: {ret}")
 
-            ameba.clean_up()
-            self.result_ready.emit(True, "PASS")
+            return True, "PASS"
 
         except SystemExit as e:
             if e.code == 0:
-                self.result_ready.emit(True, "PASS")
-            else:
-                self.result_ready.emit(False, failure_message(f"Exit({e.code})"))
+                return True, "PASS"
+            return False, failure_message(f"Exit({e.code})")
         except Exception as e:
-            self.result_ready.emit(False, failure_message(str(e)))
+            return False, failure_message(str(e))
         finally:
             if ameba is not None:
                 # Exception raised after the unlock
@@ -254,18 +302,8 @@ class DownloadWorker(QThread):
                     try:
                         ameba.restore_flash_lock(flash_status)
                     except Exception as error:
-                        if logger is not None:
-                            logger.error(f"Restore flash protection failed: {error}")
+                        logger.error(f"Restore flash protection failed: {error}")
                 try:
                     ameba.clean_up()
                 except Exception as error:
-                    if logger is not None:
-                        logger.error(f"Serial port cleanup failed: {error}")
-            if logger is not None:
-                try:
-                    if progress_handler is not None:
-                        logger.removeHandler(progress_handler)
-                    if error_handler is not None:
-                        logger.removeHandler(error_handler)
-                except Exception:
-                    pass
+                    logger.error(f"Serial port cleanup failed: {error}")

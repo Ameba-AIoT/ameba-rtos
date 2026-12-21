@@ -333,6 +333,13 @@ const struct net_device_ops rtw_ndev_ops_nan = {
 	.ndo_get_stats = rtw_ndev_get_stats,
 };
 
+/* free the wdev only after nan0's last reference: nl80211_post_doit() still reads it */
+static void rtw_nan_ndev_destructor(struct net_device *ndev)
+{
+	kfree(ndev->ieee80211_ptr);
+	ndev->ieee80211_ptr = NULL;
+}
+
 int rtw_nan_iface_alloc(struct wiphy *wiphy,
 						const char *name,
 						struct wireless_dev **nan_wdev,
@@ -410,6 +417,8 @@ int rtw_nan_iface_alloc(struct wiphy *wiphy,
 	wdev->iftype = NL80211_IFTYPE_NAN;
 	ndev->ieee80211_ptr = wdev;
 	global_idev.pwdev_global[2] = wdev;
+	ndev->priv_destructor = rtw_nan_ndev_destructor;
+	ndev->needs_free_netdev = true;
 
 	*nan_wdev = wdev;
 
@@ -452,27 +461,26 @@ void rtw_nan_iface_free(struct wiphy *wiphy)
 
 	if (global_idev.pndev[2] && (global_idev.pndev[2]->reg_state == NETREG_REGISTERED)) {
 		global_idev.pwdev_global[2]->netdev = global_idev.pndev[2];
+		/* the kernel frees nan0 and its wdev (rtw_nan_ndev_destructor) after the last dev_put */
 		if (rtnl_lock_need) {
 			/* hold rtnl_lock in unregister_netdev. */
 			unregister_netdev(global_idev.pndev[2]);
 		} else {
 			unregister_netdevice(global_idev.pndev[2]);
 		}
+		dev_info(global_idev.pwhc_dev, "unregister netdev done for NAN.");
+	} else {
+		/* never registered: nothing else holds them */
+		if (global_idev.pwdev_global[2]) {
+			kfree((u8 *)global_idev.pwdev_global[2]);
+		}
+		if (global_idev.pndev[2]) {
+			global_idev.pndev[2]->ieee80211_ptr = NULL;
+			free_netdev(global_idev.pndev[2]);
+		}
 	}
-
-	dev_info(global_idev.pwhc_dev, "unregister netdev done for NAN.");
-
-	if (global_idev.pwdev_global[2]) {
-		kfree((u8 *)global_idev.pwdev_global[2]);
-		global_idev.pwdev_global[2] = NULL;
-		dev_info(global_idev.pwhc_dev, "remove wdev done for NAN.");
-		/* remove wireless_dev in ndev. */
-		global_idev.pndev[2]->ieee80211_ptr = NULL;
-	}
-	if (global_idev.pndev[2]) {
-		free_netdev(global_idev.pndev[2]);
-		global_idev.pndev[2] = NULL;
-	}
+	global_idev.pwdev_global[2] = NULL;
+	global_idev.pndev[2] = NULL;
 
 	whc_host_deinit_nan();
 
@@ -523,8 +531,10 @@ int rtw_ndev_alloc(void)
 	global_idev.mlme_priv.b_in_scan = false;
 	global_idev.mlme_priv.b_in_disconnect = false;
 	global_idev.mlme_priv.b_in_linking = false;
+	global_idev.mlme_priv.b_in_scan_abort = false;
 
 	init_completion(&global_idev.mlme_priv.disconnect_done_sema);
+	init_completion(&global_idev.mlme_priv.scan_abort_done_sema);
 
 	return ret;
 

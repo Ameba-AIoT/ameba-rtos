@@ -480,7 +480,7 @@ typedef enum {
 	RTK_BT_GATTC_ACT_READ,                       /*!< Read characteristic value of the remote server. */
 	RTK_BT_GATTC_ACT_WRITE,                      /*!< Write characteristic value of the remote server. */
 	RTK_BT_GATTC_ACT_CCCD_ENABLE,                /*!< Enable notification or indication of remote server characteristics. */
-	RTK_BT_GATTC_ACT_CCCD_DISABLE,               /*!< Disable notification or indication of remote server characteristics. */
+	RTK_BT_GATTC_ACT_CCCD_DISABLE,               /*!< Disable both notification and indication of remote server characteristics. */
 	RTK_BT_GATTC_ACT_FIND,                       /*!< Find attributes of the remote server by type. */
 	RTK_BT_GATTC_ACT_MAX,                        /*!< Reserved. */
 } rtk_bt_gattc_act_t;

@@ -451,6 +451,10 @@ static void bt_zephyr_conn_tx_power_report_callback(struct bt_conn *conn, const 
 {
 	rtk_bt_evt_t *p_evt = NULL;
 
+	if (!conn || !report) {
+		return;
+	}
+
 	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_TXPOWER_REPORT_IND,
 								sizeof(rtk_bt_le_txpower_ind_t));
 	if (!p_evt) {
@@ -4424,6 +4428,149 @@ uint16_t bt_stack_le_gap_deinit(void)
 	return 0;
 }
 
+#if defined(CONFIG_BT_DTM_TEST)
+static uint16_t bt_stack_le_gap_dtm_rx_test_v1(void *param)
+{
+	rtk_bt_le_dtm_rx_param_t *p_rx_param_v1 = (rtk_bt_le_dtm_rx_param_t *)param;
+	int err;
+
+	err = le_dtm_receiver_test_v1(p_rx_param_v1->rx_channel);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_tx_test_v1(void *param)
+{
+	rtk_bt_le_dtm_tx_param_t *p_tx_param_v1 = (rtk_bt_le_dtm_tx_param_t *)param;
+	int err;
+
+	err = le_dtm_transmitter_test_v1(p_tx_param_v1->tx_channel,
+									 p_tx_param_v1->data_len,
+									 (uint8_t)p_tx_param_v1->pkt_pl);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_end_test(void *param)
+{
+	int err;
+	uint16_t number_packet = 0;
+
+	err = le_dtm_test_end(&number_packet);
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	*(uint16_t *)param = number_packet;
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_rx_test_v2(void *param)
+{
+	rtk_bt_le_dtm_rx_param_t *p_rx_param_v2 = (rtk_bt_le_dtm_rx_param_t *)param;
+	int err;
+
+	err = le_dtm_receiver_test_v2(p_rx_param_v2->rx_channel,
+								  (uint8_t)p_rx_param_v2->phy,
+								  (uint8_t)p_rx_param_v2->mod_idx);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_tx_test_v2(void *param)
+{
+	rtk_bt_le_dtm_tx_param_t *p_tx_param_v2 = (rtk_bt_le_dtm_tx_param_t *)param;
+	int err;
+
+	err = le_dtm_transmitter_test_v2(p_tx_param_v2->tx_channel,
+									 p_tx_param_v2->data_len,
+									 (uint8_t)p_tx_param_v2->pkt_pl,
+									 (uint8_t)p_tx_param_v2->phy);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_rx_test_v3(void *param)
+{
+	rtk_bt_le_dtm_rx_param_t *p_rx_param_v3 = (rtk_bt_le_dtm_rx_param_t *)param;
+	int err;
+
+	err = le_dtm_receiver_test_v3(p_rx_param_v3->rx_channel,
+								  (uint8_t)p_rx_param_v3->phy,
+								  (uint8_t)p_rx_param_v3->mod_idx,
+								  p_rx_param_v3->exp_cte_len,
+								  (uint8_t)p_rx_param_v3->exp_cte_type,
+								  (uint8_t)p_rx_param_v3->slot_durations,
+								  p_rx_param_v3->sw_pattern_len,
+								  p_rx_param_v3->p_antenna_ids);
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_tx_test_v3(void *param)
+{
+	rtk_bt_le_dtm_tx_param_t *p_tx_param_v3 = (rtk_bt_le_dtm_tx_param_t *)param;
+	int err;
+
+	err = le_dtm_transmitter_test_v3(p_tx_param_v3->tx_channel,
+									 p_tx_param_v3->data_len,
+									 (uint8_t)p_tx_param_v3->pkt_pl,
+									 (uint8_t)p_tx_param_v3->phy,
+									 p_tx_param_v3->cte_len,
+									 (uint8_t)p_tx_param_v3->cte_type,
+									 p_tx_param_v3->sw_pattern_len,
+									 p_tx_param_v3->p_antenna_ids);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+
+static uint16_t bt_stack_le_gap_dtm_tx_test_v4(void *param)
+{
+	rtk_bt_le_dtm_tx_param_t *p_tx_param_v4 = (rtk_bt_le_dtm_tx_param_t *)param;
+	int err;
+
+	err = le_dtm_transmitter_test_v4(p_tx_param_v4->tx_channel,
+									 p_tx_param_v4->data_len,
+									 (uint8_t)p_tx_param_v4->pkt_pl,
+									 (uint8_t)p_tx_param_v4->phy,
+									 p_tx_param_v4->cte_len,
+									 (uint8_t)p_tx_param_v4->cte_type,
+									 p_tx_param_v4->sw_pattern_len,
+									 p_tx_param_v4->p_antenna_ids,
+									 p_tx_param_v4->tx_power_level);
+
+	if (err) {
+		return zephyr_err_to_rtk(err);
+	}
+
+	return 0;
+}
+#endif /* CONFIG_BT_DTM_TEST */
+
 uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 {
 	uint16_t ret = 0;
@@ -4898,6 +5045,55 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 	}
 #endif
+#if defined(CONFIG_BT_DTM_TEST)
+	case RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V1: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V1 \r\n");
+		ret = bt_stack_le_gap_dtm_rx_test_v1(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V1: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V1 \r\n");
+		ret = bt_stack_le_gap_dtm_tx_test_v1(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_END_TEST: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_END_TEST \r\n");
+		ret = bt_stack_le_gap_dtm_end_test(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V2: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V2 \r\n");
+		ret = bt_stack_le_gap_dtm_rx_test_v2(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V2: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V2 \r\n");
+		ret = bt_stack_le_gap_dtm_tx_test_v2(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V3: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_RX_TEST_V3 \r\n");
+		ret = bt_stack_le_gap_dtm_rx_test_v3(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V3: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V3 \r\n");
+		ret = bt_stack_le_gap_dtm_tx_test_v3(p_cmd->param);
+		break;
+	}
+
+	case RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V4: {
+		BT_LOGD("RTK_BT_LE_GAP_ACT_DTM_TX_TEST_V4 \r\n");
+		ret = bt_stack_le_gap_dtm_tx_test_v4(p_cmd->param);
+		break;
+	}
+#endif /* CONFIG_BT_DTM_TEST */
 
 	default:
 		BT_LOGE("%s: unknown act: %d \r\n", __func__, p_cmd->act);

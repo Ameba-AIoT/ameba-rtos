@@ -38,7 +38,6 @@
 #define SIMPLE_BLE_INDICATE_CCCD_INDEX      11
 
 static uint8_t simple_ble_read_val[SIMPLE_BLE_READ_MAX_LEN] = {'D', 'e', 'm', 'o', '\0'};
-// static uint16_t simple_ble_read_len           = 5;
 static uint8_t simple_ble_read_cud[]          = "Simple BLE Read User Descriptor";
 static uint8_t simple_ble_cccd_ntf_val[]      = "Simple BLE notification data";
 static uint8_t simple_ble_cccd_ntf_en_map[10] = {0};

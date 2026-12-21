@@ -14,7 +14,7 @@
 
 static DEFINE_MUTEX(g_lock);
 static DECLARE_COMPLETION(g_ack);
-static bool g_enabled;      /* mirror of device-side state, guarded by g_lock */
+static bool g_enabled;      /* mirror of device-side state, protected by g_lock */
 static u8   g_pending_op;   /* op currently awaiting ACK; 0 = no one waiting */
 
 void whc_host_log_forward_ack(u8 op)
@@ -107,6 +107,20 @@ bool whc_host_log_forward_is_enabled(void)
 	mutex_unlock(&g_lock);
 
 	return enabled;
+}
+
+/* Do not change it to mutex_lock(). giveup autosuspend if log forward busy */
+bool whc_host_log_forward_is_busy(void)
+{
+	bool busy;
+
+	if (!mutex_trylock(&g_lock)) {
+		return true;
+	}
+	busy = g_enabled;
+	mutex_unlock(&g_lock);
+
+	return busy;
 }
 
 int whc_host_nl_log_fwd(struct genl_info *info)

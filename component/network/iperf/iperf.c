@@ -332,6 +332,15 @@ int tcp_client_func(struct iperf_data_t iperf_data)
 	tptest_res_log("%s: Server IP=%s, port=%d\n\r", __func__, iperf_data.server_ip, iperf_data.port);
 	tptest_res_log("%s: Create socket fd = %d\n\r", __func__, iperf_data.client_fd);
 
+	// apply TOS only when given by -S, keep default TCP header otherwise
+	if (iperf_data.tos_value) {
+		int tos_value = (int)iperf_data.tos_value;
+		if (setsockopt(iperf_data.client_fd, IPPROTO_IP, IP_TOS, &tos_value, sizeof(tos_value)) != 0) {
+			tptest_res_log("\n\r[ERROR] %s: Set sockopt failed\n\r", __func__);
+			goto exit1;
+		}
+	}
+
 	//Connecting to server
 	if (connect(iperf_data.client_fd, (struct sockaddr *)&ser_addr, sizeof(ser_addr)) < 0) {
 		tptest_res_log("\n\r[ERROR] %s: Connect to server failed\n\r", __func__);

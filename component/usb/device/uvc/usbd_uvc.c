@@ -543,9 +543,10 @@ static int usbd_uvc_handle_ep_data_in(usb_dev_t *dev, u8 ep_addr, int status)
 /**
   * @brief  Handle SOF interrupt for UVC ISOC IN streaming
   * @note   ISR context; no blocking calls. Maintains the software SOF counter
-  *         (used as the SCR SOF token), watchdogs a stalled transfer caused by
-  *         an incomplete ISOC IN (core clears EPENA without an XFRC callback),
-  *         and kicks arming so streaming self-starts / recovers each microframe.
+  *         (used as the SCR SOF token), watchdogs an ISOC IN transfer that
+  *         outlived its microframe and drops the payload only once the core no
+  *         longer holds the endpoint (EPENA clear), and kicks arming so
+  *         streaming self-starts / recovers each microframe.
   * @param  dev  USB device instance
   * @retval NONE
   */
@@ -560,18 +561,23 @@ static void usbd_uvc_handle_sof(usb_dev_t *dev)
 		return;
 	}
 
-	/* Watchdog: an ISOC IN xfer must complete within its microframe. If several
-	   SOFs pass while still armed, the xfer was dropped by an incompISOIN (which
-	   the core handles by clearing EPENA, with no XFRC callback to us). Drop the
-	   stuck payload and recover on the next arm. */
+	/* Watchdog: an ISOC IN xfer should complete within its microframe. A missed one
+	   (incompISOIN) stays enabled in the controller, which only flips Even/Odd and
+	   sends it in a later microframe; keep it armed then, since reprogramming an
+	   enabled EP corrupts the controller's DMA state and the EP never fetches again
+	   (seen when bus traffic delays the USB DMA). Only a payload the controller no
+	   longer holds is dropped and the next one armed. */
 	if (video->armed != 0U) {
 		video->stall_sof++;
 		if (video->stall_sof >= USBD_UVC_STALL_SOF_MAX) {
-			video->armed = 0U;
-			video->incomp_cnt++;
-			if (!usb_ring_buf_is_empty(&video->in_rb)) {
-				usbd_uvc_rb_pop_read(&video->in_rb);
-				usb_os_sema_give(video->in_rb_space_sema);
+			video->stall_sof = 0U;
+			if (!usbd_ep_is_xfer_pending(dev, &cdev->ep_isoc_in)) {
+				video->armed = 0U;
+				video->incomp_cnt++;
+				if (!usb_ring_buf_is_empty(&video->in_rb)) {
+					usbd_uvc_rb_pop_read(&video->in_rb);
+					usb_os_sema_give(video->in_rb_space_sema);
+				}
 			}
 		}
 	}

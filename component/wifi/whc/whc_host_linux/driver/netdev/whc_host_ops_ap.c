@@ -662,6 +662,15 @@ static int whc_host_start_ap_ops(struct wiphy *wiphy, struct net_device *ndev, s
 	}
 #endif
 
+	if (global_idev.mlme_priv.b_in_scan) {
+		ret = whc_host_scan_abort();
+		if (ret < 0) {
+			dev_err(global_idev.pwhc_dev, "[whc]: %s abort wifi scan failed!\n", __func__);
+			kfree(buf);
+			return -EBUSY;
+		}
+	}
+
 	ret = whc_host_start_ap(softAP_config);
 
 	if (ret == RTW_DFS_CAC_PENDING) {

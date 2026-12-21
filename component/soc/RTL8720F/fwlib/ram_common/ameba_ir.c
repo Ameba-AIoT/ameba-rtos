@@ -163,7 +163,11 @@ void IR_Cmd(IR_TypeDef *IRx, u32 mode, u32 NewState)
 void IR_SetRxCounterThreshold(IR_TypeDef *IRx, u32 IR_RxCntThrType, u32 IR_RxCntThr)
 {
 	/* Configure IR RX counter threshold parameters */
-	IRx->IR_RX_CNT_INT_SEL = (IR_RxCntThrType) | IR_RX_CNT_THR(IR_RxCntThr);
+	if (IR_RxCntThrType == IR_RX_COUNT_HIGH_LEVEL) {
+		IRx->IR_RX_CNT_INT_SEL = IR_BIT_RX_CNT_THR_TRIGGER_LV | IR_RX_CNT_THR(IR_RxCntThr);
+	} else {
+		IRx->IR_RX_CNT_INT_SEL = IR_RX_CNT_THR(IR_RxCntThr);
+	}
 }
 
 /**
@@ -367,10 +371,10 @@ void IR_ClearINTPendingBit(IR_TypeDef *IRx, u32 IR_CLEAR_INT)
 {
 	if (IR_MODE(IRx->IR_TX_CONFIG)) {
 		assert_param(IS_RX_INT_CLR(IR_CLEAR_INT));
-		IRx->IR_RX_INT_CLR |= IR_CLEAR_INT;
+		IRx->IR_RX_INT_CLR = IR_CLEAR_INT;
 	} else {
 		assert_param(IS_TX_INT_CLR(IR_CLEAR_INT));
-		IRx->IR_TX_INT_CLR |= IR_CLEAR_INT;
+		IRx->IR_TX_INT_CLR = IR_CLEAR_INT;
 	}
 }
 

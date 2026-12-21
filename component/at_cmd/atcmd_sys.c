@@ -5,11 +5,8 @@
  */
 
 #include "sys_api.h"
-#include "ameba_rtos_version.h"
 #include "kv.h"
 #include "at_intf_spi.h"
-#include "at_intf_sdio.h"
-#include "at_intf_usbd.h"
 #include "ameba_ota.h"
 #include "gpio_api.h"
 

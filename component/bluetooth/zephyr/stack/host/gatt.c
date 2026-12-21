@@ -25,6 +25,7 @@
 #include "psa/crypto.h"
 #else /* CONFIG_BT_USE_PSA_API */
 #include "mbedtls/cipher.h"
+#include "mbedtls/cmac.h"
 #endif /* CONFIG_BT_USE_PSA_API */
 #endif /* CONFIG_BT_GATT_CACHING */
 
@@ -511,9 +512,34 @@ static ssize_t sc_ccc_cfg_write(struct bt_conn *conn,
 	return sizeof(value);
 }
 
+#if ZEPHYR_RTK_PATCH
+static struct bt_gatt_static_svc_cb *gatt_static_svc_callback = NULL;
+
+void bt_gatt_set_static_service_cb(struct bt_gatt_static_svc_cb *cb)
+{
+	gatt_static_svc_callback = cb;
+}
+
+static void sc_ccc_cfg_updated(struct bt_conn *conn,
+				const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+
+	if (gatt_static_svc_callback && gatt_static_svc_callback->svc_changed_cccd_update) {
+		gatt_static_svc_callback->svc_changed_cccd_update(conn, value);
+	}
+}
+
+static struct _bt_gatt_ccc sc_ccc = {
+	.cfg = {},
+	.cfg_updated = sc_ccc_cfg_updated,
+	.cfg_write = sc_ccc_cfg_write,
+};
+#else
 static struct _bt_gatt_ccc sc_ccc = BT_GATT_CCC_INITIALIZER(NULL,
 							    sc_ccc_cfg_write,
 							    NULL);
+#endif
 
 /* Do not shuffle the values in this enum, they are used as bit offsets when
  * saving the CF flags to NVS (i.e. NVS persists between FW upgrades).
@@ -720,6 +746,12 @@ static ssize_t cf_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	bt_addr_le_copy(&cfg->peer, &conn->le.dst);
 	cfg->id = conn->id;
 	set_change_aware(cfg, true);
+
+#if ZEPHYR_RTK_PATCH
+	if (gatt_static_svc_callback && gatt_static_svc_callback->client_feat_write) {
+		gatt_static_svc_callback->client_feat_write(conn, cfg->data[0]);
+	}
+#endif
 
 	return len;
 }

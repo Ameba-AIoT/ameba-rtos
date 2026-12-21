@@ -134,7 +134,8 @@ struct mlme_priv_t {
 	/* join parameters. */
 	struct internal_block_param	*join_block_param;
 	struct internal_block_param	*scan_block_param;
-	struct internal_block_param	*scan_abort_block_param;
+	struct completion	scan_abort_done_sema;
+
 	unsigned int		rtw_join_status;
 	u8				assoc_req_ie[ASSOC_IE_MAX_LEN];
 	u8				assoc_rsp_ie[ASSOC_IE_MAX_LEN];
@@ -144,7 +145,7 @@ struct mlme_priv_t {
 
 	/* disconnect parameters */
 	struct completion	disconnect_done_sema;
-
+	u8					b_in_scan_abort;
 	u8					b_in_scan: 1;
 	u8					b_in_disconnect: 1;
 	u8					b_in_linking: 1;	// 1: represent sta_linking

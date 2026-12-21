@@ -3,7 +3,6 @@
 #include "main.h"
 #include "os_wrapper.h"
 #include "ameba_rtos_version.h"
-#include "ssl_rom_to_ram_map.h"
 #if defined(CONFIG_VFS_ENABLED)
 #include "vfs.h"
 #endif
@@ -67,10 +66,6 @@ void app_IWDG_init(void)
 
 void app_mbedtls_rom_init(void)
 {
-	ssl_function_map.ssl_calloc = (void *(*)(unsigned int, unsigned int))rtos_mem_calloc;
-	ssl_function_map.ssl_free = (void (*)(void *))rtos_mem_free;
-	ssl_function_map.ssl_printf = (long unsigned int (*)(const char *, ...))DiagPrintf;
-	ssl_function_map.ssl_snprintf = (int (*)(char *s, size_t n, const char *format, ...))DiagSnPrintf;
 #if defined(CONFIG_MBEDTLS_THREADING)
 	mbedtls_threading_init();
 #endif

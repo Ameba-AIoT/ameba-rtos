@@ -25,7 +25,7 @@ The link thread reads the link state and invokes the callback function when it c
    The example's `prj.conf` already has the following configured; manually confirm or adjust them via menuconfig if needed:
    * Run IMG2 (application) from PSRAM: menuconfig `CONFIG Link Option` -> `IMG2(Application) running on FLASH, SRAM, or PSRAM?` -> `PSRAM`.
    * Raise the CPU frequency: menuconfig `CONFIG User Config` -> `Clock Configuration` -> `SoC Clock Config` -> `[5] 1.0V, RMII/USB, CPU 320MHz`.
-   * Enlarge the TCP send window/buffer size: menuconfig `CONFIG WIFI` -> `Enable HIGH TP`.
+   * Enlarge the TCP send window/buffer size: menuconfig `CONFIG WIFI` -> `WiFi performance` -> `High throughput`.
    * Increase the pbuf pool buffer size: menuconfig `CONFIG LWIP` -> `Len of pbuf pool` -> `1536`.
    * Descriptor count: with IMG2 in PSRAM the default is 8 TX + 8 RX descriptors, which is the tested configuration and normally needs no change. To change it, first enable `CONFIG ETHERNET` -> `Manually set the number of ETH descriptors`. The RX count must be a power of two.
 

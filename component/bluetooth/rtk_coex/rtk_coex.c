@@ -1086,8 +1086,9 @@ static void bt_coex_process_acl_data(uint8_t *pdata, uint16_t len, uint8_t dir)
 	} else if (channel_id >= 0x0040) {
 #if defined(HCI_BT_COEX_BR_EDR_SUPPORT) && HCI_BT_COEX_BR_EDR_SUPPORT
 		/* A2DP/PAN media flows only exist on ACL-U, and only on dynamically allocated CIDs */
+		/* SBC Pkt: 4-byte ACL Header + 4-Byte L2CAP Header + 12-byte RTP Header + SBC(1-byte media payload header + 4-byte SBC Header + sbc payload)*/
 		if ((((p_conn->profile_bitmap & BIT(PROFILE_A2DP)) > 0) || ((p_conn->profile_bitmap & BIT(PROFILE_PAN)) > 0))) {
-			bt_coex_packet_counter_handle(p_conn, channel_id, dir, pdata + 9, len - 9);
+			bt_coex_packet_counter_handle(p_conn, channel_id, dir, pdata + 8, len - 8);
 		}
 #else
 		(void)pdu_len;

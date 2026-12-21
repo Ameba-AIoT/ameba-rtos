@@ -701,9 +701,12 @@ u32 PSRAM_SW_Calibration(u32 DQnum)
 
 	int phase_cnt = -1;
 	u32 phase_num = 8;
+	u32 is_sl0 = (DQnum == PSRAM_DQ16_SL0) || (DQnum == PSRAM_DQ8_SL0);
+	u32 par_bk = is_sl0 ? psram_phy->PSPHY_CAL_PAR : psram_phy->PSPHY_SL1_CAL_PAR;
+	u32 pre_bk = is_sl0 ? psram_phy->PSPHY_PRE_CAL_PAR : psram_phy->PSPHY_SL1_PRE_CAL_PAR;
 
 	/*Disable HW calibration*/
-	if ((DQnum == PSRAM_DQ16_SL0) || (DQnum == PSRAM_DQ8_SL0)) {
+	if (is_sl0) {
 		psram_phy->PSPHY_CAL_CTRL &= (~PSPHY_BIT_CFG_CAL_EN);
 		tempPHYPara = psram_phy->PSPHY_CAL_PAR & (~PSPHY_MASK_CFG_CAL_N);
 		psram_phy->PSPHY_PRE_CAL_PAR &= (~PSPHY_MASK_PRE_CAL_PHASE);
@@ -780,6 +783,16 @@ u32 PSRAM_SW_Calibration(u32 DQnum)
 	RTK_LOGI(TAG, "Cal win size %ld\n", window_size);
 
 	if ((window_size) < 9) {
+		/* keep the previous window and HW calibration on, not the last scanned tap */
+		if (is_sl0) {
+			psram_phy->PSPHY_CAL_PAR = par_bk;
+			psram_phy->PSPHY_PRE_CAL_PAR = pre_bk;
+			psram_phy->PSPHY_CAL_CTRL |= PSPHY_BIT_CFG_CAL_EN;
+		} else {
+			psram_phy->PSPHY_SL1_CAL_PAR = par_bk;
+			psram_phy->PSPHY_SL1_PRE_CAL_PAR = pre_bk;
+			psram_phy->PSPHY_SL1_CAL_CTRL |= PSPHY_BIT_SL1_CFG_CAL_EN;
+		}
 		return FALSE;
 	}
 	tempPHYPara &= (~0xfffff);

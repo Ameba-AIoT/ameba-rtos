@@ -86,9 +86,9 @@ s32 wifi_ap_switch_chl_and_inform(struct rtw_csa_parm *csa_param)
 	return -1;
 }
 
-s32 wifi_get_countrycode(struct rtw_country_code_table *pinfo)
+s32 wifi_get_countrycode(u8 *cntcode)
 {
-	UNUSED(pinfo);
+	UNUSED(cntcode);
 	call_noused = __LINE__;
 	return RTK_FAIL;
 }
@@ -150,6 +150,20 @@ s32 wifi_radar_send_data(u16 frame_num, u8 frame_type, u8 *data)
 	(void)frame_num;
 	(void)frame_type;
 	(void)data;
+	call_noused = __LINE__;
+	return -1;
+}
+
+s32 wifi_radar_set_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	(void)cfg;
+	call_noused = __LINE__;
+	return -1;
+}
+
+s32 wifi_radar_get_bb_cfg(struct rtw_radar_bb_cfg *cfg)
+{
+	(void)cfg;
 	call_noused = __LINE__;
 	return -1;
 }
@@ -309,6 +323,14 @@ s32 wifi_set_wowlan_rx_broadcast(u8 enable)
 s32 wifi_set_wowlan_ipv6_wake(u8 enable)
 {
 	UNUSED(enable);
+	call_noused = __LINE__;
+	return -1;
+}
+
+s32 wifi_set_keepalive_enable(u8 enable, u8 interval)
+{
+	UNUSED(enable);
+	UNUSED(interval);
 	call_noused = __LINE__;
 	return -1;
 }

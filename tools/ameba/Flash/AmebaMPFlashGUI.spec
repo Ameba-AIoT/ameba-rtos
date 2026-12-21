@@ -89,6 +89,7 @@ a = Analysis(
         'app.progress_log_handler',
         'app.download_worker',
         'app.detect_layout_worker',
+        'app.jig_monitor',
     ],
     hookspath=[],
     hooksconfig={},

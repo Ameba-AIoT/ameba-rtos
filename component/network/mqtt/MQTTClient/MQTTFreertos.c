@@ -365,7 +365,7 @@ int NetworkConnect(Network *n, char *addr, int port)
 		}
 
 		if (n->rootCA != NULL) {
-			root_crt = (mbedtls_x509_crt *) mbedtls_calloc(sizeof(mbedtls_x509_crt), 1);
+			root_crt = (mbedtls_x509_crt *) mbedtls_calloc(1, sizeof(mbedtls_x509_crt));
 			if (root_crt == NULL) {
 				mqtt_printf(MQTT_DEBUG, "malloc root_crt failed!");
 				goto err;
@@ -386,14 +386,14 @@ int NetworkConnect(Network *n, char *addr, int port)
 		}
 
 		if (n->clientCA != NULL && n->private_key != NULL) {
-			client_crt = (mbedtls_x509_crt *) mbedtls_calloc(sizeof(mbedtls_x509_crt), 1);
+			client_crt = (mbedtls_x509_crt *) mbedtls_calloc(1, sizeof(mbedtls_x509_crt));
 			if (client_crt == NULL) {
 				mqtt_printf(MQTT_DEBUG, "malloc client_crt failed!");
 				goto err;
 			}
 			mbedtls_x509_crt_init(client_crt);
 
-			client_rsa = (mbedtls_pk_context *) mbedtls_calloc(sizeof(mbedtls_pk_context), 1);
+			client_rsa = (mbedtls_pk_context *) mbedtls_calloc(1, sizeof(mbedtls_pk_context));
 			if (client_rsa == NULL) {
 				mqtt_printf(MQTT_DEBUG, "malloc client_rsa failed!");
 				goto err;

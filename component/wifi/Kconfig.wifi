@@ -49,9 +49,35 @@ config WIFI_CAST_ENABLE
     bool "Enable WIFI CAST"
     default n
 
-config HIGH_TP_TEST
-    bool "Enable HIGH TP"
-    default n
+choice
+    prompt "WiFi performance"
+    default WIFI_TP_HIGH if WIFI_TP_DEFAULT_HIGH
+    default WIFI_TP_BASIC
+    help
+        Trade-off between WiFi throughput and memory. The levels size the skb
+        pools, rx ampdu and the lwIP TCP window and send buffer. Each chip sets
+        its skb / ampdu values in component/soc/usrcfg/<ic>/ameba_wificfg.c.
+        Default is Basic, or High throughput on chips that need it by default.
+
+    config WIFI_TP_BASIC
+        bool "Basic"
+        help
+            For basic IoT use (control, cloud connection, low rate data).
+            Uses the least memory.
+
+    config WIFI_TP_HIGH
+        bool "High throughput"
+        help
+            Balances throughput and memory: larger skb pools, rx ampdu and
+            lwIP TCP window than Basic.
+
+    config WIFI_TP_MAX
+        bool "Max throughput"
+        help
+            Best throughput, uses the most memory: largest lwIP TCP window
+            (with window scaling) and send buffer. Chips without their own
+            Max tuning use the High throughput skb / ampdu values.
+endchoice
 
 config RMESH_EN
     bool "Enable R-mesh"
@@ -117,36 +143,69 @@ config WIFI_NAN_HOST_APP
       also enables WIFI_NAN_ENABLE so the NP build skips wifi_feature_dis_nan.c
       stubs that would otherwise mask the real weak handlers.
 
-# Only meaningful for IMG2 on FLASH (flash vs SRAM trade-off). For IMG2 on
-# PSRAM/SRAM the pre-link step just forces the TRX code to the default region.
-config WIFI_MOVE_TRX_CODE_TO_SRAM
-    bool "Move TRX code to SRAM"
-    depends on IMG2_FLASH
-    default y
-    help
-        Move the WLAN TX/RX path code (listed in section_placement.json5) into
-        SRAM for better throughput. When disabled the code is grouped into
-        .flash.only.text (flash). Applied by ameba_sections_rename.py at
-        pre-link (RTL8720F only for now).
-
-if WIFI_MOVE_TRX_CODE_TO_SRAM
-choice
+# Placement of the WLAN TX/RX (TRX) hot functions listed in section_placement.json5: the core
+# hot functions are tagged .sram.only.text, the other hot functions .flash.only.text.
+# The levels mean the same for IMG2 on FLASH, PSRAM or SRAM; "not in SRAM" means the default
+# region of the image (flash for IMG2 on FLASH, PSRAM / SRAM otherwise).
+choice WIFI_TRX_SRAM_MODE
     prompt "TRX code in SRAM"
-    default WIFI_TRX_SRAM_PARTIAL
-    config WIFI_TRX_SRAM_PARTIAL
+    depends on SUPPORT_WIFI_TRX_SRAM
+    default WIFI_TRX_SRAM_MODE_AUTO
+    help
+        SRAM is faster than flash and PSRAM. This chooses how many of the WLAN TX/RX
+        (TRX) hot functions are moved to SRAM: more functions in SRAM give higher
+        throughput but use more SRAM.
+
+        Auto follows "WiFi performance"; pick another entry to override it.
+
+    config WIFI_TRX_SRAM_MODE_AUTO
+        bool "Auto (follow WiFi performance)"
+        help
+            Max throughput: All. Basic / High throughput: Partial.
+            The current result is shown at the bottom of this page.
+
+    config WIFI_TRX_SRAM_MODE_NONE
+        bool "None"
+        help
+            No TRX hot functions in SRAM. Least SRAM, lowest throughput.
+
+    config WIFI_TRX_SRAM_MODE_PARTIAL
         bool "Partial"
         help
-            Only the hot TRX functions (.sram.only.text class) go to SRAM;
-            the rest stays in flash (.flash.only.text). No remap needed.
-    config WIFI_TRX_SRAM_ALL
+            Part of the TRX hot functions (the core ones) are in SRAM.
+
+    config WIFI_TRX_SRAM_MODE_ALL
         bool "All"
         help
-            All TRX functions go to SRAM.
+            All TRX hot functions are in SRAM. Most SRAM, highest throughput.
+
+    comment "Auto selects: All"
+        depends on WIFI_TRX_SRAM_MODE_AUTO && WIFI_TP_MAX
+
+    comment "Auto selects: Partial"
+        depends on WIFI_TRX_SRAM_MODE_AUTO && !WIFI_TP_MAX
 endchoice
-endif
+
+# Final results read by the CMake / C code, kept under their original names so those files
+# need no change. The levels map to (MOVE_TRX_CODE_TO_SRAM, TRX_SRAM_ALL): None = (n, n),
+# Partial = (y, n), All = (y, y). A placement these two symbols cannot express needs a new
+# symbol and a change in the readers.
+config WIFI_MOVE_TRX_CODE_TO_SRAM
+    bool
+    depends on SUPPORT_WIFI_TRX_SRAM
+    default n if WIFI_TRX_SRAM_MODE_NONE
+    default y
+
+config WIFI_TRX_SRAM_ALL
+    bool
+    depends on WIFI_MOVE_TRX_CODE_TO_SRAM
+    default y if WIFI_TRX_SRAM_MODE_ALL
+    default y if WIFI_TRX_SRAM_MODE_AUTO && WIFI_TP_MAX
+    default n
 
 config WLAN_CRITICAL_CODE_IN_RAM
     bool "Enable Critical code in RAM"
+    depends on SUPPORT_WLAN_CRITICAL_CODE_IN_RAM
     default y
 
 config WIFI_AP_STA_NUM

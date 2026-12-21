@@ -40,10 +40,40 @@ void whc_usb_host_enqueue(struct list_head *q, struct rtw_usbreq *req, int *coun
 	spin_unlock_irqrestore(&priv->usb_qlock, flags);
 }
 
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+/* Resume the device (if runtime suspended) and hold it awake until the URB completes. */
+static int whc_usb_host_autopm_get_intf(struct whc_usb *priv)
+{
+	int ret = usb_autopm_get_interface(priv->wifi_usbintf);
+
+	if (ret) {
+		dev_err(priv->dev, "autopm get fail %d\n", ret);
+	}
+	return ret;
+}
+
+/* Drop the ref of whc_usb_host_autopm_get_intf(); the autosuspend delay restarts from now.
+ * is_sync: false from the URB completion, which runs in atomic context and must not sleep. */
+static void whc_usb_host_autopm_put_intf(struct whc_usb *priv, bool is_sync)
+{
+	usb_mark_last_busy(priv->usb_dev);
+	if (is_sync) {
+		usb_autopm_put_interface(priv->wifi_usbintf);
+	} else {
+		usb_autopm_put_interface_async(priv->wifi_usbintf);
+	}
+}
+#endif
+
 static void whc_usb_host_tx_complete_cb(struct urb *urb)
 {
 	struct whc_usb *priv = &whc_usb_host_priv;
 	struct rtw_usbreq *req = (struct rtw_usbreq *)urb->context;
+
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	/* also for a failed TX, or the ref would keep the device from autosuspending */
+	whc_usb_host_autopm_put_intf(priv, false);
+#endif
 
 	/* A failed or cancelled transfer must still hand the req back: returning here would leak the req, its skb
 	 * and the tx_inflight count, and the pool is only RTW_USB_TXQ_NUM deep, shared by WiFi and ETH (EP3 OUT).
@@ -128,6 +158,13 @@ dequeue_again:
 			goto dequeue_again;
 		}
 	}
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	if (whc_usb_host_autopm_get_intf(priv)) {
+		whc_usb_host_enqueue(&priv->tx_freeq, req, NULL);
+		goto exit_free_buf;
+	}
+#endif
+
 	if (pskb) {
 		req->skb = pskb;
 		req->is_buf = 0;
@@ -159,6 +196,9 @@ dequeue_again:
 		req->skb = NULL;
 		req->is_buf = 0;
 		whc_usb_host_enqueue(&priv->tx_freeq, req, NULL);
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+		whc_usb_host_autopm_put_intf(priv, true);
+#endif
 		goto exit_free_buf;
 	}
 	atomic_inc(&priv->tx_inflight);
@@ -187,6 +227,12 @@ exit_free_buf:
 	}
 
 	mutex_lock(&priv->lock);
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	if (whc_usb_host_autopm_get_intf(priv)) {
+		mutex_unlock(&priv->lock);
+		return;
+	}
+#endif
 	atomic_inc(&priv->tx_inflight);
 
 	usb_bulk_msg(priv->usb_dev, priv->tx_pipe[priv->out_pipe_idx], buf, len, &actual_len, 1000);
@@ -197,6 +243,9 @@ exit_free_buf:
 		kfree(zlp_buf);
 	}
 	atomic_dec(&priv->tx_inflight);
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	whc_usb_host_autopm_put_intf(priv, true);
+#endif
 	mutex_unlock(&priv->lock);
 #endif
 }
@@ -232,6 +281,13 @@ dequeue_again:
 			goto dequeue_again;
 		}
 	}
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	if (whc_usb_host_autopm_get_intf(priv)) {
+		whc_usb_host_enqueue(&priv->tx_freeq, req, NULL);
+		goto exit_free_buf;
+	}
+#endif
+
 	req->skb = pxmitbuf;
 	req->is_buf = 0;
 	req->is_txagg = 1;
@@ -250,6 +306,9 @@ dequeue_again:
 		req->is_buf = 0;
 		req->is_txagg = 0;
 		whc_usb_host_enqueue(&priv->tx_freeq, req, NULL);
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+		whc_usb_host_autopm_put_intf(priv, true);
+#endif
 		goto exit_free_buf;
 	}
 	atomic_inc(&priv->tx_inflight);
@@ -279,9 +338,15 @@ void whc_usb_host_rx_complete(struct urb *urb)
 
 	req = (struct rtw_usbreq *)urb->context;
 
+	/* RX traffic keeps the link busy: restart the autosuspend delay */
+	usb_mark_last_busy(priv->usb_dev);
 
 	if (urb->status != 0) {
-		printk("urb sts=%d\n", urb->status);
+		/* killed on purpose (suspend/autosuspend, disconnect, unplug): not an error, and autosuspend
+		 * would print one line per RX URB every idle period */
+		if (urb->status != -ENOENT && urb->status != -ECONNRESET && urb->status != -ESHUTDOWN) {
+			printk("urb sts=%d\n", urb->status);
+		}
 #ifdef CONFIG_WHC_ETH
 		/* The ETH pipe has no recovery of its own: every req lost here is one RX URB less, and the pool is
 		 * only a few deep. Resubmit only -EOVERFLOW (device sent more than the buffer), which a retry can
@@ -344,6 +409,41 @@ resubmit:
 	if (ret) {
 		printk("%s: Failed to resubmit URB: %d\n", __func__, ret);
 	}
+}
+
+void whc_usb_host_rx_kill(struct list_head *q)
+{
+	struct rtw_usbreq *req;
+
+	list_for_each_entry(req, q, list) {
+		if (req->urb) {
+			usb_kill_urb(req->urb);
+		}
+	}
+}
+
+int whc_usb_host_rx_submit(struct whc_usb *priv, struct list_head *q, unsigned int pipe, gfp_t gfp)
+{
+	struct rtw_usbreq *req;
+	struct sk_buff *skb;
+	int ret, err = 0;
+
+	list_for_each_entry(req, q, list) {
+		if (!req->urb || !req->skb) {
+			continue;
+		}
+		skb = req->skb;
+		usb_fill_bulk_urb(req->urb, priv->usb_dev, pipe,
+						  skb->data, WHC_USB_RX_MAX_BUF_SIZE, whc_usb_host_rx_complete, req);
+		ret = usb_submit_urb(req->urb, gfp);
+		if (ret) {
+			printk("%s: submit rx urb fail %d\n", __func__, ret);
+			if (!err) {
+				err = ret;
+			}
+		}
+	}
+	return err;
 }
 
 void whc_usb_host_recv_data(void *intf_priv)

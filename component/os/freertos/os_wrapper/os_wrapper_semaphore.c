@@ -157,11 +157,7 @@ int rtos_sema_take(rtos_sema_t p_handle, uint32_t wait_ms)
 		}
 	}
 
-	if (ret == pdTRUE) {
-		return RTK_SUCCESS;
-	} else {
-		return RTK_FAIL;
-	}
+	return RTK_SUCCESS;
 }
 
 int rtos_sema_give(rtos_sema_t p_handle)

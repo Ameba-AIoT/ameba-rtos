@@ -59,7 +59,7 @@ void FLASH_TxBasic_InUserMode(u8 cmd, u8 AddrValid, u32 StartAddr, u32 DataPhase
 	addr_length = spi_flash->USER_LENGTH;
 	temp = spi_flash->USER_LENGTH & ~MASK_USER_ADDR_LENGTH;
 	if (AddrValid) {
-		spi_flash->USER_LENGTH = temp | FLASH_ADDR_PHASE_LEN;
+		spi_flash->USER_LENGTH = temp | USER_ADDR_LENGTH(FLASH_ADDR_PHASE_LEN);
 
 		if (FLASH_ADDR_PHASE_LEN == ADDR_4_BYTE) {
 			spi_flash->DR[0].BYTE = (u8)((StartAddr & 0xFF000000) >> 24);

@@ -476,7 +476,7 @@ static void bas_client_cccd_disable_hdl(void *data)
 	}
 #endif
 
-	if (RTK_BT_STATUS_DONE == status && cccd_update->bnotify) {
+	if (RTK_BT_STATUS_DONE == status) {
 		BT_LOGA("[APP] BAS client disable notify succeed\r\n");
 #if defined(RTK_BLE_MGR_LIB) && RTK_BLE_MGR_LIB
 		BT_AT_PRINT("+BLEGATTC:dis_cccd,0,%d,%d,%04x\r\n",

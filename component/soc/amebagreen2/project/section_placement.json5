@@ -102,4 +102,252 @@
   { func: "pvPortMallocCacheAlignedCore",               section: ".sram.only.text" },
   { func: "vPortFree",                                  section: ".sram.only.text" },
   { func: "prvInsertBlockIntoFreeList",                 section: ".sram.only.text" },
+
+  // High-tp hot path below is tagged .flash.only.text: it only pays off at high throughput, so by default it stays in flash
+  // (or the default region for IMG2 on PSRAM) and costs no SRAM. With WIFI_TP_MAX the image2 CMakeLists remap it to SRAM.
+  // lwip cold paths (arp table upkeep, timers, pcb alloc/free, udp raw recv) are not listed: no tp loss, saves AP SRAM.
+
+  // lwip netif / ip / arp (km4tz): every received frame passes netif input and ip4 input, every ack goes out through arp
+  { func: "ethernet_input",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "ip4_input_accept",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "ip4_addr_isbroadcast_u32",                section: ".flash.only.text", core: "km4tz" },
+  { func: "raw_input",                               section: ".flash.only.text", core: "km4tz" },
+  { func: "etharp_query",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "etharp_output_to_arp_index",              section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_idx_get_netif",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netif_get_idx",                      section: ".flash.only.text", core: "km4tz" },
+
+  // lwip tcp input (km4tz): per-segment receive, window update and acked segment release
+  { func: "tcp_input",                               section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_receive",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_free_acked_segments.constprop.0",     section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_recved",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_update_rcv_ann_wnd",                  section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_seg_copy",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_seg_free",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_segs_free",                           section: ".flash.only.text", core: "km4tz" },
+
+  // lwip tcp output (km4tz): acks and data segments are built here; in flash it stalls the tcp receiver
+  { func: "tcp_output",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_send_empty_ack",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_output_control_segment",              section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_output_alloc_header_common.constprop.0",  section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_output_alloc_header.constprop.0",     section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_output_fill_options.constprop.0",     section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_output_segment_busy",                 section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_create_segment",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_pbuf_prealloc",                       section: ".flash.only.text", core: "km4tz" },
+
+  // lwip pbuf / mem / checksum (km4tz): allocated, freed and checksummed once or more per packet
+  { func: "pbuf_alloc",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_free",                               section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_remove_header",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_copy_partial",                       section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_free_header",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_add_header_impl",                    section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_header_force",                       section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_split_64k",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "mem_malloc",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "mem_free",                                section: ".flash.only.text", core: "km4tz" },
+  { func: "memp_malloc",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "memp_free",                               section: ".flash.only.text", core: "km4tz" },
+  { func: "do_memp_malloc_pool.isra.0",              section: ".flash.only.text", core: "km4tz" },
+  { func: "do_memp_free_pool.constprop.0",           section: ".flash.only.text", core: "km4tz" },
+  { func: "inet_chksum",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "inet_chksum_pbuf",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "inet_chksum_pseudo",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "ip_chksum_pseudo",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_standard_chksum",                    section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_htons",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_htonl",                              section: ".flash.only.text", core: "km4tz" },
+
+  // lwip netconn / socket / tcpip thread (km4tz): socket read path called on every recv, and the tcpip thread loop
+  { func: "tcpip_thread",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "tcpip_api_call",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_apimsg",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_recv_data",                       section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_recv_data_tcp",                   section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_recv_tcp_pbuf_flags",             section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_tcp_recvd",                       section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_err",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netconn_is_err_msg",                 section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netconn_is_deallocated_msg",         section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_recv",                               section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_recvfrom",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_recv_tcp",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "tryget_socket",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "tryget_socket_unconn",                    section: ".flash.only.text", core: "km4tz" },
+  { func: "tryget_socket_unconn_locked",             section: ".flash.only.text", core: "km4tz" },
+  { func: "get_socket",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "done_socket",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "event_callback",                          section: ".flash.only.text", core: "km4tz" },
+
+  // lwip sys_arch (km4tz): mbox, lock and time wrappers used at every packet hand-off between threads
+  { func: "sys_arch_mbox_fetch",                     section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_arch_mbox_tryfetch",                  section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_mbox_trypost",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_mbox_valid",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_mutex_lock",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_mutex_unlock",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_arch_protect",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_arch_unprotect",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_sem_signal",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_thread_sem_get",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_now",                                 section: ".flash.only.text", core: "km4tz" },
+
+  // iperf (km4tz): tcp server receive loop; in flash the receiver cannot keep up and tcp stalls
+  { func: "tcp_server_func",                         section: ".flash.only.text", core: "km4tz" },
+
+  // lwip tcp receive (km4tz): parsed and acked per segment; recv_tcp hands data to the socket, err_to_errno is on every socket return
+  { func: "recv_tcp",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_parseopt",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_input_delayed_close",             section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netconn_do_recv",                section: ".flash.only.text", core: "km4tz" },
+  { func: "sys_timeouts_sleeptime",              section: ".flash.only.text", core: "km4tz" },
+  { func: "err_to_errno",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_realloc",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "pbuf_clen",                           section: ".flash.only.text", core: "km4tz" },
+
+  // lwip tcp send (km4tz): socket write down to ip output, once per segment; only ip4_output_if_opt_src was listed before
+  { func: "lwip_send",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_write_partly",                section: ".flash.only.text", core: "km4tz" },
+  { func: "netconn_write_vectors_partly",        section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netconn_do_write",               section: ".flash.only.text", core: "km4tz" },
+  { func: "lwip_netconn_do_writemore",           section: ".flash.only.text", core: "km4tz" },
+  { func: "tcpip_send_msg_wait_sem",             section: ".flash.only.text", core: "km4tz" },
+  { func: "tcp_write",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "sent_tcp",                            section: ".flash.only.text", core: "km4tz" },
+  { func: "ip4_output_if",                       section: ".flash.only.text", core: "km4tz" },
+  { func: "ip4_output_if_opt",                   section: ".flash.only.text", core: "km4tz" },
+  { func: "ip4_route",                           section: ".flash.only.text", core: "km4tz" },
+
+  // iperf (km4tz): tcp client send loop
+  { func: "tcp_client_func",                     section: ".flash.only.text", core: "km4tz" },
+
+  // os heap (km4tz): __wrap_malloc ends here, so every pbuf / tcp segment allocation passes it
+  { func: "pvPortMalloc",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "pvPortMallocBaseCore",                section: ".flash.only.text", core: "km4tz" },
+  { func: "rtos_heap_types_malloc",              section: ".flash.only.text", core: "km4tz" },
+
+  // ipc (km4tz): AP side of the AP/NP message exchange, once per packet batch
+  { func: "ipc_get_message",                         section: ".flash.only.text", core: "km4tz" },
+  { func: "ipc_send_message",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "IPC_wait_idle",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "IPC_INTHandler",                          section: ".flash.only.text", core: "km4tz" },
+  { func: "IPC_GetDev",                              section: ".flash.only.text", core: "km4tz" },
+
+  // os / libc / compiler helpers (km4tz): small helpers called from the paths above
+  { func: "__wrap_malloc",                           section: ".flash.only.text", core: "km4tz" },
+  { func: "__wrap_free",                             section: ".flash.only.text", core: "km4tz" },
+  { func: "ATOMIC_SET",                              section: ".flash.only.text", core: "km4tz" },
+  { func: "xPortGetCriticalState",                   section: ".flash.only.text", core: "km4tz" },
+  { func: "pmu_yield_os_check",                      section: ".flash.only.text", core: "km4tz" },
+  { func: "__aeabi_uldivmod",                        section: ".flash.only.text", core: "km4tz" },
+  { func: "__aeabi_idiv0",                           section: ".flash.only.text", core: "km4tz" },
+
+  // NP tx-only functions (xmit entry/attrib, txdesc fill, txrpt) are not listed: no tp loss, saves NP SRAM. rx ones
+  // must stay: in flash rx fifo drops rise ~2.7x. Size NP SRAM (SRAM_KM4NS_IMG2_KB_DEFAULT in usrcfg Kconfig) with this list.
+
+  // wlan rx core (km4ns): 802.11 frame validate, decrypt, defrag, header convert and indicate, per MPDU
+  { func: "rtw_recv_entry",                          section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_frame_check_defrag",             section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_func_posthandle",                section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_wlanhdr_to_ethhdr",              section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_validate_frame",                 section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_frame_chkmic",                   section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_free_frame",                     section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_frame_chkpn",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_count_rx_stats",                 section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_alloc_frame",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_process_indicatepkts",           section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_func_prehandle",                 section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_recvframe_pull_tail",            section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_recvframe_put",                  section: ".flash.only.text", core: "km4ns" },
+  { func: "IS_MCAST.isra.0",                         section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_validate_data_frame",            section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_indicatepkt",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_decryptor",                      section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_ap2sta_data_frame",              section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_sta2sta_data_frame",             section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_recv_recvframe_pull",                 section: ".flash.only.text", core: "km4ns" },
+
+  // wlan rx hal (km4ns): rx descriptor, skb fetch, amsdu split and copy, per MPDU
+  { func: "wifi_hal_rx_mpdu_pkt_copy",               section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rxdesc_query",                   section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_if2_clone_recvframe",            section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rx_promisc",                     section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rx_get_skb_and_desc",            section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rx_amsdu",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_amsdu_carve_seg",                section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_clear_amsdu_priv",               section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_amsdu_backup_mac_hdr",           section: ".flash.only.text", core: "km4ns" },
+
+  // wlan phy status (km4ns): phy status of each received MPDU is parsed in the rx path
+  { func: "wifi_hal_normal_rx_phystatus_query",      section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rxdesc_phystatus_query",         section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_rx_remaining_phystatus",         section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_hal_recv_manual_fetch_physts",       section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_hal_bb_physts_parsing",               section: ".flash.only.text", core: "km4ns" },
+  { func: "halbb_physts_parsing",                    section: ".flash.only.text", core: "km4ns" },
+
+  // wlan skb (km4ns): one skb is allocated and freed per received frame
+  { func: "alloc_skb",                               section: ".flash.only.text", core: "km4ns" },
+  { func: "dev_alloc_skb",                           section: ".flash.only.text", core: "km4ns" },
+  { func: "dev_kfree_skb_any",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "kfree_skb",                               section: ".flash.only.text", core: "km4ns" },
+  { func: "skb_copy",                                section: ".flash.only.text", core: "km4ns" },
+
+  // wlan adapter / sta / state lookups (km4ns): small getters called many times per frame from the rx path
+  { func: "rtw_is_adapter_up",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_adapter_stopped",                 section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_adapter_mac_addr",                section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_adapter_bssid",                   section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_wakelock_timeout",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_sta_get_mlmepriv",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_adapter_mlmeinfo",                section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_state_check_ap_client_assoc_success",  section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_sta_get_xmitpriv",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_sta_get_secpriv",                     section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_sta_get_recvpriv",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_check_under_sitesurvey",              section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_check_sta_associated_to_ap",          section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_single_thread_wakeup",                section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_macid_max_num",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_pendingqueue",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_mcc_check_softap_can_tx",             section: ".flash.only.text", core: "km4ns" },
+  { func: "rtw_get_stainfo",                         section: ".flash.only.text", core: "km4ns" },
+
+  // wlan to upper layer (km4ns): hand-off of rx frames to the AP; the AP->NP send entry and tx done also carry the TCP acks
+  { func: "wifi_if_get_recv_skb",                    section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_if_netif_rx",                        section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_if_send_skb",                        section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_netif_rx",                           section: ".flash.only.text", core: "km4ns" },
+  { func: "wifi_is_running",                         section: ".flash.only.text", core: "km4ns" },
+  { func: "whc_ipc_dev_tx_done",                     section: ".flash.only.text", core: "km4ns" },
+
+  // wlan fw (km4ns): wlan interrupt, tx report and rate adaptation, once per interrupt / tx report batch
+  { func: "wififw_wlan_int_handle",              section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_int_update_wlan_isr",          section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_txrpt_fetch",                  section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_txrpt_valid_check",            section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_txrpt_ra_handle",              section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_ra_rate_decision",             section: ".flash.only.text", core: "km4ns" },
+  { func: "wififw_ra_rateidx_hw_to_sw",          section: ".flash.only.text", core: "km4ns" },
+
+  // ipc (km4ns): NP side of the AP/NP message exchange, once per packet batch
+  { func: "ipc_get_message",                         section: ".flash.only.text", core: "km4ns" },
+  { func: "ipc_send_message",                        section: ".flash.only.text", core: "km4ns" },
+  { func: "IPC_wait_idle",                           section: ".flash.only.text", core: "km4ns" },
+  { func: "IPC_GetDev",                              section: ".flash.only.text", core: "km4ns" },
+
+  // os / rom / helpers (km4ns): small helpers called from the paths above
+  { func: "rtos_mem_zmalloc",                        section: ".flash.only.text", core: "km4ns" },
+  { func: "CPU_InInterrupt",                         section: ".flash.only.text", core: "km4ns" },
+  { func: "xPortGetCriticalState",                   section: ".flash.only.text", core: "km4ns" },
+  { func: "pmu_yield_os_check",                      section: ".flash.only.text", core: "km4ns" },
+  { func: "ATOMIC_DEC_AND_TEST",                     section: ".flash.only.text", core: "km4ns" },
+  { func: "ATOMIC_DEC_RETURN",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "ATOMIC_SUB_RETURN",                       section: ".flash.only.text", core: "km4ns" },
+  { func: "ROM_WIFI_MRateToHwRate",                  section: ".flash.only.text", core: "km4ns" },
+  { func: "ROM_WIFI_SET_TXTB",                       section: ".flash.only.text", core: "km4ns" },
 ]

@@ -2729,25 +2729,28 @@ static int atcmd_ble_gap_dtm_rx_test(int argc, char **argv)
 		rx_param.exp_cte_type = (rtk_bt_le_dtm_cte_type_t)str_to_int(argv[5]);
 		rx_param.slot_durations = (rtk_bt_le_dtm_slot_durations_t)str_to_int(argv[6]);
 		rx_param.sw_pattern_len = str_to_int(argv[7]);
-		if (rx_param.sw_pattern_len == 0 || (strlen(argv[8]) / 2 != rx_param.sw_pattern_len) ||
-			(rx_param.p_antenna_ids = (uint8_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, rx_param.sw_pattern_len)) == NULL ||
-			hexdata_str_to_array(argv[8], rx_param.p_antenna_ids, rx_param.sw_pattern_len) == FALSE) {
-			BT_LOGE("GAP set DTM receiver test trans string to array error!\r\n");
-			if (rx_param.p_antenna_ids) {
-				osif_mem_free(rx_param.p_antenna_ids);
-			}
+		if (rx_param.sw_pattern_len == 0 || (strlen(argv[8]) / 2 != rx_param.sw_pattern_len)) {
+			BT_LOGE("GAP set DTM receiver test invalid parameters!\r\n");
+			return -1;
+		}
+
+		rx_param.p_antenna_ids = (uint8_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, rx_param.sw_pattern_len);
+		if (!rx_param.p_antenna_ids) {
+			BT_LOGE("GAP set DTM receiver test antenna ids alloc fail!\r\n");
 			return -1;
 		}
 		is_malloc = true;
+
+		if (hexdata_str_to_array(argv[8], rx_param.p_antenna_ids, rx_param.sw_pattern_len) == FALSE) {
+			BT_LOGE("GAP set DTM receiver test trans string to array error!\r\n");
+			goto fail;
+		}
 	}
 
 	ret = rtk_bt_le_gap_dtm_rx_test(&rx_param, rx_version);
 	if (ret != RTK_BT_OK) {
 		BT_LOGE("GAP set DTM receiver test failed! err: 0x%x\r\n", ret);
-		if (is_malloc) {
-			osif_mem_free(rx_param.p_antenna_ids);
-		}
-		return -1;
+		goto fail;
 	}
 
 	BT_LOGA("GAP receiving DTM test packet ...\r\n");
@@ -2755,6 +2758,12 @@ static int atcmd_ble_gap_dtm_rx_test(int argc, char **argv)
 		osif_mem_free(rx_param.p_antenna_ids);
 	}
 	return 0;
+
+fail:
+	if (is_malloc) {
+		osif_mem_free(rx_param.p_antenna_ids);
+	}
+	return -1;
 }
 
 static int atcmd_ble_gap_dtm_tx_test(int argc, char **argv)
@@ -2796,29 +2805,37 @@ static int atcmd_ble_gap_dtm_tx_test(int argc, char **argv)
 		tx_param.cte_len = str_to_int(argv[5]);
 		tx_param.cte_type = (rtk_bt_le_dtm_cte_type_t)str_to_int(argv[6]);
 		tx_param.sw_pattern_len = str_to_int(argv[7]);
-		if (tx_param.sw_pattern_len == 0 || (strlen(argv[8]) / 2 != tx_param.sw_pattern_len) ||
-			(tx_param.p_antenna_ids = (uint8_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, tx_param.sw_pattern_len)) == NULL ||
-			hexdata_str_to_array(argv[8], tx_param.p_antenna_ids, tx_param.sw_pattern_len) == FALSE) {
-			BT_LOGE("GAP set DTM transmitter test trans string to array error!\r\n");
-			if (tx_param.p_antenna_ids) {
-				osif_mem_free(tx_param.p_antenna_ids);
-			}
+		if (tx_param.sw_pattern_len == 0 || (strlen(argv[8]) / 2 != tx_param.sw_pattern_len)) {
+			BT_LOGE("GAP set DTM transmitter test invalid parameters!\r\n");
+			return -1;
+		}
+
+		tx_param.p_antenna_ids = (uint8_t *)osif_mem_alloc(RAM_TYPE_DATA_ON, tx_param.sw_pattern_len);
+		if (!tx_param.p_antenna_ids) {
+			BT_LOGE("GAP set DTM transmitter test antenna ids alloc fail!\r\n");
 			return -1;
 		}
 		is_malloc = true;
+
+		if (hexdata_str_to_array(argv[8], tx_param.p_antenna_ids, tx_param.sw_pattern_len) == FALSE) {
+			BT_LOGE("GAP set DTM transmitter test trans string to array error!\r\n");
+			goto fail;
+		}
 	}
 
 	if (argc > 9) {
-		tx_param.tx_power_level = (int8_t)str_to_int(argv[9]);
+		int power = str_to_int(argv[9]);
+		if (power < -127 || (power > 20 && power != 0x7E && power != 0x7F)) {
+			BT_LOGE("GAP set DTM transmitter test invalid parameters\r\n");
+			goto fail;
+		}
+		tx_param.tx_power_level = (int8_t)power;
 	}
 
 	ret = rtk_bt_le_gap_dtm_tx_test(&tx_param, tx_version);
 	if (ret != RTK_BT_OK) {
 		BT_LOGE("GAP set DTM transmitter test failed! err: 0x%x\r\n", ret);
-		if (is_malloc) {
-			osif_mem_free(tx_param.p_antenna_ids);
-		}
-		return -1;
+		goto fail;
 	}
 
 	BT_LOGA("GAP transmitting DTM test packet ...\r\n");
@@ -2826,6 +2843,12 @@ static int atcmd_ble_gap_dtm_tx_test(int argc, char **argv)
 		osif_mem_free(tx_param.p_antenna_ids);
 	}
 	return 0;
+
+fail:
+	if (is_malloc) {
+		osif_mem_free(tx_param.p_antenna_ids);
+	}
+	return -1;
 }
 
 static int atcmd_ble_gap_dtm_end_test(int argc, char **argv)

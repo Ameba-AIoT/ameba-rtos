@@ -21,6 +21,7 @@
 #include "lwip_netconf.h"
 #include "lwip/tcpip.h"
 #include "lwip/netifapi.h"
+#include "lwip/dns.h"
 #include "dhcp/dhcps.h"
 #include "usb_eth_itf.h"
 
@@ -204,6 +205,19 @@ u32 usb_eth_itf_get_ip(void)
 	}
 
 	return PP_NTOHL(ip_addr_get_ip4_u32(netif_ip_addr4(pnetif_usb_eth)));
+}
+
+/**
+  * @brief  DNS server of the network stack, see the header
+  * @param  dns: Server address
+  * @retval None
+  */
+void usb_eth_itf_set_dns(u32 dns)
+{
+	ip_addr_t server;
+
+	ip_addr_set_ip4_u32(&server, PP_HTONL(dns));
+	dns_setserver(0, &server);
 }
 
 /**

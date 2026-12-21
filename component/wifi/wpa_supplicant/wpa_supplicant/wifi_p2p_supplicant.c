@@ -1724,12 +1724,17 @@ void wifi_p2p_find(u32 timeout)
 	p2p_find(g_p2p_context.p2p, timeout,  P2P_FIND_START_WITH_FULL, 0, NULL, NULL, 0, 0, NULL, 0);
 }
 
-void wifi_p2p_show_peers(void)
+int wifi_p2p_show_peers(void)
 {
 	struct p2p_scan_report_node *item;
 	struct list_head *iterator;
 	struct rtw_scan_result *p_scanned_dev_info;
 	u8 count = 0;
+
+	/* WHY(RSWLANDIOT-17408): scan_report_lock/list are only created in wifi_p2p_init, using them before P2P start faults */
+	if (g_p2p_context.p2p == NULL) {
+		return RTK_FAIL;
+	}
 
 	at_printf("Found p2p peers:\n");
 
@@ -1746,6 +1751,7 @@ void wifi_p2p_show_peers(void)
 		}
 	}
 	rtos_mutex_give(g_p2p_context.scan_report_lock);
+	return RTK_SUCCESS;
 }
 
 void wifi_p2p_connect_cmd(struct p2p_connect_params *params)

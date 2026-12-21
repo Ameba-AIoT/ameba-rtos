@@ -137,16 +137,36 @@ endmenu
 
 menu "RAM Layout Configuration"
 
-config SRAM_KM4NS_IMG2_KB
-    int "KM4NS(NP) SRAM image2 size (KB)"
-    range 32 256
+# KM4NS SRAM image2 size follows the auto-default + optional override pattern, so the
+# default tracks NAN / WiFi performance even when an older .config already holds a value.
+# Max throughput with heap in SRAM adds 8 NP skb (~13.7KB); 120KB keeps at least the NP heap
+# headroom that 96KB gives at Basic / High throughput.
+config SRAM_KM4NS_IMG2_KB_DEFAULT
+    int
     default 128 if WIFI_NAN_ENABLE
+    default 120 if WIFI_TP_MAX && DATA_HEAP_SRAM
     default 96
+
+config SRAM_KM4NS_IMG2_KB_OVERRIDE
+    bool "Override KM4NS(NP) SRAM image2 size"
+
+config SRAM_KM4NS_IMG2_KB_CUSTOM
+    int "KM4NS(NP) SRAM image2 size (KB)"
+    depends on SRAM_KM4NS_IMG2_KB_OVERRIDE
+    range 32 256
+    default SRAM_KM4NS_IMG2_KB_DEFAULT
     help
         Size of the NP(KM4NS) SRAM image2 region, pinned at the SRAM_END side; the
         AP(KM4TZ) region takes the remainder below it, so growing NP shrinks AP.
         KM4NS_BD_RAM is this size minus the image header. Sizing rationale: see
         RAM_KM4NS_IMG2_SIZE in ameba_layout.ld. Ignored in the fullmac layout.
+        Without this override the size follows SRAM_KM4NS_IMG2_KB_DEFAULT; a plain
+        CONFIG_SRAM_KM4NS_IMG2_KB=<KB> line in prj.conf is ignored.
+
+config SRAM_KM4NS_IMG2_KB
+    int
+    default SRAM_KM4NS_IMG2_KB_CUSTOM if SRAM_KM4NS_IMG2_KB_OVERRIDE
+    default SRAM_KM4NS_IMG2_KB_DEFAULT
 
 # TrustZone secure image (Image3) size. For SoCs without PSRAM this region may
 # live in SRAM, so it is a general RAM-layout parameter, configured per IC.

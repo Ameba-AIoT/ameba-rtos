@@ -1,0 +1,52 @@
+menu "NOR flash vendors"
+    depends on NOR_FLASH_NEW_STRATEGY
+    comment "A part whose vendor is off here runs on the generic entry: QE in SR2 bit1, ROM default dummy, no HPM"
+
+    config NOR_FLASH_VENDOR_WINBOND
+        bool "Winbond"
+        default y
+    config NOR_FLASH_VENDOR_GD
+        bool "GigaDevice"
+        default y
+    config NOR_FLASH_VENDOR_MXIC
+        bool "Macronix (MXIC)"
+        default y
+    config NOR_FLASH_VENDOR_PUYA
+        bool "PUYA"
+        default y
+    config NOR_FLASH_VENDOR_BOYA
+        bool "BOYA"
+    config NOR_FLASH_VENDOR_ESMT
+        bool "ESMT / EON"
+    config NOR_FLASH_VENDOR_HUAHONG
+        bool "Hua Hong"
+    config NOR_FLASH_VENDOR_ISSI
+        bool "ISSI"
+    config NOR_FLASH_VENDOR_MISC
+        bool "Fudan"
+    config NOR_FLASH_VENDOR_TSINGTENG
+        bool "TSINGTENG"
+    config NOR_FLASH_VENDOR_XMC
+        bool "XMC"
+    config NOR_FLASH_VENDOR_XTX
+        bool "XTX"
+    config NOR_FLASH_VENDOR_ZBIT
+        bool "ZBIT"
+
+    # The flash AVL test identifies every part on the list, so it needs every table
+    config NOR_FLASH_VENDOR_ALL
+        def_bool FLASH_AVL
+        select NOR_FLASH_VENDOR_BOYA
+        select NOR_FLASH_VENDOR_ESMT
+        select NOR_FLASH_VENDOR_HUAHONG
+        select NOR_FLASH_VENDOR_ISSI
+        select NOR_FLASH_VENDOR_MISC
+        select NOR_FLASH_VENDOR_TSINGTENG
+        select NOR_FLASH_VENDOR_XMC
+        select NOR_FLASH_VENDOR_XTX
+        select NOR_FLASH_VENDOR_ZBIT
+        select NOR_FLASH_VENDOR_WINBOND
+        select NOR_FLASH_VENDOR_GD
+        select NOR_FLASH_VENDOR_MXIC
+        select NOR_FLASH_VENDOR_PUYA
+endmenu

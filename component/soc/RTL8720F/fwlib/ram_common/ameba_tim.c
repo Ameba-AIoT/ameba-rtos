@@ -271,6 +271,54 @@ void RTIM_ChangePeriod(RTIM_TypeDef *TIMx, u32 Autoreload)
 	}
 }
 
+/// @cond
+/**
+  * @brief  Convert a timer period in microseconds to ticks.
+  * @param  TIMx Basic Timer or 40 MHz Timer peripheral.
+  * @param  tim_idx Basic Timer index (0-3); unused for 40 MHz timers.
+  * @param  period_us Requested period in microseconds.
+  * @note   Basic Timers use the RCC clock configuration; 40 MHz timers use PSC + 1 and a 16-bit ARR.
+  * @return Number of ticks, or 0 if the timer or period is invalid.
+  */
+u64 RTIM_GetPeriodTicks_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us)
+{
+	u8 clk_source = 0;
+	u32 divider = 1;
+	u64 ticks;
+
+	if (period_us == 0) {
+		return 0;
+	}
+	if (IS_TIM_40M_TIM(TIMx)) {
+		/* PSC=0 means no division; CCM timers have a 16-bit ARR. */
+		ticks = (u64)period_us * 40 / (TIM_GET_PSC(TIMx->PSC) + 1U);
+		return (ticks >= 1 && ticks <= 0x10000ULL) ? ticks : 0;
+	}
+	if (!IS_TIM_BASIC_TIM(TIMx) || tim_idx > 3) {
+		return 0;
+	}
+	switch (tim_idx) {
+	case 0:
+		clk_source = RCC_PeriphClockSourceGet(LTIM0);
+		break;
+	case 1:
+		clk_source = RCC_PeriphClockSourceGet(LTIM1);
+		break;
+	case 2:
+		clk_source = RCC_PeriphClockSourceGet(LTIM2);
+		break;
+	case 3:
+		clk_source = RCC_PeriphClockSourceGet(LTIM3);
+		break;
+	}
+	if (clk_source) {
+		divider = RCC_PeriphClockDividerGet(XTAL_LTIM);
+	}
+	ticks = clk_source ? ((u64)period_us * 40 / divider) : ((u64)period_us * 32768 / 1000000);
+	return (ticks >= 1 && ticks <= 0x100000000ULL) ? ticks : 0;
+}
+/// @endcond
+
 /**
   * @brief  Set the TIMx Autoreload Register(TIMx_ARR) value to change period(us).
   * @param  TIMx The TIM peripheral, where x can be 0 to (TimerNum - 1). See @ref TIM_Peripheral_Count.
@@ -279,34 +327,13 @@ void RTIM_ChangePeriod(RTIM_TypeDef *TIMx, u32 Autoreload)
   */
 void RTIM_ChangePeriodImmediate_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us)
 {
-	u8 clk_source = 0;
-	u32 temp;
-	if (IS_TIM_BASIC_TIM(TIMx)) {
-		switch (tim_idx) {
-		case 0:
-			clk_source = RCC_PeriphClockSourceGet(LTIM0);
-			break;
-		case 1:
-			clk_source = RCC_PeriphClockSourceGet(LTIM1);
-			break;
-		case 2:
-			clk_source = RCC_PeriphClockSourceGet(LTIM2);
-			break;
-		case 3:
-			clk_source = RCC_PeriphClockSourceGet(LTIM3);
-			break;
-		}
+	u64 ticks = RTIM_GetPeriodTicks_us(TIMx, tim_idx, period_us);
 
-		if (!clk_source) {
-			temp = (u32)((float)period_us / 1000000 * 32768) - 1;
-		} else {
-			temp = (u32)period_us - 1;
-		}
-	} else {
-		temp = (u32)((float)(period_us / 1000000 * 40000000 / TIMx->PSC));
+	if (ticks == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
 	}
-
-	RTIM_ChangePeriodImmediate(TIMx, temp);
+	RTIM_ChangePeriodImmediate(TIMx, (u32)(ticks - 1));
 }
 
 /**
@@ -317,34 +344,13 @@ void RTIM_ChangePeriodImmediate_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us
   */
 void RTIM_ChangePeriod_us(RTIM_TypeDef *TIMx, u8 tim_idx, u32 period_us)
 {
-	u8 clk_source = 0;
-	u32 temp;
-	if (IS_TIM_BASIC_TIM(TIMx)) {
-		switch (tim_idx) {
-		case 0:
-			clk_source = RCC_PeriphClockSourceGet(LTIM0);
-			break;
-		case 1:
-			clk_source = RCC_PeriphClockSourceGet(LTIM1);
-			break;
-		case 2:
-			clk_source = RCC_PeriphClockSourceGet(LTIM2);
-			break;
-		case 3:
-			clk_source = RCC_PeriphClockSourceGet(LTIM3);
-			break;
-		}
+	u64 ticks = RTIM_GetPeriodTicks_us(TIMx, tim_idx, period_us);
 
-		if (!clk_source) {
-			temp = (u32)((float)period_us / 1000000 * 32768) - 1;
-		} else {
-			temp = (u32)period_us - 1;
-		}
-	} else {
-		temp = (u32)((float)(period_us / 1000000 * 40000000 / TIMx->PSC));
+	if (ticks == 0) {
+		RTK_LOGS("TIM", RTK_LOG_ERROR, "period us invalid\n");
+		return;
 	}
-
-	RTIM_ChangePeriod(TIMx, temp);
+	RTIM_ChangePeriod(TIMx, (u32)(ticks - 1));
 }
 
 /**

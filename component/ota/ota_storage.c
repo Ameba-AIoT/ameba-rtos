@@ -5,6 +5,7 @@
  */
 
 #include "ameba_soc.h"
+#include "ameba_flashcfg.h"
 #include "ameba_flash_dev.h"
 #include "ota_internal.h"
 

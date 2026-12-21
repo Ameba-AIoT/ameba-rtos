@@ -242,9 +242,9 @@ class RemoteSerial:
                 report_version = resp.get("version")
                 self.features = resp.get("features") or []
                 self.logger.debug(f"[RemoteSerial][{self.port}] query version: {report_version}, features: {self.features}")
-                if not isVersionLatest(report_version, min_compatible_version):
+                if not isVersionLatest(report_version, version):
                     self.logger.debug(f"[RemoteSerial][{self.port}] query version not matched")
-                    raise SerialException(f"[RemoteSerial][{self.port}] Remote serial query version[{report_version}] older than minimum version[{min_compatible_version}]:  Please update the latest[{version}] from: {latest_url}")
+                    raise SerialException(f"[RemoteSerial][{self.port}] Remote serial query version[{report_version}] older than minimum version[{version}]:  Please update the latest[{version}] from: {latest_url}")
             self.is_open = False
         except Exception as e:
             self.close()

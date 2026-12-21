@@ -201,42 +201,8 @@ extern "C" {
 #define CONFIG_BT_PER_ADV_SYNC_RSP   1
 #endif
 
-/*----------------------------- BT classic ----------------------------------*/
-#ifdef CONFIG_BT_DUAL_MODE
-#define CONFIG_BT_CLASSIC 1
-
-#define CONFIG_BT_MAX_SCO_CONN 1
-#define CONFIG_BT_L2CAP_DYNAMIC_CHANNEL 1
-#define CONFIG_BT_L2CAP_RESCHED_MS  5
-#define CONFIG_BT_PAGE_TIMEOUT  0x4000
-#define CONFIG_BT_COD (0x18 | (0x04 << 8) | (0x24 << 16))
-
-#define CONFIG_BT_AVDTP 1
-#define CONFIG_BT_AVCTP 1
-#define CONFIG_BT_A2DP 1
-#define CONFIG_BT_A2DP_SINK 1
-#define CONFIG_BT_A2DP_SOURCE 1
-#define CONFIG_BT_AVRCP 1
-#define CONFIG_BT_RFCOMM 1
-#define CONFIG_BT_SPP 1
-
-#define CONFIG_BT_RFCOMM_L2CAP_MTU  252
-#define CONFIG_BT_AVDTP_TX_MTU  512
-#define CONFIG_BT_SCO_TX_BUF_COUNT  5
-#define CONFIG_BT_SCO_TX_MTU  200
-#define CONFIG_BT_SCO_RX_BUF_COUNT  5
-#define CONFIG_BT_SCO_RX_MTU  200
-#define CONFIG_BT_HFP_AG_TX_BUF_COUNT 5
-#define CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN 20
-#define CONFIG_BT_HFP_AG_INCOMING_TIMEOUT 30
-#define CONFIG_BT_HFP_AG_OUTGOING_TIMEOUT 30
-#define CONFIG_BT_HFP_AG_ALERTING_TIMEOUT 30
-#define CONFIG_BT_HFP_AG_RING_NOTIFY_INTERVAL 3
-#define CONFIG_BT_HFP_AG_THREAD_PRIO  4
-
-#define CONFIG_BT_SCO_USE_TX_THREAD 0
-#define CONFIG_BT_INQUIRY_RESULT_COUNT  10
-#endif
+/*----------------------------- BT dtm test ----------------------------*/
+#define CONFIG_BT_DTM_TEST    1
 
 #ifdef __cplusplus
 }

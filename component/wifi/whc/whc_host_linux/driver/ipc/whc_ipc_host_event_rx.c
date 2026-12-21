@@ -208,13 +208,21 @@ u8 whc_host_event_nan_match_indicate(u32 *param_buf)
 	u8 inst_id = param_buf[1];
 	u8 peer_inst_id = param_buf[2];
 	unsigned char *mac_addr = llhw_ipc_fw_phy_to_virt(param_buf[3]);
-	unsigned char *IEs = llhw_ipc_fw_phy_to_virt(param_buf[4]);
+	unsigned char *IEs = NULL;
 	u32 info_len = param_buf[5];
 	u64 cookie = ((u64)param_buf[7] << 32) | param_buf[6];
 
-	if (!mac_addr || !IEs) {
+	if (!mac_addr) {
 		dev_err(global_idev.pwhc_dev, "%s: invalid fw ptr\n", __func__);
 		goto func_exit;
+	}
+
+	if (param_buf[4] && info_len > 0) {
+		IEs = llhw_ipc_fw_phy_to_virt(param_buf[4]);
+		if (!IEs) {
+			dev_err(global_idev.pwhc_dev, "%s: invalid fw ptr\n", __func__);
+			goto func_exit;
+		}
 	}
 
 	pdev = global_idev.ipc_dev;

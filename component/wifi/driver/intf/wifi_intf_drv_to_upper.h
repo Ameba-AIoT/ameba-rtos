@@ -56,8 +56,8 @@ void wifi_ram_statistic_print(u8 print_detail);
 void wifi_set_rom2flash(void);
 void wifi_set_rom2flash_user_config(void);
 u8 wifi_dfs_master_is_enabled(void);
-s32 wifi_set_regd(struct rtw_regd_info *info);
-void wifi_get_efuse_regd(struct rtw_efuse_regd *efuse);
+s32 rtw_set_regd(struct rtw_regd_info *info);
+void rtw_get_efuse_regd(struct rtw_efuse_regd *efuse);
 
 extern int rtw_disconnect(void);
 extern int rtw_joinbss_start_api(struct rtw_network_info *connect_param);

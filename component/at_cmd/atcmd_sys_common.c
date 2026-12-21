@@ -5,6 +5,7 @@
  */
 
 #include "atcmd_service.h"
+#include "ameba_flashcfg.h"
 #include "atcmd_sys_common.h"
 #include "ameba_rtos_version.h"
 #include "build_info.h"

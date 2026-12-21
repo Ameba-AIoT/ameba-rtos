@@ -48,7 +48,12 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.rx_ampdu_num = 4;
 #else
 	skb_num_np_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
-#ifdef CONFIG_HIGH_TP_TEST /*enable high tp in make menuconfig*/
+#if defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
+	/* rx: 14 np skb capped 5G board to board TCP at 41~56M; ap 24 matched 32 (13.6KB less AP heap), 20 lowered tp */
+	wifi_user_config.skb_num_np = 22; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
+	wifi_user_config.skb_num_ap = 24;
+	wifi_user_config.rx_ampdu_num = 16;
+#elif defined(CONFIG_WIFI_TP_HIGH)
 	wifi_user_config.skb_num_np = 14; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
 	wifi_user_config.skb_num_ap = 5;
 	wifi_user_config.rx_ampdu_num = 8;
@@ -99,7 +104,11 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.ap_bypass_forwarding = 0;
 
 	/* MISC */
-	wifi_user_config.en_mcc = (u8) DISABLE;  /* must select ENABLE_MCC in menuconfig when wifi_user_config.en_mcc=1 */
+#ifdef CONFIG_WIFI_MCC_ENABLE
+	wifi_user_config.en_mcc = (u8) ENABLE;
+#else
+	wifi_user_config.en_mcc = (u8) DISABLE;
+#endif
 	wifi_user_config.mcc_force_p1_slot_ratio = 44;
 	wifi_user_config.ampdu_rx_enable = (u8)TRUE;
 	wifi_user_config.ampdu_tx_enable = (u8)TRUE;
