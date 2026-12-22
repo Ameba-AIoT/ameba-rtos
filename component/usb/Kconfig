@@ -116,6 +116,9 @@ menu "CONFIG USB"
     config USB_ETH_ITF
         bool
         default y if USB_ETH_ADAPTER && LWIP_USB_ETHERNET
+    config USB_ETH_BRIDGE
+        bool
+        default y if USB_ETH_ITF && LWIP_USB_ETHERNET_BRIDGE
     config USB_AUDIO_ADAPTER
         bool
         default y if USBD_UAC || USBH_UAC

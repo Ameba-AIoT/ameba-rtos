@@ -391,6 +391,13 @@ static const usbh_uvc_cb_t uvc_cb = {
 	.set_param = uvc_cb_setparam,
 };
 
+/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not. Static and used:
+   the section, kept by the linker, is the only user, and the name stays local in a usb_drd image */
+ATCMD_TABLE_DATA_SECTION
+__attribute__((used)) static const log_item_t uvc_cmd_table[] = {
+	{"+USBHUVC", uvc_atcmd},
+};
+
 /* Exported variables --------------------------------------------------------*/
 
 /* Private functions ---------------------------------------------------------*/
@@ -2151,12 +2158,6 @@ static int uvc_check_ip(const char *ip) {
 	return ((dots == 3U) && (digits != 0U)) ? RTK_SUCCESS : -RTK_ERR_BADARG;
 }
 #endif
-
-/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
-ATCMD_TABLE_DATA_SECTION
-const log_item_t uvc_cmd_table[] = {
-	{"+USBHUVC", uvc_atcmd},
-};
 
 static void uvc_cmd_usage(void) {
 	RTK_LOGS(TAG, RTK_LOG_INFO, "Usage: AT+USBHUVC=<cmd>[,<args>]\n");

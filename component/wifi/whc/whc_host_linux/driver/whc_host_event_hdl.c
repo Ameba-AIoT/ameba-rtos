@@ -386,8 +386,8 @@ u8 whc_host_scan_user_callback_hdl(u32 *param_buf)
 	if (global_idev.mlme_priv.scan_block_param) {
 		complete(&global_idev.mlme_priv.scan_block_param->sema);
 	}
-	if (global_idev.mlme_priv.scan_abort_block_param) {
-		complete(&global_idev.mlme_priv.scan_abort_block_param->sema);
+	if (global_idev.mlme_priv.b_in_scan_abort) {
+		complete(&global_idev.mlme_priv.scan_abort_done_sema);
 	}
 	return 0;
 }

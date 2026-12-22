@@ -166,13 +166,14 @@ static rtos_mutex_t rndis_state_mutex = NULL;
  * lwIP thread must be excluded from the whole teardown, not just narrowed. */
 static volatile u8 rndis_stack_ready = 0;
 
-/* Exported variables --------------------------------------------------------*/
-
-/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
+/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not. Static and used:
+   the section, kept by the linker, is the only user, and the name stays local in a usb_drd image */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t rndis_cmd_table[] = {
+__attribute__((used)) static const log_item_t rndis_cmd_table[] = {
 	{"+USBDRNDIS", rndis_atcmd},
 };
+
+/* Exported variables --------------------------------------------------------*/
 
 /* Private functions ---------------------------------------------------------*/
 

@@ -121,6 +121,10 @@ endif()
 ameba_list_append_if(CONFIG_USB_ETH_ITF private_sources
     ${c_CMPT_USB_DIR}/common/app/usb_eth_itf.c
 )
+# usb_eth_bridge.c: the lwIP side of usb_eth_bridge.h, the layer 2 bridge between the Wi-Fi STA and the USB netif
+ameba_list_append_if(CONFIG_USB_ETH_BRIDGE private_sources
+    ${c_CMPT_USB_DIR}/common/app/usb_eth_bridge.c
+)
 
 # USB Ethernet support for R-NAT
 if(CONFIG_LWIP_USB_ETHERNET)

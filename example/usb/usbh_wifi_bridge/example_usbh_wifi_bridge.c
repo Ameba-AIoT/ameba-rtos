@@ -6,14 +6,14 @@
 
 /* Includes ------------------------------------------------------------------*/
 
-#include "lwip_netconf.h"
 #include "platform_stdlib.h"
 #include "os_wrapper.h"
 #include "os_wrapper_time.h"
 #include "usbh_cdc_ecm.h"
-#include "wifi_api.h"
 #include "usb_app.h"
 #include "usb_eth_adapter.h"
+#include "usb_eth_itf.h"
+#include "usb_eth_bridge.h"
 #include "example_usbh_wifi_bridge.h"
 
 /* Private defines -----------------------------------------------------------*/
@@ -32,7 +32,9 @@
 #define USBH_ECM_MONITOR_THREAD_STACK_SIZE        (1024U * 2)
 #define USBH_ECM_BRIDGE_THREAD_STACK_SIZE         (1024U * 2)
 
-#define USBH_ECM_MAIN_TASK_STACK_SIZE      1280U
+/* The USB to Wi-Fi direction of the bridge sends on the Wi-Fi STA from the ECM RX callback, so the netif RX and
+   the Wi-Fi TX path both run on the host task stack */
+#define USBH_ECM_MAIN_TASK_STACK_SIZE      2560U
 
 /* Private types -------------------------------------------------------------*/
 
@@ -60,12 +62,10 @@ static int cdc_ecm_cb_validate(usb_host_t *host, u8 cfg_max);
 
 static const char *const TAG = "ECMB";
 
-/* TX of the lwIP USB netif, registered with the adapter while the app runs */
+/* TX of the USB network interface, registered with the adapter while the app runs */
 static const usb_eth_func_ops_t cdc_ecm_eth_ops = {
 	.transmit = cdc_ecm_eth_transmit,
 };
-
-static struct eth_addr host_mac = {{0x00}}; // mac of device connected to usb
 
 static rtos_sema_t cdc_ecm_detach_sema;
 
@@ -92,14 +92,6 @@ static volatile u8 cdc_ecm_teardown = 0;
 /* 1: usbh_init() and usbh_cdc_ecm_init() are done, the stack needs a deinit. Changed under
    cdc_ecm_state_mutex by start, the rebuilding worker and the teardown owner only. */
 static u8 cdc_ecm_stack_up = 0;
-
-/* 1: the bridge input hooks are installed on pnetif_sta and pnetif_usb_eth. Set only if quit
-   was clear, under the same lock usb_app_ctx_claim_stop() sets quit with, so the teardown owner
-   either sees it and restores the hooks or the bridge thread sees quit and installs nothing. */
-static volatile u8 bridge_hooked = 0;
-/* The lwIP input functions the hooks replace, put back by the teardown */
-static netif_input_fn bridge_sta_input;
-static netif_input_fn bridge_eth_input;
 
 /* Number of worker threads created by start, all joined by the teardown */
 static u8 cdc_ecm_workers = 0;
@@ -344,128 +336,19 @@ static int cdc_ecm_rebuild(u32 down_ms)
 #endif
 
 /**
-  * @brief  Read the EtherType of a frame and check it is long enough for the bridge
-  * @note   The bridge overrides netif->input and bypasses the ethernet_input length check, so
-  *         p->len comes straight from the device: it shall cover every offset rewritten below,
-  *         the Ethernet header, and for ARP the sender/target hardware address at 22/32.
-  *         Only the first pbuf is touched, hence p->len and not tot_len.
-  * @param  p: received pbuf
-  * @param  protocol: EtherType in network order, only valid when RTK_SUCCESS is returned
-  * @retval RTK_SUCCESS on success, -RTK_ERR_BADARG for a frame too short, to be dropped
-  */
-static int get_packet_protocol(struct pbuf *p, u16_t *protocol)
-{
-	if (p->len < (u16_t)ETH_HLEN) {
-		return -RTK_ERR_BADARG;
-	}
-
-	*protocol = ((const struct eth_hdr *)p->payload)->type;
-	if ((*protocol == lwip_htons(ETHTYPE_ARP)) && (p->len < (u16_t)SIZEOF_ETHARP_PACKET)) {
-		return -RTK_ERR_BADARG;
-	}
-
-	return RTK_SUCCESS;
-}
-
-static int send_to_wifi(u16_t protocol, struct pbuf *p)
-{
-	if (protocol == lwip_htons(ETHTYPE_ARP)) {
-		memcpy((void *)&host_mac, (const void *)((u8 *)p->payload + ETH_ALEN), ETH_ALEN);
-		memcpy((void *)((u8 *)p->payload + ETH_ALEN + 16), (const void *)pnetif_sta->hwaddr, ETH_ALEN);
-	}
-
-	memcpy((void *)((u8 *)p->payload + ETH_ALEN), (const void *)pnetif_sta->hwaddr, ETH_ALEN);
-
-	if (pnetif_sta->linkoutput(pnetif_sta, p) != ERR_OK) {
-		return -RTK_ERR_IO;
-	}
-
-	return RTK_SUCCESS;
-}
-
-static int send_to_usb(struct pbuf *p)
-{
-	if (pnetif_usb_eth->linkoutput(pnetif_usb_eth, p) != ERR_OK) {
-		return -RTK_ERR_IO;
-	}
-
-	return RTK_SUCCESS;
-}
-
-static err_t usb_in_wifi_out(struct pbuf *p, struct netif *netif)
-{
-	u16_t protocol;
-
-	if (p == NULL || netif == NULL) {
-		return ERR_VAL;
-	}
-
-	/* Malformed/runt frame or IPv6, drop it. The caller frees the pbuf on error, so
-	 * every path that already freed it must return ERR_OK. */
-	if ((get_packet_protocol(p, &protocol) != RTK_SUCCESS) || (protocol == lwip_htons(ETHTYPE_IPV6))) {
-		pbuf_free(p);
-		return ERR_OK;
-	}
-
-	/* A frame that can not be sent is dropped like on any bridge. The log is DEBUG level on
-	   purpose, a per-frame log would flood the console under congestion, so it is only
-	   visible when COMPIL_LOG_LEVEL is raised to RTK_LOG_DEBUG */
-	if (send_to_wifi(protocol, p) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_DEBUG, "To WiFi drop\n");
-	}
-
-	pbuf_free(p);
-
-	return ERR_OK;
-}
-
-static err_t wifi_in_usb_out(struct pbuf *p, struct netif *netif)
-{
-	u16_t protocol;
-
-	if (p == NULL || netif == NULL) {
-		return ERR_VAL;
-	}
-
-	/* Dropped the same way as in usb_in_wifi_out */
-	if ((get_packet_protocol(p, &protocol) != RTK_SUCCESS) || (protocol == lwip_htons(ETHTYPE_IPV6))) {
-		pbuf_free(p);
-		return ERR_OK;
-	}
-
-	if (protocol == lwip_htons(ETHTYPE_ARP)) {
-		memcpy((void *)((u8 *)p->payload + ETH_HLEN + 18), (const void *)&host_mac, ETH_ALEN);
-	}
-
-	//dst mac
-	memcpy((void *)p->payload, (const void *)&host_mac, ETH_ALEN);
-
-	if (send_to_usb(p) != RTK_SUCCESS) {
-		RTK_LOGS(TAG, RTK_LOG_DEBUG, "To USB drop\n");
-	}
-
-	pbuf_free(p);
-	return ERR_OK;
-}
-
-/**
-  * @brief  Take the bridge down so neither netif hands frames to this app any more
+  * @brief  Take the bridge down so neither interface hands frames to this app any more
   * @note   Called by the stop owner, quit is already set
   * @retval None
   */
 static void cdc_ecm_net_down(void)
 {
-	/* Give the Wi-Fi STA netif its lwIP input back, or every frame it receives would still be
-	   forwarded to the gone USB link. A frame already inside a hook finishes on the TX gate. */
-	if (bridge_hooked != 0U) {
-		pnetif_sta->input = bridge_sta_input;
-		pnetif_usb_eth->input = bridge_eth_input;
-		bridge_hooked = 0U;
-	}
-	netifapi_netif_set_link_down(pnetif_usb_eth);
-	netifapi_netif_set_down(pnetif_usb_eth);
-	if (netif_default == pnetif_usb_eth) {
-		netifapi_netif_set_default(pnetif_sta);
+	/* Give the Wi-Fi STA its stack input back, or every frame it receives would still be forwarded to
+	   the gone USB link. Unconditional: a start that lands after quit is undone by the init thread itself,
+	   see example_usbh_wifi_bridge_init_thread(). A frame already being bridged finishes on the TX gate. */
+	usb_eth_bridge_stop();
+	usb_eth_itf_set_down();
+	if (usb_eth_itf_is_default()) {
+		usb_eth_itf_set_default(false);
 	}
 }
 
@@ -532,14 +415,13 @@ static void example_usbh_bridge_monitor_thread(void *param)
 
 		if (link_is_up && (ethernet_unplug < ETH_STATUS_INIT)) {	// unlink -> link
 			ethernet_unplug = ETH_STATUS_INIT;
-			/* Not the tcpip thread, so go through netifapi like the link down below */
-			netifapi_netif_set_link_up(pnetif_usb_eth);
+			usb_eth_itf_set_link_up();
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to link\n");
 		} else if (!link_is_up && (ethernet_unplug >= ETH_STATUS_INIT)) {	// link -> unlink
 			ethernet_unplug = ETH_STATUS_IDLE;
-			netifapi_netif_set_default(pnetif_sta);
+			usb_eth_itf_set_default(false);
 			/* Clear the link flag and the ARP entries of the gone USB interface */
-			netifapi_netif_set_link_down(pnetif_usb_eth);
+			usb_eth_itf_set_link_down();
 			RTK_LOGS(TAG, RTK_LOG_INFO, "Switch to unlink\n");
 		} else {
 			rtos_time_delay_ms(1000);
@@ -556,17 +438,16 @@ static void example_usbh_wifi_bridge_init_thread(void *param)
 	UNUSED(param);
 
 	while (cdc_ecm_app.quit == 0U) {
-		if (lwip_check_connectivity(NETIF_WLAN_STA_INDEX) == CONNECTION_VALID) {
-			/* Hook both netifs only while no stop is claimed, see bridge_hooked */
-			rtos_critical_enter(RTOS_CRITICAL_USB);
-			if (cdc_ecm_app.quit == 0U) {
-				bridge_sta_input = pnetif_sta->input;
-				bridge_eth_input = pnetif_usb_eth->input;
-				pnetif_sta->input = wifi_in_usb_out;                    // station netif
-				pnetif_usb_eth->input = usb_in_wifi_out;                // ethernet netif
-				bridge_hooked = 1U;
+		if (usb_eth_bridge_uplink_is_ready()) {
+			if (usb_eth_bridge_start() != RTK_SUCCESS) {
+				RTK_LOGS(TAG, RTK_LOG_ERROR, "Bridge start fail\n");
+			} else if (cdc_ecm_app.quit != 0U) {
+				/* The stop owner may have taken the bridge down before the start above: undo it here.
+				   Stop is idempotent and serialized with start, so either order ends stopped */
+				usb_eth_bridge_stop();
+			} else {
+				/* Bridging */
 			}
-			rtos_critical_exit(RTOS_CRITICAL_USB);
 			break;
 		}
 		RTK_LOGS(TAG, RTK_LOG_INFO, "Wait for WIFI connection\n");
@@ -646,9 +527,7 @@ static int cdc_ecm_start(void)
 
 	cdc_ecm_stack_ready = 0U;
 	cdc_ecm_teardown = 0U;
-	bridge_hooked = 0U;
 	cdc_ecm_workers = 0U;
-	memset((void *)&host_mac, 0, sizeof(host_mac));
 
 	/* Created by the first start and never deleted, see the declaration */
 	if (cdc_ecm_state_mutex == NULL) {
@@ -669,7 +548,14 @@ static int cdc_ecm_start(void)
 		return ret;
 	}
 
-	/* The lwIP USB netif sends through this app from here on, refused while another network app runs */
+	/* The network interface of the app: the frames reach it once the app registers its TX below */
+	ret = usb_eth_itf_init(NULL);
+	if (ret != RTK_SUCCESS) {
+		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth itf init fail %d\n", ret);
+		goto exit_stop;
+	}
+
+	/* The interface sends through this app from here on, refused while another network app runs */
 	ret = usb_eth_func_register(&cdc_ecm_eth_ops);
 	if (ret != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "USB eth register fail %d\n", ret);
@@ -795,8 +681,8 @@ int example_usbh_wifi_bridge_start(void)
 
 /**
   * @brief  Stop the USB host Wi-Fi bridge and release everything it owns
-  * @note   Task context only. Safe to call when not running. The netif input hooks are
-  *         restored and pnetif_usb_eth is taken down first.
+  * @note   Task context only. Safe to call when not running. The bridge is stopped and the USB
+  *         network interface taken down first.
   * @retval RTK_SUCCESS once idle, -RTK_ERR_TIMEOUT if a worker did not leave in time
   */
 int example_usbh_wifi_bridge_stop(void)

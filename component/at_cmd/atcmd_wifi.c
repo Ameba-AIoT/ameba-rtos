@@ -1726,7 +1726,10 @@ void at_wlp2p_peers(u16 argc, char **argv)
 	UNUSED(argv);
 
 	RTK_LOGI(NOTAG, "[+WLP2PPEERS]: _AT_P2P_PEERS_\n\r");
-	wifi_p2p_show_peers();
+	if (wifi_p2p_show_peers() != RTK_SUCCESS) {
+		RTK_LOGW(NOTAG, "[+WLP2PPEERS] P2P not started\r\n");
+		error_no = RTW_AT_ERR_INVALID_WIFI_STATUS;
+	}
 
 	if (error_no == RTW_AT_OK) {
 		at_printf(ATCMD_OK_END_STR);

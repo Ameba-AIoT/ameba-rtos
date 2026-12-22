@@ -344,13 +344,14 @@ static u8 composite_workers = 0;
    stack can not be rebuilt, sets quit, takes the network down, wakes and joins the workers */
 static usb_app_ctx_t composite_app;
 
-/* Exported variables --------------------------------------------------------*/
-
-/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not */
+/* AT commands "AT+<cmd>=<p1>,<p2>...": the command name is case-sensitive, the parameters are not. Static and used:
+   the section, kept by the linker, is the only user, and the name stays local in a usb_drd image */
 ATCMD_TABLE_DATA_SECTION
-const log_item_t composite_cmd_table[] = {
+__attribute__((used)) static const log_item_t composite_cmd_table[] = {
 	{"+USBHACMECM", composite_atcmd},
 };
+
+/* Exported variables --------------------------------------------------------*/
 
 /* Private functions ---------------------------------------------------------*/
 
