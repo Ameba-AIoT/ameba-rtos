@@ -71,20 +71,28 @@ STRUCT_ARRAY_DECLARE(k_mem_slab) = {
 STRUCT_ARRAY_SIZE_DECLARE(k_mem_slab) = sizeof(STRUCT_ARRAY(k_mem_slab)) / sizeof(struct k_mem_slab *);
 
 /*---------- K_SEM_DEFINE ------------------------------------*/
+#if defined(CONFIG_BT_SMP)
 extern struct k_sem sc_local_pkey_ready;
+#endif
 STRUCT_ARRAY_DECLARE(k_sem) = {
+#if defined(CONFIG_BT_SMP)
 	&sc_local_pkey_ready,
+#endif
 };
 STRUCT_ARRAY_SIZE_DECLARE(k_sem) = sizeof(STRUCT_ARRAY(k_sem)) / sizeof(struct k_sem *);
 
 /*---------- K_MUTEX_DEFINE ------------------------------------*/
+#if defined(CONFIG_BT_SETTINGS)
 extern struct k_mutex settings_lock;
+#endif
 #if defined(CONFIG_BT_CLASSIC)
 extern struct k_mutex a2dp_mutex;
 extern struct k_mutex avdtp_mutex;
 #endif
 STRUCT_ARRAY_DECLARE(k_mutex) = {
+#if defined(CONFIG_BT_SETTINGS)
 	&settings_lock,
+#endif
 #if defined(CONFIG_BT_CLASSIC)
 	&a2dp_mutex,
 	&avdtp_mutex,
@@ -162,7 +170,9 @@ extern struct settings_handler_static settings_handler_bt_sc;
 extern struct settings_handler_static settings_handler_bt_cf;
 extern struct settings_handler_static settings_handler_bt_hash;
 #endif
+#if defined(CONFIG_BT_SMP) && defined(CONFIG_BT_SETTINGS)
 extern struct settings_handler_static settings_handler_bt_keys;
+#endif
 extern struct settings_handler_static settings_handler_bt;
 #if defined(RTK_BLE_MESH_SUPPORT) && RTK_BLE_MESH_SUPPORT
 extern struct settings_handler_static settings_handler_bt_mesh;
@@ -204,7 +214,9 @@ STRUCT_ARRAY_DECLARE(settings_handler_static) = {
 	&settings_handler_bt_cf,
 	&settings_handler_bt_hash,
 #endif
+#if defined(CONFIG_BT_SMP) && defined(CONFIG_BT_SETTINGS)
 	&settings_handler_bt_keys,
+#endif
 	&settings_handler_bt,
 #if defined(RTK_BLE_MESH_SUPPORT) && RTK_BLE_MESH_SUPPORT
 	&settings_handler_bt_mesh,
@@ -482,8 +494,10 @@ void zephyr_work_reset(void)
 {
 	zephyr_hci_core_work_reset();
 	zephyr_hci_ecc_work_reset();
+#if defined(CONFIG_BT_SETTINGS)
 	zephyr_settings_id_work_reset();
 	zephyr_settings_irk_work_reset();
+#endif
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE)
 	zephyr_gatt_work_reset();
 #endif

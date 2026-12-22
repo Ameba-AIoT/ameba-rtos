@@ -60,7 +60,13 @@ extern "C" {
 #define CONFIG_BT_DEVICE_APPEARANCE_DYNAMIC 1
 
 #define CONFIG_BT_SETTINGS 1
+#if defined(CONFIG_BT_SETTINGS)
 #define CONFIG_BT_SETTINGS_USE_PRINTK 1
+/* If ccc lazy loading is not enabled, ccc_set will be executed in settings_load
+ * when bt init. At that time, gatt dynamic services haven't been registered,
+ * so ccc_set will miss loading cccd bit to dynamic services. */
+#define CONFIG_BT_SETTINGS_CCC_LAZY_LOADING 1
+#endif
 
 #define CONFIG_BT_ID_MAX 1
 /* bt_rand() from local HMAC-DRBG instead of a synchronous HCI LE_RAND,
@@ -117,10 +123,6 @@ extern "C" {
 #define CONFIG_BT_GATT_DYNAMIC_DB 1
 #define CONFIG_BT_DEVICE_NAME_GATT_WRITABLE 1
 #define CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS 1
-/* If ccc lazy loading is not enabled, ccc_set will be executed in settings_load
- * when bt init. At that time, gatt dynamic services haven't been registered,
- * so ccc_set will miss loading cccd bit to dynamic services. */
-#define CONFIG_BT_SETTINGS_CCC_LAZY_LOADING 1
 #if defined(RTK_BLE_GATTC_SUPPORT) && RTK_BLE_GATTC_SUPPORT
 #define CONFIG_BT_GATT_CLIENT 1
 #endif
@@ -186,14 +188,14 @@ extern "C" {
 #define CONFIG_BT_DF_CONNECTIONLESS_CTE_RX 1
 #endif
 
-/*------------------------------- BT padv rsp -------------------------------*/
-#if defined(RTK_BLE_5_4_PAWR_ADV_SUPPORT) && RTK_BLE_5_4_PAWR_ADV_SUPPORT
-#define CONFIG_BT_PER_ADV_RSP   1
-#endif
-
 /*------------------------------- BT tx power -------------------------------*/
 #if defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
 #define CONFIG_BT_TRANSMIT_POWER_CONTROL    1
+#endif
+
+/*------------------------------- BT padv rsp -------------------------------*/
+#if defined(RTK_BLE_5_4_PAWR_ADV_SUPPORT) && RTK_BLE_5_4_PAWR_ADV_SUPPORT
+#define CONFIG_BT_PER_ADV_RSP   1
 #endif
 
 /*----------------------------- BT padv sync rsp ----------------------------*/
@@ -202,7 +204,7 @@ extern "C" {
 #endif
 
 /*----------------------------- BT dtm test ----------------------------*/
-#define CONFIG_BT_DTM_TEST    1
+// #define CONFIG_BT_DTM_TEST    1
 
 #ifdef __cplusplus
 }

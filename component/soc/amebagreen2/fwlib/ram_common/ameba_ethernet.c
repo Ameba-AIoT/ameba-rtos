@@ -1122,6 +1122,17 @@ int Ethernet_Init(ETH_InitTypeDef *ETH_InitStruct)
 		break;
 	}
 
+	/* AM alone does not let multicast frames in: the hash of the frame has to be set in the
+	 * multicast hash table too, which is 0 after reset. ETH_MAR0 holds MAR0 to MAR3 and ETH_MAR4
+	 * holds MAR4 to MAR7, together the 64 bit table. When multicast is wanted every hash is set. */
+	if (ETHx->ETH_RCR & BIT_AM) {
+		ETHx->ETH_MAR0 = 0xFFFFFFFF;
+		ETHx->ETH_MAR4 = 0xFFFFFFFF;
+	} else {
+		ETHx->ETH_MAR0 = 0;
+		ETHx->ETH_MAR4 = 0;
+	}
+
 	if (ETH_InitStruct->MacConfig.Bits.RxJumbo == ETH_RX_JUMBO_ENABLE) {
 		ETHx->ETH_CR |= BIT_RXJUMBO;
 	}

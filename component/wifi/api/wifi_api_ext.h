@@ -264,17 +264,19 @@ s32 wifi_get_channel_list(struct rtw_channel_list *ch_list);
 s32 wifi_get_mac_address(s32 idx, struct rtw_mac *mac, u8 efuse);
 
 /**
- * @brief  Get the current Wi-Fi wireless mode for station mode when connected to an AP.
+ * @brief  Get the current Wi-Fi wireless mode of the STA link or the running SoftAP.
+ * @param[in]  wlan_idx: @ref STA_WLAN_INDEX or @ref SOFTAP_WLAN_INDEX.
  * @param[out]  wmode: Pointer to store the wireless mode (e.g., @ref RTW_80211_B, @ref RTW_80211_A, etc.).
  * @return
  *    - @ref RTK_SUCCESS : The API executed successfully.
- *    - @ref RTK_FAIL : STA not connected to AP.
- *    - -@ref RTK_ERR_BADARG : NULL pointer passed for `wmode`.
+ *    - @ref RTK_FAIL : STA not connected to AP, or SoftAP not running.
+ *    - -@ref RTK_ERR_BADARG : NULL pointer passed for `wmode`, or invalid `wlan_idx`.
  */
-s32 wifi_get_wireless_mode(u8 *wmode);
+s32 wifi_get_wireless_mode(u8 wlan_idx, u8 *wmode);
 
 /**
- * @brief  Set the wireless mode.
+ * @brief  Set the wireless mode of STA or SoftAP.
+ * @param[in]  wlan_idx: @ref STA_WLAN_INDEX or @ref SOFTAP_WLAN_INDEX.
  * @param[in]  wmode: Wireless mode to set. Valid values include:
  *               	- @ref RTW_80211_B
  *               	- @ref RTW_80211_A
@@ -299,15 +301,18 @@ s32 wifi_get_wireless_mode(u8 *wmode);
  *               	- @ref RTW_80211_MAX
  * @return
  *    - @ref RTK_SUCCESS : The API executed successfully.
- *    - -@ref RTK_ERR_BADARG : Invalid `wmode` provided.
+ *    - -@ref RTK_ERR_BADARG : Invalid `wmode` or `wlan_idx` provided.
+ *    - -@ref RTK_ERR_BUSY : SoftAP is running (`wlan_idx` is @ref SOFTAP_WLAN_INDEX).
  * @note
  *    - Default mode after driver initialization:
  *      - Dual-band device: @ref RTW_80211_MAX (i.e. @ref RTW_80211_24G_MIX (BGNAX) and @ref RTW_80211_5G_MIX (ANACAX)).
  *      - Single-band device (i.e. Amebalite): @ref RTW_80211_24G_MIX for 2.4GHz only.
- *    - Use this function to change wireless mode for station mode before connecting to AP.
+ *      - SoftAP: same as above but without @ref RTW_80211_AC, @ref RTW_80211_AX and @ref RTW_80211_BE.
+ *    - STA and SoftAP settings are independent, and are reset to default after Wi-Fi is turned off and on.
+ *    - STA: call before connecting to AP. SoftAP: call while SoftAP is not running, takes effect at the next wifi_start_ap().
  *    - Avoid using 2.4GHz modes without 11b or 5GHz modes without 11a to prevent compatibility issues.
  */
-s32 wifi_set_wireless_mode(u32 wmode);
+s32 wifi_set_wireless_mode(u8 wlan_idx, u32 wmode);
 
 /** @} End of Basic_Functions group */
 

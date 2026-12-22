@@ -26,16 +26,18 @@ s32 wifi_get_ccmp_key(u8 wlan_idx, u8 *mac_addr, u8 *uncst_key, u8 *group_key)
 	return -1;
 }
 
-s32 wifi_get_wireless_mode(u8 *wmode)
+s32 wifi_get_wireless_mode(u8 wlan_idx, u8 *wmode)
 {
+	UNUSED(wlan_idx);
 	UNUSED(wmode);
 	call_noused = __LINE__;
 	return RTK_FAIL;
 }
 
 
-s32 wifi_set_wireless_mode(u32 wmode)
+s32 wifi_set_wireless_mode(u8 wlan_idx, u32 wmode)
 {
+	UNUSED(wlan_idx);
 	UNUSED(wmode);
 	call_noused = __LINE__;
 	return RTK_FAIL;

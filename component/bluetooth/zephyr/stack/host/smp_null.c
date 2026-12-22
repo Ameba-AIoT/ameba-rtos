@@ -23,6 +23,8 @@
 #include "l2cap_internal.h"
 #include "smp.h"
 
+#if !defined(CONFIG_BT_SMP)
+
 #define LOG_LEVEL CONFIG_BT_HCI_CORE_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_smp);
@@ -31,11 +33,15 @@ static struct bt_l2cap_le_chan bt_smp_pool[CONFIG_BT_MAX_CONN];
 
 int bt_smp_sign_verify(struct bt_conn *conn, struct net_buf *buf)
 {
+	ARG_UNUSED(conn);
+	ARG_UNUSED(buf);
 	return -ENOTSUP;
 }
 
 int bt_smp_sign(struct bt_conn *conn, struct net_buf *buf)
 {
+	ARG_UNUSED(conn);
+	ARG_UNUSED(buf);
 	return -ENOTSUP;
 }
 
@@ -72,7 +78,7 @@ static int bt_smp_recv(struct bt_l2cap_chan *chan, struct net_buf *req_buf)
 
 static int bt_smp_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 {
-	int i;
+	size_t i;
 	static const struct bt_l2cap_chan_ops ops = {
 		.recv = bt_smp_recv,
 	};
@@ -104,3 +110,5 @@ int bt_smp_init(void)
 {
 	return 0;
 }
+
+#endif /* CONFIG_BT_SMP */

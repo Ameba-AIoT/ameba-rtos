@@ -109,7 +109,7 @@ static void nor_otp_rx(const struct nor_otp_cfg *cfg, u32 addr, u32 len, u8 *buf
 	u8 tmp[NOR_OTP_MAX_DUMMY + NOR_OTP_CHUNK];
 	u32 n;
 
-	while (len) {
+	while (len != 0U) {
 		n = MIN(len, NOR_OTP_CHUNK);
 		FLASH_RxBasic(cfg->rd_cmd, addr, cfg->rd_dummy + n, tmp);
 		_memcpy(buf, &tmp[cfg->rd_dummy], n);
