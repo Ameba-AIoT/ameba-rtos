@@ -523,8 +523,10 @@ int rtw_ndev_alloc(void)
 	global_idev.mlme_priv.b_in_scan = false;
 	global_idev.mlme_priv.b_in_disconnect = false;
 	global_idev.mlme_priv.b_in_linking = false;
+	global_idev.mlme_priv.b_in_scan_abort = false;
 
 	init_completion(&global_idev.mlme_priv.disconnect_done_sema);
+	init_completion(&global_idev.mlme_priv.scan_abort_done_sema);
 
 	return ret;
 
