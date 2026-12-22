@@ -4,6 +4,7 @@
  */
 
 #include "example_rnat.h"
+#include "wifi_api.h"
 #include "rnat_netif.h"
 #include "lwip_ipnat.h"
 #include "dns_proxy.h"
@@ -127,6 +128,11 @@ const rnat_netif_config_t g_rnat_usb_eth_netif_config = {
 static void rnat_example_thread(void *param)
 {
 	UNUSED(param);
+
+	/* Wait wifi init finish */
+	while (!wifi_is_running(STA_WLAN_INDEX)) {
+		rtos_time_delay_ms(1000);
+	}
 
 	RTK_LOGS(TAG, RTK_LOG_ALWAYS, "\n");
 	RTK_LOGS(TAG, RTK_LOG_ALWAYS, "========================================\n");

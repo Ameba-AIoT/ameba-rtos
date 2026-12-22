@@ -1,7 +1,9 @@
 
 /**
  *******************************************************************************
- * Copyright(c) 2026, Realtek Semiconductor Corporation. All rights reserved.
+ * Copyright (c) 2026 Realtek Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************
  * @file amebagreen2_bt_fw_asic_rom_patch_20261020_111640_0x3ccd_aaaf_git_922dea3b_AMEBA_UART.c
  * @date 2026-10-20 11:16
