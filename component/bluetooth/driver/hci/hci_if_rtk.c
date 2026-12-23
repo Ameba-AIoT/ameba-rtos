@@ -54,6 +54,10 @@ static void rtk_stack_recv(struct hci_rx_packet_t *pkt)
 	}
 
 	buf = (uint8_t *)osif_mem_aligned_alloc(RAM_TYPE_DATA_ON, pkt->len + offset, 4);
+	if (!buf) {
+		BT_LOGE("rtk_stack_recv: alloc %d bytes fail!\r\n", pkt->len + offset);
+		return;
+	}
 
 	memset(buf, 0, offset);
 	buf[0] = pkt->type;
