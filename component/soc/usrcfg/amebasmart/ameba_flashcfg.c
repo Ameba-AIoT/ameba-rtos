@@ -103,7 +103,7 @@ FlashLayoutInfo_TypeDef Flash_Layout[] = {
 	{IMG_BOOT_OTA2, 0x08300000, 0x0833FFFF}, //Boot Manifest(4K) + KM4 Bootloader(252K) OTA
 	{IMG_APP_OTA2,  0x08340000, 0x085FFFFF}, //Certificate(4K) + Manifest(4K) + KM0 & KM4 & CA32 Application OTA2 + RDP IMG OTA2
 	// + AP IMG OTA2
-	{VFS1,          0x08640000, 0x086BFFFF}, //VFS region 1 (512K)
+	{VFS1,          0x08600000, 0x087FFFFF}, //VFS region 1 (2048K)
 	{VFS2,          0xFFFFFFFF, 0xFFFFFFFF}, //VFS region 2
 	{USER,          0xFFFFFFFF, 0xFFFFFFFF}, //reserve for user
 	/* End */

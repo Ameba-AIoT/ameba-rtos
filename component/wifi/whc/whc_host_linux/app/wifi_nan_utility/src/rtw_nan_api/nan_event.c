@@ -22,6 +22,8 @@
 extern char *rtw_iw;
 rtw_nan_evt_cb g_nan_evt_cb;
 static volatile unsigned char g_evt_terminate;
+/* stops only _wait_evt_thread for reinit, so a reinit cannot clear g_evt_terminate set by deinit */
+static volatile unsigned char g_evt_reinit;
 FILE *g_evt_log_file = NULL;
 volatile int g_log_file_offset = 0;
 pthread_t tid;
@@ -932,7 +934,7 @@ void *_wait_evt_thread(void *arg)
 		}
 	}
 
-	while (!g_evt_terminate) {
+	while (!g_evt_terminate && !g_evt_reinit) {
 		_evt_parser();
 		sleep(1);
 	}
@@ -946,6 +948,8 @@ void *_detect_fsize_thread(void *arg)
 		if (g_log_file_offset > g_max_event_log_size) {
 			rtw_nan_evt_reinit();
 		}
+		/* was a busy loop: one CPU at 100% for the whole run */
+		usleep(100 * 1000);
 	}
 	return (void *)0;
 }
@@ -1004,19 +1008,27 @@ void rtw_nan_evt_reinit()
 	system("killall iw");
 
 	/* terminate thread */
-	g_evt_terminate = 1;
-	err = pthread_join(tid, &ret);
-	if (err) {
-		INFO_PRINT("[rtw_event] error: thread join, %s\n", strerror(err));
-		return;
+	g_evt_reinit = 1;
+	if (tid) {
+		err = pthread_join(tid, &ret);
+		if (err) {
+			INFO_PRINT("[rtw_event] error: thread join, %s\n", strerror(err));
+		}
+		tid = 0;
 	}
 
 	if (g_evt_log_file) {
 		fclose(g_evt_log_file);
 	}
 
-	g_evt_terminate = 0;
+	g_evt_log_file = NULL;
+	g_evt_reinit = 0;
 	g_log_file_offset = 0;
+
+	if (g_evt_terminate) {
+		/* deinit started meanwhile: do not start a new "iw event" or event thread */
+		return;
+	}
 
 	sprintf(cmd, "rm %s", LOG_FILE_NAME);
 	system(cmd);
@@ -1025,6 +1037,12 @@ void rtw_nan_evt_reinit()
 	sprintf(cmd, "%s event -f > %s &", rtw_iw, LOG_FILE_NAME);
 	system(cmd);
 	sleep(1);
+
+	if (g_evt_terminate) {
+		/* deinit's "killall iw" may have run before this "iw event" started */
+		system("killall iw");
+		return;
+	}
 
 	g_evt_log_file = fopen(LOG_FILE_NAME, "r");
 	if (g_evt_log_file == NULL) {
@@ -1047,19 +1065,22 @@ void rtw_nan_evt_deinit()
 	void *ret = NULL;
 	int err = 0;
 
-	/* 1. terminate iw */
+	/* 1. terminate iw: set the flag first so a racing reinit kills any "iw event" it starts after */
+	g_evt_terminate = 1;
 	system("killall iw");
 
 	/* 2. terminate thread */
-	g_evt_terminate = 1;
 	err = pthread_join(g_detect_fsize_tid, &ret);
 	if (err) {
 		INFO_PRINT("[rtw_event] error: g_detect_fsize_tid thread join, %s\n", strerror(err));
 	}
 
-	err = pthread_join(tid, &ret);
-	if (err) {
-		INFO_PRINT("[rtw_event] error: thread join, %s\n", strerror(err));
+	if (tid) {
+		err = pthread_join(tid, &ret);
+		if (err) {
+			INFO_PRINT("[rtw_event] error: thread join, %s\n", strerror(err));
+		}
+		tid = 0;
 	}
 
 	/* 3. close log file */

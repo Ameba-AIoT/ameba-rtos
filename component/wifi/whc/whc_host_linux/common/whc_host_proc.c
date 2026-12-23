@@ -74,7 +74,7 @@ static int proc_get_dummy(struct seq_file *m, void *v)
 
 static ssize_t proc_write_edcca_mode(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data)
 {
-	char tmp[32];
+	char tmp[32] = {0};
 	struct rtw_edcca_param_t param = {0};
 
 	if (count != 2) {
@@ -99,11 +99,11 @@ static ssize_t proc_write_edcca_mode(struct file *file, const char __user *buffe
 
 static ssize_t proc_write_edcca_th(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data)
 {
-	char tmp[32];
+	char tmp[32] = {0};
 	struct rtw_edcca_param_t param = {0};
 	u8 edcca_mode;
 
-	if (count > sizeof(tmp)) {
+	if (count >= sizeof(tmp)) {
 		return -EFAULT;
 	}
 

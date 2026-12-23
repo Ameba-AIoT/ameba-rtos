@@ -127,6 +127,11 @@ void rtw_set_to_roam(u8 trigger_roam)
 {
 	UNUSED(trigger_roam);
 }
+
+u8 rtw_get_need_to_roam(void)
+{
+	return 0;
+}
 #endif
 
 #ifndef CONFIG_WIFI_11R_ENABLE
