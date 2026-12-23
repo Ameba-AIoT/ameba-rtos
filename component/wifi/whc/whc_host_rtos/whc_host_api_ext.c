@@ -336,6 +336,17 @@ s32 wifi_set_lps_listen_interval(u8 interval)
 	return ret;
 }
 
+s32 wifi_set_keepalive_enable(u8 enable, u8 interval)
+{
+	int ret = 0;
+	u32 param_buf[2];
+
+	param_buf[0] = (u32)enable;
+	param_buf[1] = (u32)interval;
+	whc_host_api_message_send(WHC_API_WIFI_SET_KEEPALIVE_EN, (u8 *)param_buf, 8, (u8 *)&ret, sizeof(ret));
+	return ret;
+}
+
 //----------------------------------------------------------------------------//
 
 int wifi_set_mfp_support(unsigned char value)
