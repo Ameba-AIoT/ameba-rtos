@@ -46,7 +46,7 @@
 bool rtk_ble_mesh_scan_enable_flag = false;
 #endif
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 static bool privacy_whitelist = false;
 static bool privacy_irk_app_cfg = false;
 static uint8_t privacy_irk[RTK_BT_LE_GAP_IRK_LEN];
@@ -64,8 +64,10 @@ static uint16_t bt_stack_le_conn_handle[CONFIG_BT_MAX_CONN] = {0};
  * Stored as adv_handle + 1, 0 means none. */
 static uint8_t bt_stack_le_conn_adv_handle[CONFIG_BT_MAX_CONN] = {0};
 #endif
+#if defined(CONFIG_BT_SMP)
 static rtk_bt_le_security_param_t le_sec_param;
 static bool le_sec_param_valid = false;
+#endif
 static uint8_t legacy_ad_buf[BT_ZEPHYR_LEGACY_ADV_MAX_LEN];
 static uint8_t legacy_sd_buf[BT_ZEPHYR_LEGACY_ADV_MAX_LEN];
 static bt_zephyr_adv_data legacy_ad;
@@ -970,13 +972,16 @@ static struct bt_le_per_adv_sync_cb bt_zephyr_per_adv_sync_cb = {
 int bt_stack_le_gap_init(void *app_config)
 {
 	rtk_bt_app_conf_t *papp_conf = (rtk_bt_app_conf_t *)app_config;
+	(void)papp_conf;
 
+#if defined(CONFIG_BT_SMP)
 	if (papp_conf && papp_conf->min_enc_key_size) {
 		bt_set_min_enc_key_size_required(papp_conf->min_enc_key_size);
 	}
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
-	if (!((rtk_bt_app_conf_t *)app_config)->irk_auto_gen) {
-		memcpy(privacy_irk, ((rtk_bt_app_conf_t *)app_config)->irk, RTK_BT_LE_GAP_IRK_LEN);
+#endif
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+	if (papp_conf && !papp_conf->irk_auto_gen) {
+		memcpy(privacy_irk, papp_conf->irk, RTK_BT_LE_GAP_IRK_LEN);
 		privacy_irk_app_cfg = true;
 	}
 #endif
@@ -984,10 +989,11 @@ int bt_stack_le_gap_init(void *app_config)
 	if (is_stack_never_enabled()) {
 		bt_conn_cb_register(&bt_zephyr_conn_cb);
 		bt_le_scan_cb_register(&bt_zephyr_scan_cb);
-
+#if defined(CONFIG_BT_SMP)
 		if (bt_conn_auth_info_cb_register(&bt_zephyr_auth_info_cb)) {
 			return RTK_BT_ERR_LOWER_STACK_API;
 		}
+#endif
 
 #if defined(RTK_BLE_5_0_PA_SYNC_SUPPORT) && RTK_BLE_5_0_PA_SYNC_SUPPORT
 		bt_le_per_adv_sync_cb_register(&bt_zephyr_per_adv_sync_cb);
@@ -2554,7 +2560,7 @@ static int le_create_rand_addr(rtk_bt_le_rand_addr_type_t rand_addr_type, bt_add
 	} else if (RTK_BT_LE_RAND_ADDR_NON_RESOLVABLE == rand_addr_type) {
 		return bt_addr_le_create_nrpa(rand_addr);
 	} else if (RTK_BT_LE_RAND_ADDR_RESOLVABLE == rand_addr_type) {
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 		rand_addr->type = BT_ADDR_LE_RANDOM;
 		return bt_rpa_create(bt_dev.irk[BT_ID_DEFAULT], &rand_addr->a);
 #else
@@ -2820,7 +2826,7 @@ static uint16_t bt_stack_le_gap_set_channels(void *param)
 	return 0;
 }
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 void bt_zephyr_rslv_op_cb(struct bt_keys *keys, bool is_add, uint8_t privacy_mode)
 {
 	rtk_bt_evt_t *p_evt = NULL;
@@ -2997,6 +3003,7 @@ static uint16_t bt_stack_le_gap_read_peer_resolv_addr(void *param)
 }
 #endif
 
+#if defined(CONFIG_BT_SMP)
 static uint16_t bt_stack_le_sm_set_security_param(void *p_param)
 {
 	rtk_bt_le_security_param_t *param = (rtk_bt_le_security_param_t *)p_param;
@@ -3346,6 +3353,7 @@ static uint16_t bt_stack_le_sm_clear_bond_list(void)
 
 	return 0;
 }
+#endif
 
 #if defined(CONFIG_BT_TRANSMIT_POWER_CONTROL) && defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
 static uint16_t bt_stack_le_gap_read_local_tx_power(void *param)
@@ -4423,7 +4431,9 @@ uint16_t bt_stack_le_gap_deinit(void)
 
 	legacy_adv_param_valid = false;
 	legacy_scan_param_valid = false;
+#if defined(CONFIG_BT_SMP)
 	le_sec_param_valid = false;
+#endif
 
 	return 0;
 }
@@ -4828,7 +4838,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 #endif
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 	case RTK_BT_LE_GAP_ACT_PRIVACY_INIT:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_PRIVACY_INIT\r\n");
 		ret = bt_stack_le_privacy_init(p_cmd->param);
@@ -4847,6 +4857,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 #endif
 
+#if defined(CONFIG_BT_SMP)
 	case RTK_BT_LE_GAP_ACT_SET_PAIRING_MODE:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_SET_PAIRING_MODE\r\n");
 		ret = bt_stack_le_sm_set_pairing_mode(p_cmd->param);
@@ -4903,6 +4914,8 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		BT_LOGD("RTK_BT_LE_GAP_ACT_CLEAR_BOND_LIST\r\n");
 		ret = bt_stack_le_sm_clear_bond_list();
 		break;
+#endif
+
 	case RTK_BT_LE_GAP_ACT_GET_TX_PENDING_NUM:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_GET_TX_PENDING_NUM\r\n");
 		ret = bt_stack_le_gap_get_tx_pending_num(p_cmd->param);

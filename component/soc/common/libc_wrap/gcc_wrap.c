@@ -79,6 +79,14 @@ int __wrap_printf(const char *__restrict fmt, ...)
 	int ret;
 	va_list ap;
 
+#if defined(CONFIG_LIBC_WRAP_NO_OS)
+	/* image3: no OS mutex/scheduler and no newlib stdio locks, use the ROM print */
+	va_start(ap, fmt);
+	ret = DiagVprintf(fmt, ap);
+	va_end(ap);
+	return ret;
+#else
+
 #ifdef CONFIG_ARM_CORE_CA32
 	extern rtos_mutex_t log_mutex;
 	u32 irq_masked = __get_CPSR() & CPSR_I_Msk;
@@ -120,5 +128,6 @@ int __wrap_printf(const char *__restrict fmt, ...)
 #endif
 
 	return ret;
+#endif
 }
 #endif

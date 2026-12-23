@@ -15,6 +15,8 @@
 #include "settings_priv.h"
 #include <zephyr/types.h>
 
+#if defined(CONFIG_BT_SETTINGS)
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(settings, CONFIG_SETTINGS_LOG_LEVEL);
 
@@ -275,3 +277,5 @@ int settings_commit_subtree(const char *subtree)
 
 	return rc;
 }
+
+#endif /* CONFIG_BT_SETTINGS */

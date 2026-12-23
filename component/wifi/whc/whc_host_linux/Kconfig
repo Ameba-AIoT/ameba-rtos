@@ -62,6 +62,10 @@ config AMEBAX
 	bool "AmebaX (RTL8720F)"
 	depends on WHC_HCI_SDIO || WHC_HCI_SPI
 
+config RLE1509
+	bool "RLE1509"
+	depends on WHC_HCI_USB
+
 endchoice
 
 config WHC_WIFI_API_PATH
@@ -77,10 +81,10 @@ config WHC_CMD_PATH
 
 config FW_DOWNLOAD
 	bool "Firmware download over the host interface"
-	depends on (WHC_HCI_SDIO && (AMEBAGREEN2 || AMEBAX)) || (WHC_HCI_USB && AMEBAGREEN2) || (WHC_HCI_GSPI && AMEBAGREEN2)
+	depends on (WHC_HCI_SDIO && (AMEBAGREEN2 || AMEBAX)) || (WHC_HCI_USB && (AMEBAGREEN2 || RLE1509)) || (WHC_HCI_GSPI && AMEBAGREEN2)
 	help
 	  Download device firmware from the host over the data interface.
-	  Only supported on AmebaGreen2/AmebaX (SDIO), AmebaGreen2 (USB) and AmebaGreen2 (GSPI).
+	  Supported on AmebaGreen2/AmebaX (SDIO), AmebaGreen2/RLE1509 (USB), and AmebaGreen2 (GSPI).
 
 comment "Features"
 

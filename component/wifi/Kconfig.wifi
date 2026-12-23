@@ -5,6 +5,22 @@ menu "CONFIG WIFI MODE"
     config WIFI_P2P_ENABLE
         bool "Enable P2P"
         default n
+
+    menu "SoftAP"
+        # No prompt yet: SoftAP itself can not be compiled out, only the sub-features below can.
+        config WIFI_SOFTAP_ENABLE
+            bool
+            default y
+
+        if WIFI_SOFTAP_ENABLE
+        config WIFI_SOFTAP_11AC_ENABLE
+            bool "Enable SoftAP 11AC"
+            depends on AMEBASMART || AMEBAGREEN2 || AMEBAPRO3 || RTL8720F || RLE1509
+            default n
+            help
+                Build SoftAP VHT support. SoftAP still uses 11ac only when its wireless mode includes RTW_80211_AC.
+        endif
+    endmenu
 endmenu
 
 if WHC_INTF_IPC_MENU || WIFI_SINGLE_CORE_MENU
