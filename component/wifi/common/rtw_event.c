@@ -120,8 +120,14 @@ void wifi_event_join_status_internal_hdl(u8 *evt_info)
 #endif
 		at_printf_indicate("wifi disconnected\r\n");
 #if defined(CONFIG_LWIP_LAYER) && CONFIG_LWIP_LAYER
-		lwip_dhcp_stop(NETIF_WLAN_STA_INDEX);
-		lwip_netif_set_link_down(NETIF_WLAN_STA_INDEX);
+		/* WHY(RSWLANDIOT-17097): Avoid clearing IP and dropping the LWIP link during roaming. */
+#if defined(CONFIG_IEEE80211V) || defined(CONFIG_IEEE80211R)
+		if (!rtw_get_need_to_roam())
+#endif
+		{
+			lwip_dhcp_stop(NETIF_WLAN_STA_INDEX);
+			lwip_netif_set_link_down(NETIF_WLAN_STA_INDEX);
+		}
 #endif
 		eap_disconnected_hdl();
 	}
