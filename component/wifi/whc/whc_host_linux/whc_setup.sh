@@ -38,7 +38,7 @@ cp ../../../bluetooth/example/bt_host/linux_driver/sdio_dplus/rtb_sdio.h ./drive
 
 # --- Country table (all ICs, unconditionally) ---
 # Kbuild compiles only the one matching the selected IC.
-for ic in amebadplus amebagreen2 amebalite RTL8720F; do
+for ic in amebadplus amebagreen2 amebalite RTL8720F RLE1509; do
 	mkdir -p ./driver/usrcfg/$ic
 	cp ../../../soc/usrcfg/$ic/ameba_wifi_country_code_table_usrcfg.c ./driver/usrcfg/$ic
 done

@@ -48,6 +48,8 @@ RTK_BLE_AUDIO_CSIP_SET_COORDINATOR_SUPPORT          to                1
 RTK_BLE_AUDIO_CSIP_SET_MEMBER_SUPPORT               to                1
 ```
 
+> **Note:** The default CSIS SIRK in the demos is a fixed value for demonstration only. For mass production, provision a random 128-bit SIRK for each coordinated set, and use the same SIRK on all members of the set.
+
 ---
 
 ## GCC menuconfig

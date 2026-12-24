@@ -2657,6 +2657,7 @@ bt_security_t bt_conn_get_security(const struct bt_conn *conn)
 #else
 bt_security_t bt_conn_get_security(const struct bt_conn *conn)
 {
+	ARG_UNUSED(conn);
 	return BT_SECURITY_L1;
 }
 #endif /* CONFIG_BT_SMP */

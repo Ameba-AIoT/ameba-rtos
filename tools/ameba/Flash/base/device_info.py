@@ -50,3 +50,7 @@ class DeviceInfo(object):
         # Flashloader CmdSetVersion 2.2 re-initializes SPIC with the other flash type on
         # CONFIG request, and answers QUERY even if the flash init failed
         return self.cmd_set_version >= 0x0202
+
+    def supports_hash(self):
+        # Flashloader CmdSetVersion 2.3 calculates the SHA-256 of flash/RAM data (HASH)
+        return self.cmd_set_version >= 0x0203

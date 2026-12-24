@@ -64,7 +64,7 @@ static const struct nor_flash_desc *nor_flash_match(const u8 *id)
 			continue;
 		}
 
-		if (_memcmp((void *)dev[i].id.bytes, (void *)id, dev[i].id.len) == 0) {
+		if (_memcmp(dev[i].id.bytes, id, dev[i].id.len) == 0) {
 			return &dev[i];
 		}
 	}

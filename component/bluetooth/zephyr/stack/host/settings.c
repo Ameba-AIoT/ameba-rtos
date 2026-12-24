@@ -18,6 +18,8 @@
 #include "hci_core.h"
 #include "settings.h"
 
+#if defined(CONFIG_BT_SETTINGS)
+
 #define LOG_LEVEL CONFIG_BT_SETTINGS_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_settings);
@@ -487,3 +489,5 @@ int bt_settings_delete_keys(uint8_t id, const bt_addr_le_t *addr)
 {
 	return bt_settings_delete("keys", id, addr);
 }
+
+#endif /* CONFIG_BT_SETTINGS */

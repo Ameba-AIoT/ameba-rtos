@@ -3048,6 +3048,8 @@ uint16_t bt_stack_cap_init(void *p_conf)
 	/* cap acceptor */
 	if (RTK_BT_LE_AUDIO_CAP_ROLE_ACCEPTOR & p_le_audio_app_conf->cap_role) {
 		cap_init_param.cap_role |= CAP_ACCEPTOR_ROLE;
+		/* CAS is mandatory for acceptor, CSIS is included only when csis_cfg exists */
+		cap_init_param.cas.enable = true;
 #if defined(RTK_BLE_AUDIO_CSIP_SET_MEMBER_SUPPORT) && RTK_BLE_AUDIO_CSIP_SET_MEMBER_SUPPORT
 		if (p_le_audio_app_conf->cap_param.csis_param.csis_cfg != RTK_BT_LEA_CSIS_CFG_NOT_EXIST) {
 			bt_stack_csis_cap_init(RTK_BT_CSIP_ROLE_SET_MEMBER, &cap_init_param, &p_le_audio_app_conf->cap_param.csis_param);

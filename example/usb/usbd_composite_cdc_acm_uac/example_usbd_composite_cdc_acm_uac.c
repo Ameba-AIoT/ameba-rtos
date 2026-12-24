@@ -40,13 +40,13 @@
 
 /* UAC endpoint addresses */
 #if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
-#define COMP_UAC_RECORD_EP                            0x84U
+#define COMP_UAC_RECORD_EP                                0x84U
 #define COMP_UAC_PLAYBACK_EP                              0x05U
 #define COMP_UAC_PLAYBACK_FEEDBACK_EP                     0x86U
 #else
 /* A shared DFIFO SoC builds the record or the playback feedback, never both, refer to usbd_uac.h:
    with the CDC ACM they take the last of the three IN endpoints EP1/EP3/EP5 */
-#define COMP_UAC_RECORD_EP                            0x85U
+#define COMP_UAC_RECORD_EP                                0x85U
 #define COMP_UAC_PLAYBACK_EP                              0x04U
 #define COMP_UAC_PLAYBACK_FEEDBACK_EP                     0x85U
 #endif
@@ -82,13 +82,19 @@
 #define COMP_HOTPLUG_THREAD_PRIORITY                  8U
 // Thread stack sizes
 #define COMP_INIT_THREAD_STACK_SIZE                   1024U
-#define COMP_UAC_THREAD_STACK_SIZE                    (1024U * 16)
+/* CONFIG_USBD_UAC_PLAYBACK_{FREQ,CH,BIT}_* selects the advertised PCM formats.
+ * Rate, channels and bit depth affect transfer and audio buffer sizing, not STACK_SIZE directly.
+ * Recheck stack high-water marks if a new format changes conversion or backend paths. */
+#define COMP_UAC_THREAD_STACK_SIZE                    2300U
 #define COMP_HOTPLUG_THREAD_STACK_SIZE                1024U
 
 #if COMP_UAC_ENABLE_RECORD
 /* Mic loopback record thread, switched by the "AT+USBDACMUAC=record" command */
 #define COMP_UAC_RECORD_THREAD_PRIORITY               4U
-#define COMP_UAC_RECORD_THREAD_STACK_SIZE             (1024U * 4)
+/* Budgeted for the canned loopback path (16 kHz, 2 channels, 16 bits), not local capture.
+ * Keep the CONFIG_USBD_UAC_RECORD_{FREQ,CH,BIT}_* format in sync with the clip and chunk size.
+ * Recheck the stack if a different format requires conversion or a local capture backend. */
+#define COMP_UAC_RECORD_THREAD_STACK_SIZE             1024U
 /* 1 ms of the 16kHz/2ch/16bit record format */
 #define COMP_UAC_RECORD_CHUNK_LEN                     64U
 #define COMP_UAC_RECORD_CHUNK_DELAY_MS                1U

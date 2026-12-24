@@ -27,14 +27,15 @@
 #define USBH_ECM_MONITOR_THREAD_PRIORITY        3
 #define USBH_ECM_BRIDGE_THREAD_PRIORITY         2
 // Thread stack sizes
-#define USBH_ECM_INIT_THREAD_STACK_SIZE           1536U
-#define USBH_ECM_HOTPLUG_THREAD_STACK_SIZE        1536U
-#define USBH_ECM_MONITOR_THREAD_STACK_SIZE        (1024U * 2)
-#define USBH_ECM_BRIDGE_THREAD_STACK_SIZE         (1024U * 2)
+#define USBH_ECM_INIT_THREAD_STACK_SIZE         1536U
+#define USBH_ECM_HOTPLUG_THREAD_STACK_SIZE      1536U
+#define USBH_ECM_MONITOR_THREAD_STACK_SIZE      1536U
+#define USBH_ECM_BRIDGE_THREAD_STACK_SIZE       1536U
 
 /* The USB to Wi-Fi direction of the bridge sends on the Wi-Fi STA from the ECM RX callback, so the netif RX and
    the Wi-Fi TX path both run on the host task stack */
-#define USBH_ECM_MAIN_TASK_STACK_SIZE      2560U
+/* Recheck the host task stack if the Wi-Fi forwarding path or callbacks change. */
+#define USBH_ECM_MAIN_TASK_STACK_SIZE           2560U
 
 /* Private types -------------------------------------------------------------*/
 

@@ -434,15 +434,16 @@ static usbd_uvc_buffer_t *usbd_uvc_video_in_stream_queue(usbd_uvc_dev_t *uvc_ctx
 {
 	usbd_uvc_video_t *video = &uvc_ctx->video;
 	usbd_uvc_buffer_t *payload = NULL;
+	usb_os_lock(video->input_lock);
+	/* Checked under the lock: usbd_uvc_wait_frame_done() may take the buffer back after a stop. */
 	if (!list_empty(&video->input_queue)) {
-		usb_os_lock(video->input_lock);
 		payload = list_first_entry(&video->input_queue, usbd_uvc_buffer_t, buffer_list);
 		video->uvc_buffer = *payload;
 		list_del_init(&payload->buffer_list);
 		/* See usbd_uvc_dequeue_frame(): re-init the copy's buffer_list. */
 		INIT_LIST_HEAD(&video->uvc_buffer.buffer_list);
-		usb_os_unlock(video->input_lock);
 	}
+	usb_os_unlock(video->input_lock);
 	return payload;
 }
 /**
@@ -1396,6 +1397,13 @@ void usbd_uvc_queue_frame(usbd_uvc_buffer_t *payload)
 {
 	usbd_uvc_dev_t *uvc_ctx = &usbd_uvc_dev;
 	usbd_uvc_video_t *video = &uvc_ctx->video;
+
+	/* A credit still pending here belongs to an earlier frame (a stop raced with its completion) and must not end the
+	   wait of this one. Once stopped nobody sends this frame, so leave a credit for usbd_uvc_wait_frame_done(). */
+	usb_os_sema_take(video->output_frame_sema, 0U);
+	if (uvc_ctx->running == 0U) {
+		usb_os_sema_give(video->output_frame_sema);
+	}
 	usb_os_lock(video->input_lock);
 	/* Same null-init guard as usbd_uvc_release_frame(). */
 	if (payload->buffer_list.next == NULL || list_empty(&payload->buffer_list)) {
@@ -1445,13 +1453,31 @@ void usbd_uvc_wait_frame_done(void)
 {
 	usbd_uvc_dev_t *uvc_ctx = &usbd_uvc_dev;
 	usbd_uvc_video_t *video = &uvc_ctx->video;
-	usb_os_sema_take(video->output_frame_sema, RTOS_MAX_DELAY);
-	/* usbd_uvc_deinit() gives this sema to unblock a caller still in-flight, after already
-	   clearing init_done; bail out before touching output_lock/output_queue_sema, which
-	   deinit deletes right after waking us. */
-	if (uvc_ctx->init_done == 0U) {
-		return;
-	}
+	usbd_uvc_buffer_t *payload;
+	u8 stale;
+
+	do {
+		stale = 0U;
+		usb_os_sema_take(video->output_frame_sema, RTOS_MAX_DELAY);
+		/* usbd_uvc_deinit() gives this sema to unblock a caller still in-flight, after already
+		   clearing init_done; bail out before touching output_lock/output_queue_sema, which
+		   deinit deletes right after waking us. */
+		if (uvc_ctx->init_done == 0U) {
+			return;
+		}
+		/* A stop also gives the sema while the buffer may still wait in input_queue. Take it back then: a buffer
+		   linked there cannot be released, and the only one would be lost until the next init. */
+		usb_os_lock(video->input_lock);
+		if (!list_empty(&video->input_queue)) {
+			if (uvc_ctx->running != 0U) {
+				stale = 1U; /* already restarted: the frame task sends it and gives the sema */
+			} else {
+				payload = list_first_entry(&video->input_queue, usbd_uvc_buffer_t, buffer_list);
+				list_del_init(&payload->buffer_list);
+			}
+		}
+		usb_os_unlock(video->input_lock);
+	} while (stale != 0U);
 	usbd_uvc_release_frame(&video->uvc_buffer);
 	usb_os_sema_give(video->output_queue_sema);
 }

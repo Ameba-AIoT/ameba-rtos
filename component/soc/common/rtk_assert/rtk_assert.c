@@ -26,7 +26,7 @@ void rtk_assert_print_dec(uint32_t val)
 
 	/* print one digit per power of 10, most significant first */
 	do {
-		LOGUART_PutChar('0' + val / div);
+		LOGUART_PutChar((u8)('0' + val / div));
 		val %= div;
 		div /= 10;
 	} while (div != 0);
@@ -35,7 +35,7 @@ void rtk_assert_print_dec(uint32_t val)
 void rtk_assert_print_str(const char *s)
 {
 	while (s != NULL && *s != '\0') {
-		LOGUART_PutChar(*s++);
+		LOGUART_PutChar((u8)*s++);
 	}
 }
 
