@@ -60,9 +60,9 @@
  * The PCM data in the audio header file uses this format.  The UAC device must
  * support the same format or the demo will fall back gracefully.
  */
-#define USBH_UAC_PLAYBACK_CHANNELS                  2       /* Stereo */
-#define USBH_UAC_PLAYBACK_BITWIDTH                  16      /* 16-bit samples */
-#define USBH_UAC_PLAYBACK_SAMPLING_FREQ             48000   /* 48 kHz */
+#define USBH_UAC_PLAYBACK_CHANNELS              2       /* Stereo */
+#define USBH_UAC_PLAYBACK_BITWIDTH              16      /* 16-bit samples */
+#define USBH_UAC_PLAYBACK_SAMPLING_FREQ         48000   /* 48 kHz */
 
 /* Volume in percent: the step of AT+USBHUAC=vol,up|down, and the start value while the device volume can not be read */
 #define USBH_UAC_VOL_INIT                       50U
@@ -72,15 +72,18 @@
 #define USBH_UAC_INIT_THREAD_PRIORITY           5
 #define USBH_UAC_MAIN_TASK_PRIORITY             5
 #define USBH_UAC_HOTPLUG_THREAD_PRIORITY        6
-#define USBH_UAC_PLAYBACK_THREAD_PRIORITY           4
+#define USBH_UAC_PLAYBACK_THREAD_PRIORITY       4
 #define USBH_UAC_RECORD_THREAD_PRIORITY         4
 
 /* Thread stack sizes */
-#define USBH_UAC_INIT_THREAD_STACK_SIZE         (1024U * 2)
+#define USBH_UAC_INIT_THREAD_STACK_SIZE         1024U
 #define USBH_UAC_MAIN_TASK_STACK_SIZE           1024U
-#define USBH_UAC_HOTPLUG_THREAD_STACK_SIZE      (1024U * 2)
-#define USBH_UAC_PLAYBACK_THREAD_STACK_SIZE         (1024U * 2)
-#define USBH_UAC_RECORD_THREAD_STACK_SIZE       (1024U * 3)
+#define USBH_UAC_HOTPLUG_THREAD_STACK_SIZE      1024U
+#define USBH_UAC_PLAYBACK_THREAD_STACK_SIZE     1200U
+/* Local monitoring opens playback with the selected USB device rate, channels and bit depth.
+ * These set the PCM buffer size, not the task stack size. Recheck stack high-water marks
+ * when a new format changes the conversion path or the local audio backend. */
+#define USBH_UAC_RECORD_THREAD_STACK_SIZE       2200U
 
 /**
  * @brief Fill playback buffer with a fixed pattern (0x88) for TX validation

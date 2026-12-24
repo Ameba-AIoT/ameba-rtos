@@ -22,9 +22,9 @@
 #define WHC_BT_BULK_IN_BUF_SIZE        512U  /* BT BULK IN buffer size */
 #define WHC_BT_BULK_OUT_BUF_SIZE       512U  /* BT BULK OUT buffer size */
 #define WHC_WIFI_BULK_IN_BUF_SIZE      512U  /* WiFi BULK IN buffer size */
-#define WHC_WIFI_BULK_OUT_1_BUF_SIZE     512U  /* WiFi BULK OUT 1 buffer size */
-#define WHC_WIFI_BULK_OUT_2_BUF_SIZE     512U  /* WiFi BULK OUT 2 buffer size */
-#define WHC_WIFI_BULK_OUT_3_BUF_SIZE     512U  /* WiFi BULK OUT 3 buffer size */
+#define WHC_WIFI_BULK_OUT_1_BUF_SIZE   512U  /* WiFi BULK OUT 1 buffer size */
+#define WHC_WIFI_BULK_OUT_2_BUF_SIZE   512U  /* WiFi BULK OUT 2 buffer size */
+#define WHC_WIFI_BULK_OUT_3_BUF_SIZE   512U  /* WiFi BULK OUT 3 buffer size */
 #ifdef CONFIG_WHC_ETH
 #define WHC_ETH_BULK_OUT_BUF_SIZE      512U  /* Ethernet BULK OUT buffer size */
 #define WHC_ETH_BULK_IN_BUF_SIZE       512U  /* Ethernet BULK IN buffer size */
@@ -37,7 +37,8 @@
 
 // Thread stack sizes
 #define WHC_INIT_THREAD_STACK_SIZE         1024U
-#define WHC_HOTPLUG_THREAD_STACK_SIZE      768U
+/* Only used with WHC_HOTPLUG; includes the disconnect and re-init path. */
+#define WHC_HOTPLUG_THREAD_STACK_SIZE      1024U
 #define WHC_XFER_THREAD_STACK_SIZE         700U
 
 /* Private types -------------------------------------------------------------*/
