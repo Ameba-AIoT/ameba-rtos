@@ -213,7 +213,7 @@ static int wlan_fast_connect(struct wifi_roaming_data *data, u8 scan_type)
 	uint32_t	channel;
 	uint32_t    security_type;
 	u8 key_id ;
-	int ret;
+	int ret = -1;
 	uint32_t wifi_retry_connect = 3; //For fast wifi connect retry
 	struct rtw_network_info wifi = {0};
 	struct ap_additional_info store_dhcp_info = {0};
@@ -234,7 +234,8 @@ static int wlan_fast_connect(struct wifi_roaming_data *data, u8 scan_type)
 
 	PSK_INFO = (struct psk_info *)rtos_mem_zmalloc(sizeof(struct psk_info));
 	if (PSK_INFO == NULL) {
-		return -1;
+		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "[Wifi roaming plus]: psk info malloc fail\r\n");
+		goto exit_fast_connect;
 	}
 	memcpy(PSK_INFO->psk_essid, data->ap_info.psk_essid, sizeof(data->ap_info.psk_essid));
 	memcpy(PSK_INFO->psk_passphrase, data->ap_info.psk_passphrase, sizeof(data->ap_info.psk_passphrase));
@@ -322,14 +323,17 @@ WIFI_RETRY_LOOP:
 		ROAMING_DBG("\r\n[Wifi roaming plus]: No need to do dhcp\n");
 	}
 
+	tick3 = rtos_time_get_current_system_time_ms();
+	ROAMING_DBG("\n\r == Roaming connect done  after %d ms = %d ms (connection) + %d ms (DHCP) ==\n", (tick3 - tick1), (tick2 - tick1), (tick3 - tick2));
+
+exit_fast_connect:
+	/* single exit so both the roam flag and autoreconnect are always restored (RSWLANDIOT-17646) */
 #ifdef CONFIG_IEEE80211R
 	rtw_set_to_roam(0);
 #endif
 	if (autoreconn_en) {
 		wifi_set_autoreconnect(1);
 	}
-	tick3 = rtos_time_get_current_system_time_ms();
-	ROAMING_DBG("\n\r == Roaming connect done  after %d ms = %d ms (connection) + %d ms (DHCP) ==\n", (tick3 - tick1), (tick2 - tick1), (tick3 - tick2));
 	return ret;
 }
 

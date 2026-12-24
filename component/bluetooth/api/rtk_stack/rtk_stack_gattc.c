@@ -1145,7 +1145,8 @@ static bool send_req_to_stack(rtk_bt_gattc_req_t *req, rtk_bt_gatt_queue_t *queu
 
 	func = bt_stack_gattc_get_send_func(type);
 	if (!func) {
-		return false;
+		ret = RTK_BT_ERR_NO_ENTRY;
+		goto fail;
 	}
 
 	ret = func(req);
@@ -1154,6 +1155,7 @@ static bool send_req_to_stack(rtk_bt_gattc_req_t *req, rtk_bt_gatt_queue_t *queu
 		return true;
 	}
 
+fail:
 	list_del(&req->list);
 	bt_stack_gattc_err_indicate(req, ret);
 	bt_stack_gattc_free_req(req);
@@ -1169,28 +1171,33 @@ static void bt_stack_gattc_handle_pending_req(uint8_t conn_id)
 	(void)conn_id;  /* leave the param conn_id for future debug need */
 	rtk_bt_gatt_queue_t *queue;
 	rtk_bt_gattc_req_t *req = NULL;
-	uint8_t i, chosen_connid = 0xFF;
-	uint32_t min_seq = 0xFFFFFFFF;
+	uint8_t i, chosen_connid;
+	uint32_t min_seq;
 
-	for (i = 0; i < RTK_BLE_GAP_MAX_LINKS; i++) {
-		queue = &gattc_priv->request_queue[i];
-		if (list_empty(&queue->pending_list)) {
-			continue;
+	/* if send failed, the failed req is removed, keep trying the next one, otherwise the rest pending req will be stranded */
+	do {
+		chosen_connid = 0xFF;
+		min_seq = 0xFFFFFFFF;
+		for (i = 0; i < RTK_BLE_GAP_MAX_LINKS; i++) {
+			queue = &gattc_priv->request_queue[i];
+			if (list_empty(&queue->pending_list)) {
+				continue;
+			}
+			req = (rtk_bt_gattc_req_t *)queue->pending_list.next;
+			if (req->flag & REQ_FLAG_ALREADY_SENT) {
+				continue;
+			}
+			if (req->seq <= min_seq) {
+				min_seq = req->seq;
+				chosen_connid = i;
+			}
 		}
-		req = (rtk_bt_gattc_req_t *)queue->pending_list.next;
-		if (req->flag & REQ_FLAG_ALREADY_SENT) {
-			continue;
+		if (chosen_connid == 0xFF) {
+			return;
 		}
-		if (req->seq <= min_seq) {
-			min_seq = req->seq;
-			chosen_connid = i;
-		}
-	}
-	if (chosen_connid != 0xFF) {
 		queue = &gattc_priv->request_queue[chosen_connid];
 		req = (rtk_bt_gattc_req_t *)queue->pending_list.next;
-		send_req_to_stack(req, queue);
-	}
+	} while (!send_req_to_stack(req, queue));
 }
 
 static uint16_t bt_stack_gattc_add_req_to_list(uint8_t conn_id,
@@ -1352,7 +1359,9 @@ static void bt_stack_gattc_discover_state_cb(uint8_t conn_id,
 	}
 
 end:
-	bt_stack_gattc_free_req(p_req);
+	if (p_req) {
+		bt_stack_gattc_free_req(p_req);
+	}
 	bt_stack_gattc_handle_pending_req(conn_id);
 }
 
@@ -1570,7 +1579,9 @@ static void bt_stack_gattc_read_result_cb(uint8_t conn_id, uint16_t cause,
 	}
 
 end:
-	bt_stack_gattc_free_req(p_req);
+	if (p_req) {
+		bt_stack_gattc_free_req(p_req);
+	}
 	bt_stack_gattc_handle_pending_req(conn_id);
 }
 
@@ -1581,7 +1592,6 @@ static void bt_stack_gattc_write_result_cb(uint8_t conn_id, T_GATT_WRITE_TYPE ty
 	rtk_bt_gatt_queue_t *p_queue = NULL;
 	rtk_bt_evt_t *p_evt = NULL;
 	rtk_bt_gattc_write_ind_t *p_write_ind = NULL;
-	rtk_bt_gattc_req_type_t req_type = (rtk_bt_gattc_req_type_t) 0;
 	uint16_t conn_handle = le_get_conn_handle(conn_id);
 
 	if (type == GATT_WRITE_TYPE_REQ) {
@@ -1619,9 +1629,10 @@ static void bt_stack_gattc_write_result_cb(uint8_t conn_id, T_GATT_WRITE_TYPE ty
 	rtk_bt_evt_indicate(p_evt, NULL);
 
 end:
-	req_type = p_req->req_type;
-	bt_stack_gattc_free_req(p_req);
-	if (req_type != BT_STACK_GATTC_WRITE_CMD) {
+	if (p_req) {
+		bt_stack_gattc_free_req(p_req);
+	}
+	if (type == GATT_WRITE_TYPE_REQ) {
 		bt_stack_gattc_handle_pending_req(conn_id);
 	}
 }
@@ -1684,7 +1695,9 @@ static void bt_stack_gattc_cccd_write_result_cb(uint8_t conn_id, T_GATT_WRITE_TY
 	rtk_bt_evt_indicate(p_evt, NULL);
 
 end:
-	bt_stack_gattc_free_req(p_req);
+	if (p_req) {
+		bt_stack_gattc_free_req(p_req);
+	}
 	bt_stack_gattc_handle_pending_req(conn_id);
 }
 
@@ -2000,7 +2013,9 @@ T_APP_RESULT bt_stack_gattc_multiple_read_callback(T_CLIENT_ID client_id, uint8_
 	}
 
 end:
-	bt_stack_gattc_free_req(p_req);
+	if (p_req) {
+		bt_stack_gattc_free_req(p_req);
+	}
 	bt_stack_gattc_handle_pending_req(conn_id);
 	return ret;
 }
