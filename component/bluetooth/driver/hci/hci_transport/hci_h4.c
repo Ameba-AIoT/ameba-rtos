@@ -83,8 +83,9 @@ void hci_uart_rx_irq_handler(bool from_irq)
 	}
 	case ST_HDR: {
 		h4->remain -= hci_uart_read(h4->hdr + h4->hlen - h4->remain, h4->remain);
-		if ((h4->type == HCI_EVT) && (h4->hlen == hci_get_hdr_len(HCI_EVT)) && (h4->remain < h4->hlen)) {
-			if ((BT_HCI_EVT_LE_META_EVENT == ((struct hci_evt_hdr *)h4->hdr)->evt)) {
+		if ((h4->type == HCI_EVT) && (h4->hlen == hci_get_hdr_len(HCI_EVT)) && (h4->remain == 0)) {
+			if ((BT_HCI_EVT_LE_META_EVENT == ((struct hci_evt_hdr *)h4->hdr)->evt) &&
+				(hci_get_body_len(h4->hdr, HCI_EVT) > 0)) {
 				h4->is_le_meta_evt = true;
 				h4->remain++; /* read subevent to check if discardable */
 				h4->hlen++;

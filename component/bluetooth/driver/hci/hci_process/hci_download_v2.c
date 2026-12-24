@@ -233,7 +233,7 @@ static uint8_t _get_patch_info(uint8_t *p_patch, uint32_t patch_len)
 	fw_len = _parse_patch(info->patch_buf + sig_len + sizeof(version_date) + sizeof(version_time), &info->head_node);
 	if (fw_len == 0) {
 		BT_LOGE("Available patch not found!\r\n");
-		return HCI_IGNORE;
+		return HCI_FAIL;
 	}
 	BT_LOGA("FW Length: %d\r\n", fw_len);
 
@@ -379,6 +379,7 @@ uint8_t hci_patch_download_v2(uint16_t opcode, uint8_t *p_patch, uint32_t patch_
 
 		/* Check Resp: OpCode and Status */
 		if (buf[3] != (uint8_t)(opcode >> 0) || buf[4] != (uint8_t)(opcode >> 8) || buf[5] != 0x00) {
+			ret = HCI_FAIL;
 			goto dl_patch_done;
 		}
 
