@@ -488,6 +488,17 @@ s32 wifi_set_wowlan_ipv6_wake(u8 enable)
 	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_WOWLAN_IPV6_WAKE, param_buf, 1);
 	return ret;
 }
+
+s32 wifi_set_keepalive_enable(u8 enable, u8 interval)
+{
+	int ret = 0;
+	u32 param_buf[2];
+
+	param_buf[0] = (u32)enable;
+	param_buf[1] = (u32)interval;
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_KEEPALIVE_EN, param_buf, 2);
+	return ret;
+}
 //----------------------------------------------------------------------------//
 
 #ifdef CONFIG_WHC_DEV_TCPIP_KEEPALIVE

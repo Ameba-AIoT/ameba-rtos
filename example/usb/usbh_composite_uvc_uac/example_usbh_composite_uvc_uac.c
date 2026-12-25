@@ -65,9 +65,9 @@
 /* UAC playback configuration: preferred channel count and sampling frequency.
  * The stream thread iterates the device's advertised format list and selects
  * the entry that matches these values; falls back to index 0 if not found. */
-#define USBH_UAC_PLAYBACK_CHANNELS                2
-#define USBH_UAC_PLAYBACK_BITWIDTH                16
-#define USBH_UAC_PLAYBACK_SAMPLING_FREQ           48000
+#define USBH_UAC_PLAYBACK_CHANNELS            2
+#define USBH_UAC_PLAYBACK_BITWIDTH            16
+#define USBH_UAC_PLAYBACK_SAMPLING_FREQ       48000
 
 /* UAC capture configuration: this camera is mono-only (CH=1); 48kHz is fmt[5]. */
 #define USBH_UAC_REC_CHANNELS                 1
@@ -101,7 +101,7 @@
 #define USBH_UAC_READ_TIMEOUT_MS              1000U
 
 /* Inter-iteration delay in the play data loop */
-#define USBH_UAC_PLAYBACK_LOOP_DELAY_MS           10U
+#define USBH_UAC_PLAYBACK_LOOP_DELAY_MS       10U
 
 /* Polling delay when usbh_uvc_get_frame returns NULL */
 #define USBH_UVC_FRAME_POLL_DELAY_MS          1U
@@ -110,7 +110,7 @@
 #define USBH_COMPOSITE_DETACH_POLL_MS         50U
 
 /* Thread priority definitions (higher number = higher priority) */
-#define USBH_UAC_PLAYBACK_THREAD_PRIORITY         4       /* Audio playback thread */
+#define USBH_UAC_PLAYBACK_THREAD_PRIORITY     4       /* Audio playback thread */
 #define USBH_UAC_RECORD_THREAD_PRIORITY       4       /* Audio record thread */
 #define USBH_UVC_CTRL_THREAD_PRIORITY         3       /* UVC/UAC ctrl setup thread */
 #define USBH_UVC_STREAM_THREAD_PRIORITY       3       /* UVC frame data thread */
@@ -118,8 +118,13 @@
 #define USBH_UVC_UAC_HOTPLUG_THREAD_PRIORITY  6       /* Hot-plug detection thread */
 
 /* Thread stack sizes in bytes */
-#define USBH_UVC_CTRL_THREAD_STACK_SIZE       1024U   /* UVC/UAC ctrl setup thread, runs usbh_uvc_set_param() and its control requests */
-#define USBH_UVC_STREAM_THREAD_STACK_SIZE     512U    /* UVC frame data thread, measured used=264B */
+#define USBH_UVC_CTRL_THREAD_STACK_SIZE        1024U   /* UVC/UAC ctrl setup thread, runs usbh_uvc_set_param() and its control requests */
+#define USBH_UVC_STREAM_THREAD_STACK_SIZE      512U    /* UVC frame data thread, measured used=264B */
+#define USBH_UVC_UAC_MAIN_TASK_STACK_SIZE      1024U
+#define USBH_UAC_PLAYBACK_THREAD_STACK_SIZE    1024U
+#define USBH_UAC_RECORD_THREAD_STACK_SIZE      2048U
+#define USBH_UVC_UAC_HOTPLUG_THREAD_STACK_SIZE 768U
+#define USBH_UVC_UAC_INIT_THREAD_STACK_SIZE    1024U
 
 /* Private types -------------------------------------------------------------*/
 
@@ -268,7 +273,7 @@ static const usbh_config_t usbh_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.ext_intr_enable = USBH_SOF_INTR,
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = 1024U,
+	.main_task_stack_size = USBH_UVC_UAC_MAIN_TASK_STACK_SIZE,
 	.main_task_priority = USBH_UVC_UAC_MAIN_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.class_num = 2U,   /* UVC + UAC */
@@ -2190,19 +2195,21 @@ static int composite_start(void)
 
 	/* Create resident playback thread */
 	status = rtos_task_create(&uac_playback_task, "usbh_composite_uac_play_thread", uac_playback_thread,
-							  NULL, 1024, USBH_UAC_PLAYBACK_THREAD_PRIORITY);
+							  NULL, USBH_UAC_PLAYBACK_THREAD_STACK_SIZE, USBH_UAC_PLAYBACK_THREAD_PRIORITY);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create play thread fail\n");
 		return composite_start_rollback(workers, status);
 	}
 	workers++;
 
-	/* Create resident record thread */
+	/* Create the record task. The selected USB rate, channels and bit depth size the
+	 * monitoring playback buffers, not the task stack; recheck the stack when the
+	 * format uses different conversion or local playback paths. */
 	/* 2048 words, not 1536: the static analyzer reports the record thread already
 	   overflows a 1536-word stack by ~330 bytes before this change, and the added
 	   lock bookkeeping makes it marginally worse. Raised to clear both. */
 	status = rtos_task_create(&uac_record_task, "usbh_composite_uac_record_thread", uac_record_thread,
-							  NULL, 2048, USBH_UAC_RECORD_THREAD_PRIORITY);
+							  NULL, USBH_UAC_RECORD_THREAD_STACK_SIZE, USBH_UAC_RECORD_THREAD_PRIORITY);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create record thread fail\n");
 		return composite_start_rollback(workers, status);
@@ -2218,7 +2225,7 @@ static int composite_start(void)
 	/* Create hot-plug monitor thread. Created last: it owns the stack once running, so nothing after it can fail. */
 #if USBH_UVC_UAC_HOT_PLUG_TEST
 	status = rtos_task_create(&uvc_uac_hotplug_task, "usbh_composite_hotplug_thread", uvc_uac_hotplug_thread,
-							  NULL, 768, USBH_UVC_UAC_HOTPLUG_THREAD_PRIORITY);
+							  NULL, USBH_UVC_UAC_HOTPLUG_THREAD_STACK_SIZE, USBH_UVC_UAC_HOTPLUG_THREAD_PRIORITY);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug thread fail\n");
 		composite_deinit_stack();
@@ -2315,7 +2322,7 @@ void example_usbh_composite_uvc_uac(void)
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH UVC+UAC comp demo start\n");
 
-	status = rtos_task_create(&task, "usbh_composite_main_thread", example_usbh_uac_uvc_thread, NULL, 1024U * 2, 2U);
+	status = rtos_task_create(&task, "usbh_composite_main_thread", example_usbh_uac_uvc_thread, NULL, USBH_UVC_UAC_INIT_THREAD_STACK_SIZE, 2U);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create USBH UVC+UAC comp thread fail\n");
 	}

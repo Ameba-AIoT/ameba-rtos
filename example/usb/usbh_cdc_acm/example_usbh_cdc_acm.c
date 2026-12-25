@@ -66,7 +66,7 @@
 #define USBH_CDC_ACM_TEST_THREAD_STACK_SIZE                    1024U
 #define USBH_CDC_ACM_MAIN_TASK_STACK_SIZE                      1024U
 #define USBH_CDC_ACM_HOTPLUG_THREAD_STACK_SIZE                 1024U
-#define USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE               (1024U * 2)
+#define USBH_CDC_ACM_BULK_XFER_THREAD_STACK_SIZE               2048U
 
 /* Private types -------------------------------------------------------------*/
 
