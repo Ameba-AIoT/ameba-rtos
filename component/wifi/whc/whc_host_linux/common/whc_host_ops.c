@@ -152,7 +152,7 @@ int whc_host_scan_done_indicate(unsigned int scanned_AP_num, void *user_data)
 	}
 
 	memset(&info, 0, sizeof(info));
-	info.aborted = 0;
+	info.aborted = global_idev.mlme_priv.b_in_scan_abort;
 	dev_dbg(global_idev.pwhc_dev, "%s: scan request(%p) done.", __FUNCTION__, global_idev.mlme_priv.pscan_req_global);
 	cfg80211_scan_done(global_idev.mlme_priv.pscan_req_global, &info);
 
@@ -500,7 +500,6 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 				roam_info.resp_ie = mlme_priv->assoc_rsp_ie + WLAN_HDR_A3_LEN + 6;
 				roam_info.resp_ie_len = mlme_priv->assoc_rsp_ie_len -  WLAN_HDR_A3_LEN - 6;
 				cfg80211_roamed(global_idev.pndev[wlan_idx], &roam_info, GFP_ATOMIC);
-				global_idev.b_in_roaming = false;
 			} else
 #endif
 			{
@@ -525,6 +524,7 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 									 WLAN_STATUS_SUCCESS, GFP_ATOMIC, NL80211_TIMEOUT_UNSPECIFIED);
 #endif
 			}
+			global_idev.b_in_roaming = false;
 			netif_carrier_on(global_idev.pndev[wlan_idx]);
 			if (wlan_idx == WHC_STA_PORT) {
 #ifdef CONFIG_IEEE80211R
@@ -575,11 +575,14 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 			dev_dbg(global_idev.pwhc_dev, "WHC host indicate 4-way end \n");
 		}
 
-		if (rtw_join_status_last >= RTW_JOINSTATUS_ASSOCIATED) {
+		if (global_idev.b_in_roaming || rtw_join_status_last >= RTW_JOINSTATUS_ASSOCIATED) {
+			/* WHY(RSWLANDIOT-16503): a failed roam must be reported as a disconnection; connect_result(FAIL)
+			 * leaves cfg80211 connected to the old AP and every later connect gets -EALREADY. */
 			cfg80211_disconnected(global_idev.pndev[wlan_idx], 0, NULL, 0, 1, GFP_ATOMIC);
 		} else {
 			cfg80211_connect_result(global_idev.pndev[wlan_idx], NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
 		}
+		global_idev.b_in_roaming = false;
 #ifdef CONFIG_IEEE80211R
 		if ((wlan_idx == WHC_STA_PORT) && !netif_dormant(global_idev.pndev[wlan_idx])) {
 			netif_dormant_on(global_idev.pndev[wlan_idx]);
@@ -594,15 +597,19 @@ void whc_host_disconnect_indicate(u16 reason, u8 locally_generated, u8 *bssid)
 {
 	u8 wlan_idx = 0;
 	struct rtw_wpa_4way_status	rpt_4way = {0};
+#ifdef CONFIG_SUPPLICANT_SME
+	struct sme_priv_t *sme_priv = &global_idev.sme_priv;
+#endif
 #ifdef CONFIG_P2P
 	if (global_idev.p2p_global.p2p_role == P2P_ROLE_CLIENT) {
 		wlan_idx = 1;// GC intf is up, then use GC's netdev
 	}
 #endif
 
-#ifdef CONFIG_SUPPLICANT_SME
-	struct sme_priv_t *sme_priv = &global_idev.sme_priv;
+	/* WHY(RSWLANDIOT-16503): clear before any early return so b_in_roaming never goes stale */
+	global_idev.b_in_roaming = false;
 
+#ifdef CONFIG_SUPPLICANT_SME
 	/* deauth from device driver */
 	if (sme_priv->deauth_from_wpas == 0) {
 		u8 deauth_buf[sizeof(struct rtw_ieee80211_hdr_3addr) + 2] = {0};
@@ -717,6 +724,7 @@ static int whc_host_connect_ops(struct wiphy *wiphy, struct net_device *ndev, st
 	struct cfg80211_external_auth_params *auth_ext_para = &global_idev.mlme_priv.auth_ext_para;
 #endif
 	u8 is_mp = 0;
+	bool was_roaming = false;
 
 	whc_host_dev_driver_is_mp(&is_mp);
 	if (is_mp == 1) {
@@ -969,10 +977,21 @@ static int whc_host_connect_ops(struct wiphy *wiphy, struct net_device *ndev, st
 	}
 #endif
 
+	was_roaming = global_idev.b_in_roaming;
 	ret = whc_host_event_connect(connect_param, 0);
 	if (ret < 0) {
 		/* KM4 connect failed */
-		cfg80211_connect_result(ndev, NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
+		if (was_roaming) {
+			/* WHY(RSWLANDIOT-16503): whc_host_event_connect() already calls whc_host_connect_indicate(FAIL) when
+			 * send-event fails, which reports the disconnect and clears b_in_roaming; only the -EBUSY pre-check
+			 * early return still needs cfg80211_disconnected() here. */
+			if (global_idev.b_in_roaming) {
+				cfg80211_disconnected(ndev, 0, NULL, 0, 1, GFP_ATOMIC);
+			}
+		} else {
+			cfg80211_connect_result(ndev, NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
+		}
+		global_idev.b_in_roaming = false;
 	}
 
 exit:
