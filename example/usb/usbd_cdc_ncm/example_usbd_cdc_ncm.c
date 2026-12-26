@@ -22,13 +22,13 @@
 
 // Endpoint address
 #if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
-#define CDC_NCM_BULK_IN_EP                        0x82U
-#define CDC_NCM_BULK_OUT_EP                       0x02U
+#define CDC_NCM_BULK_IN_EP                         0x82U
+#define CDC_NCM_BULK_OUT_EP                        0x02U
 #else
-#define CDC_NCM_BULK_IN_EP                        0x81U
-#define CDC_NCM_BULK_OUT_EP                       0x02U
+#define CDC_NCM_BULK_IN_EP                         0x81U
+#define CDC_NCM_BULK_OUT_EP                        0x02U
 #endif
-#define CDC_NCM_INTR_IN_EP                        0x83U
+#define CDC_NCM_INTR_IN_EP                         0x83U
 
 // This configuration is used to enable a thread to check hotplug event
 // and reset USB stack to avoid memory leak, only for example.
