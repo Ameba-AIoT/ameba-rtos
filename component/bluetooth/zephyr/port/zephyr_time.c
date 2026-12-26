@@ -35,9 +35,39 @@ uint64_t sys_clock_timeout_end_calc(k_timeout_t timeout)
 	}
 }
 
+/* Only the one who detaches a handle under lock may stop/delete it, so a deleted timer is never used again. */
+
+/* Called with lock held */
+static void *z_timeout_detach(struct _timeout *to)
+{
+	void *handle = to->handle;
+	int idx;
+
+	to->handle = NULL;
+	to->to_ticks = 0;
+	for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
+		if (timer_array[idx] == to) {
+			timer_array[idx] = NULL;
+			break;
+		}
+	}
+
+	return handle;
+}
+
+/* Called without lock held */
+static void z_timeout_release(void *handle)
+{
+	if (handle) {
+		osif_timer_stop(&handle);
+		osif_timer_delete(&handle);
+	}
+}
+
 static void _timeout_fn(void *arg)
 {
 	struct _timeout *to = NULL;
+	void *handle = NULL;
 	k_spinlock_key_t key;
 	int idx;
 
@@ -45,13 +75,14 @@ static void _timeout_fn(void *arg)
 	for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
 		if (timer_array[idx] && (timer_array[idx]->handle == arg)) {
 			to = timer_array[idx];
+			handle = z_timeout_detach(to);
 			break;
 		}
 	}
 	k_spin_unlock(&lock, key);
 
 	if (to) {
-		z_abort_timeout(to);
+		z_timeout_release(handle);
 		to->fn(to);
 	}
 }
@@ -60,45 +91,44 @@ void z_add_timeout(struct _timeout *to, _timeout_func_t fn,
 		   k_timeout_t timeout)
 {
 	k_spinlock_key_t key;
+	void *handle = NULL;
+	void *old_handle;
 	int idx;
 
-    to->fn = fn;
+	to->fn = fn;
 
-	if (osif_timer_create(&to->handle, "", 0, z_systime_to_ms(timeout.ticks), false, _timeout_fn)) {
-		to->to_ticks = sys_clock_timeout_end_calc(timeout);
-		key = k_spin_lock(&lock);
-		for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
-			if (timer_array[idx] == NULL) {
-				timer_array[idx] = to;
-				break;
-			}
-		}
-		k_spin_unlock(&lock, key);
-		osif_timer_start(&to->handle);
+	if (!osif_timer_create(&handle, "", 0, z_systime_to_ms(timeout.ticks), false, _timeout_fn)) {
+		return;
 	}
+
+	key = k_spin_lock(&lock);
+	/* Release the timer already attached, if any */
+	old_handle = z_timeout_detach(to);
+	to->handle = handle;
+	to->to_ticks = sys_clock_timeout_end_calc(timeout);
+	for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
+		if (timer_array[idx] == NULL) {
+			timer_array[idx] = to;
+			break;
+		}
+	}
+	/* Start under lock, so that a later stop/delete is queued after this start */
+	osif_timer_start(&handle);
+	k_spin_unlock(&lock, key);
+
+	z_timeout_release(old_handle);
 }
 
 int z_abort_timeout(struct _timeout *to)
 {
 	k_spinlock_key_t key;
-    int idx;
+	void *handle;
 
-	to->to_ticks = 0;
-	/* handle is NULL if the timer was already released by zephyr_timers_clean() or fired */
-	if (to->handle) {
-		osif_timer_stop(&to->handle);
-		osif_timer_delete(&to->handle);
-		to->handle = NULL;
-	}
+	key = k_spin_lock(&lock);
+	handle = z_timeout_detach(to);
+	k_spin_unlock(&lock, key);
 
-    key = k_spin_lock(&lock);
-    for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
-        if (timer_array[idx] == to) {
-            timer_array[idx] = NULL;
-			break;
-		}
-    }
-    k_spin_unlock(&lock, key);
+	z_timeout_release(handle);
 
 	return 0;
 }
@@ -107,22 +137,16 @@ int z_abort_timeout(struct _timeout *to)
  * are going to be re-initialized */
 void zephyr_timers_clean(void)
 {
-	struct _timeout *to;
 	k_spinlock_key_t key;
+	void *handle;
 	int idx;
 
 	for (idx = 0; idx < TIMER_ARRAY_MAX; idx++) {
 		key = k_spin_lock(&lock);
-		to = timer_array[idx];
-		timer_array[idx] = NULL;
+		handle = timer_array[idx] ? z_timeout_detach(timer_array[idx]) : NULL;
 		k_spin_unlock(&lock, key);
 
-		if (to && to->handle) {
-			to->to_ticks = 0;
-			osif_timer_stop(&to->handle);
-			osif_timer_delete(&to->handle);
-			to->handle = NULL;
-		}
+		z_timeout_release(handle);
 	}
 }
 

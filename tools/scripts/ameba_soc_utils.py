@@ -32,6 +32,21 @@ def run_script(target_dir, script_name, args) -> bool:
     except KeyboardInterrupt:
         return False
 
+def read_kconfig(config_file) -> Dict[str, str]:
+    """Parse a .config file into {CONFIG_X: value}. 'y' is kept as 'y', quoted strings are unquoted, '# CONFIG_X is not set' is absent."""
+    cfg = {}
+    with open(config_file, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, _, val = line.partition('=')
+            val = val.strip()
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            cfg[key.strip()] = val
+    return cfg
+
 class SocManager:
     def __init__(self, cwd=os.getcwd()):
         self.sdk_root = SDK_ROOT

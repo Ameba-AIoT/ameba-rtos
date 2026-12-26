@@ -46,10 +46,10 @@
   - Connect `SPI_SCLK (_PA_7)`  [Master] to `SPI_SCLK (_PA_7)`  [Slave]
   - Connect `SPI_CS   (_PA_10)` [Master] to `SPI_CS   (_PA_10)` [Slave]
 - On RTL8735C, connect as below
-  - Connect `SPI_MOSI (_PC_8)`  [Master] to `SPI1_MOSI (_PF_6)`  [Slave]
-  - Connect `SPI_MISO (_PE_7)`  [Master] to `SPI1_MISO (_PF_5)`  [Slave]
-  - Connect `SPI_SCLK (_PC_6)`  [Master] to `SPI1_SCLK (_PF_4)`  [Slave]
-  - Connect `SPI_CS (_PC_9)`    [Master] to `SPI1_CS (_PF_7)`    [Slave]
+  - Connect `SPI_MOSI (_PF_12)` [Master] to `SPI_MOSI (_PE_8)` [Slave]
+  - Connect `SPI_MISO (_PF_11)` [Master] to `SPI_MISO (_PE_7)` [Slave]
+  - Connect `SPI_SCLK (_PF_10)` [Master] to `SPI_SCLK (_PE_6)` [Slave]
+  - Connect `SPI_CS (_PF_13)` [Master] to `SPI_CS (_PE_9)` [Slave]
 
 1. If you have SPI slave device, choose your own slave's pins to connect instead of slave's pins mentioned in step1, then ignore step3 and goto step4 of HW Configuration. Otherwise goto step3.
 2. We offer another example named "`raw_spi_dma_sblk_rx_slv`", it can be used as SPI slave device to communicate data with this example.

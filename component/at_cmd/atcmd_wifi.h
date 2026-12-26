@@ -23,6 +23,7 @@ enum rtw_atcmd_err_no {
 	RTW_AT_ERR_MEM_ALLOC_FAIL         = RTW_AT_COMMON_ERR_NO_BASE + 4,           /**< Insufficient memory */
 	RTW_AT_ERR_FUNC_NOT_SUPPORT       = RTW_AT_COMMON_ERR_NO_BASE + 5,           /**< Function not support */
 	RTW_AT_ERR_UNKNOWN_ERR            = RTW_AT_COMMON_ERR_NO_BASE + 6,           /**< Unknown system error */
+	RTW_AT_ERR_NOT_STARTED            = RTW_AT_COMMON_ERR_NO_BASE + 7,           /**< Function not started, start it first */
 
 	/* 0x11~ for unique error codes related to different at_cmd */
 	RTW_AT_ERR_CONNECT_FAILED         = RTW_AT_UNIQUE_ERR_NO_BASE + 1,           /**< at+wlconn: connect failed */
@@ -31,6 +32,7 @@ enum rtw_atcmd_err_no {
 	RTW_AT_ERR_INVALID_SCAN_PARAM     = RTW_AT_UNIQUE_ERR_NO_BASE + 4,           /**< at+wlscan: invalid scan parameters */
 	RTW_AT_ERR_SAP_START_FAILED       = RTW_AT_UNIQUE_ERR_NO_BASE + 5,           /**< at+wlstartap: ap start failed */
 	RTW_AT_ERR_SAP_START_TIMEOUT      = RTW_AT_UNIQUE_ERR_NO_BASE + 6,           /**< at+wlstartap: ap start timeout */
+	RTW_AT_ERR_P2P_GO_START_FAILED    = RTW_AT_UNIQUE_ERR_NO_BASE + 7,           /**< at+wlp2pgo: p2p go start failed */
 };
 
 void print_wifi_at(void);

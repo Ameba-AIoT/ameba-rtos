@@ -143,6 +143,19 @@ class SB_HEADER(Structure):
               ('img_hash', c_uint8*32),     # amebad IMG2: SHA256 of image body, including the first IMAGE_HEADER
               ('sb_sig', c_uint8*64)]
 
+def merge_kconfig(manifest: dict, kconfig: dict) -> None:
+    """Settings in .config replace those in the preprocessed manifest."""
+    manifest['image1'].update({
+        'huk_epoch': int(kconfig.get('CONFIG_HUK_EPOCH', 1)),     # .config may lack the option, 1 must stay the Kconfig default
+        'huk_derive': 'CONFIG_HUK_DERIVE' in kconfig,
+        'kv_v0_curve': int(kconfig.get('CONFIG_KV_V0_CURVE', 0xF)),
+        'kv_v1_curve': int(kconfig.get('CONFIG_KV_V1_CURVE', 0xF)),
+        'kv_v0_lock': 'CONFIG_KV_V0_LOCK' in kconfig,
+        'kv_v1_lock': 'CONFIG_KV_V1_LOCK' in kconfig,
+        'kv_pcr_vault': 'CONFIG_KV_PCR_VAULT' in kconfig,
+        'kv_pcr_sha': int(kconfig.get('CONFIG_KV_PCR_SHA', 0)),
+    })
+
 class ManifestImageConfig:
     def __init__(self, config: dict, image_type:ImageType) -> None:
         self.version:int = config["version"]
@@ -317,6 +330,8 @@ class ManifestManager(ABC):
         self.sboot = self.lib_security.secure_boot()
 
         self.new_json_data = manifest_preprocess(self.origin_json_data)
+        if getattr(context, 'kconfig', None):    # absent when a script builds the context itself
+            merge_kconfig(self.new_json_data, context.kconfig)
 
         if not self.validate_config(self.new_json_data):
             raise ValueError(f"Invalid JSON format")
@@ -771,6 +786,9 @@ class ManifestManager(ABC):
         if image_type not in valid_type: #NOTE: APP_ALL used in compress image
             return Error(ErrorType.INVALID_ARGS, f"create manifest only for {valid_type}: {image_type}")
         image_config = self.get_image_config(image_type)
+        if image_type == ImageType.IMAGE1 and image_config.huk_epoch is None:
+            return Error(ErrorType.INVALID_ARGS,
+                         "SecEpoch is missing: pass --kconfig <project .config> or set huk_epoch in manifest.json5")
 
         if compress:
             global ImagePattern
@@ -806,7 +824,8 @@ class ManifestManager(ABC):
 
         basic_manifest_part.MajorImgVer = image_config.img_ver_major
         basic_manifest_part.MinorImgVer = image_config.img_ver_minor
-        basic_manifest_part.HukEpoch = image_config.huk_epoch
+        if image_config.huk_epoch is not None:
+            basic_manifest_part.HukEpoch = image_config.huk_epoch
 
         print(f"Manifest set: Ver={basic_manifest_part.Ver}, ImgID={basic_manifest_part.ImgID}, MajorImgVer={basic_manifest_part.MajorImgVer}, MinorImgVer={basic_manifest_part.MinorImgVer}")
 

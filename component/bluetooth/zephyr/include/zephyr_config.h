@@ -60,7 +60,13 @@ extern "C" {
 #define CONFIG_BT_DEVICE_APPEARANCE_DYNAMIC 1
 
 #define CONFIG_BT_SETTINGS 1
+#if defined(CONFIG_BT_SETTINGS)
 #define CONFIG_BT_SETTINGS_USE_PRINTK 1
+/* If ccc lazy loading is not enabled, ccc_set will be executed in settings_load
+ * when bt init. At that time, gatt dynamic services haven't been registered,
+ * so ccc_set will miss loading cccd bit to dynamic services. */
+#define CONFIG_BT_SETTINGS_CCC_LAZY_LOADING 1
+#endif
 
 #define CONFIG_BT_ID_MAX 1
 /* bt_rand() from local HMAC-DRBG instead of a synchronous HCI LE_RAND,
@@ -117,17 +123,40 @@ extern "C" {
 #define CONFIG_BT_GATT_DYNAMIC_DB 1
 #define CONFIG_BT_DEVICE_NAME_GATT_WRITABLE 1
 #define CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS 1
-/* If ccc lazy loading is not enabled, ccc_set will be executed in settings_load
- * when bt init. At that time, gatt dynamic services haven't been registered,
- * so ccc_set will miss loading cccd bit to dynamic services. */
-#define CONFIG_BT_SETTINGS_CCC_LAZY_LOADING 1
 #if defined(RTK_BLE_GATTC_SUPPORT) && RTK_BLE_GATTC_SUPPORT
 #define CONFIG_BT_GATT_CLIENT 1
 #endif
 
+/*----------------------------- Channel Sounding ----------------------------*/
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+#define CONFIG_BT_CHANNEL_SOUNDING              1
+/* CS Test (RF certification / PTS), tied to the master switch */
+#define CONFIG_BT_CHANNEL_SOUNDING_TEST         1
+/* Keep in sync with BT_LL_CS_MAX_CONFIG_NUM on the controller side */
+#define CONFIG_BT_CS_MAX_CONFIGS                4
+/* Subevent result reassembly buffer. */
+#define CONFIG_BT_CHANNEL_SOUNDING_REASSEMBLY_BUFFER_CNT     1
+#define CONFIG_BT_CHANNEL_SOUNDING_REASSEMBLY_BUFFER_SIZE    1920
+/* Compatibility aliases: for this repository's own code */
+#define CONFIG_BT_CS_REASSEMBLY_BUF_COUNT       CONFIG_BT_CHANNEL_SOUNDING_REASSEMBLY_BUFFER_CNT
+#define CONFIG_BT_CS_REASSEMBLY_BUF_SIZE        CONFIG_BT_CHANNEL_SOUNDING_REASSEMBLY_BUFFER_SIZE
+#endif
+
 /*---------------------------- BT smp and privacy ---------------------------*/
 #define CONFIG_BT_SMP 1
+#ifdef CONFIG_BT_CHANNEL_SOUNDING
+/* All traffic between the RRSP and RREQ, including Ranging Data exchange, commands, responses,
+ * indications, and notifications, shall be encrypted using an encryption key with a minimum of 128-bit
+ * equivalent strength (RAP_v1.0)*/
+#define CONFIG_BT_SMP_MIN_ENC_KEY_SIZE 16
+/* Only LE Secure Connections pairing is accepted, legacy pairing is rejected (RAP 6.2). This is a build time switch
+ * for the whole image, so it is enabled for Channel Sounding builds only: other profiles may still have to pair with
+ * legacy devices, and their examples set sec_pair_flag to 0, which would undo the setting from the gap adapter anyway.
+ * Without this macro the SC-only enforcement in smp.c is compiled out entirely and legacy pairing is accepted. */
+#define CONFIG_BT_SMP_SC_PAIR_ONLY 1
+#else
 #define CONFIG_BT_SMP_MIN_ENC_KEY_SIZE 7
+#endif
 #define CONFIG_BT_BONDABLE 1
 #define CONFIG_BT_FIXED_PASSKEY 1
 #define CONFIG_BT_ECC 1 /* to support secure connection pairing */
@@ -186,14 +215,14 @@ extern "C" {
 #define CONFIG_BT_DF_CONNECTIONLESS_CTE_RX 1
 #endif
 
-/*------------------------------- BT padv rsp -------------------------------*/
-#if defined(RTK_BLE_5_4_PAWR_ADV_SUPPORT) && RTK_BLE_5_4_PAWR_ADV_SUPPORT
-#define CONFIG_BT_PER_ADV_RSP   1
-#endif
-
 /*------------------------------- BT tx power -------------------------------*/
 #if defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
 #define CONFIG_BT_TRANSMIT_POWER_CONTROL    1
+#endif
+
+/*------------------------------- BT padv rsp -------------------------------*/
+#if defined(RTK_BLE_5_4_PAWR_ADV_SUPPORT) && RTK_BLE_5_4_PAWR_ADV_SUPPORT
+#define CONFIG_BT_PER_ADV_RSP   1
 #endif
 
 /*----------------------------- BT padv sync rsp ----------------------------*/
@@ -202,7 +231,7 @@ extern "C" {
 #endif
 
 /*----------------------------- BT dtm test ----------------------------*/
-#define CONFIG_BT_DTM_TEST    1
+// #define CONFIG_BT_DTM_TEST    1
 
 #ifdef __cplusplus
 }

@@ -30,6 +30,8 @@
 #include "settings.h"
 #include "keys.h"
 
+#if defined(CONFIG_BT_SMP)
+
 #define LOG_LEVEL CONFIG_BT_KEYS_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_keys);
@@ -543,3 +545,5 @@ struct bt_keys *bt_keys_get_last_keys_updated(void)
 }
 #endif /* CONFIG_BT_KEYS_OVERWRITE_OLDEST */
 #endif /* ZTEST_UNITTEST */
+
+#endif /* CONFIG_BT_SMP */

@@ -43,6 +43,13 @@ static struct LCDC_IRQInfoDef {
 	u32 IrqPriority;
 } gLcdcIrqInfo;
 
+/* LCD data pins use the lowest drive strength, the control signals keep the default */
+static void lcdc_data_pin_config(u8 pin, u32 func)
+{
+	Pinmux_Config(pin, func);
+	PAD_DrvStrength(pin, PAD_DRV_ABILITITY_LOW);
+}
+
 /* config pinmux and control blen pad */
 static void lcdc_pinmux_config(void)
 {
@@ -68,32 +75,32 @@ static void lcdc_pinmux_config(void)
 
 	/* LCD Signal for RGB interface in HV mode
 	DE signal is required for LCD SYNC-DE mode */
-	Pinmux_Config(_PB_15, PINMUX_FUNCTION_LCD_D0);  /*D0 - B0*/
-	Pinmux_Config(_PB_17, PINMUX_FUNCTION_LCD_D1);  /*D1*/
-	Pinmux_Config(_PB_21, PINMUX_FUNCTION_LCD_D2);  /*D2*/
-	Pinmux_Config(_PB_18, PINMUX_FUNCTION_LCD_D3);  /*D3*/
-	Pinmux_Config(_PA_6, PINMUX_FUNCTION_LCD_D4);   /*D4*/
-	Pinmux_Config(_PA_8, PINMUX_FUNCTION_LCD_D5);   /*D5*/
-	Pinmux_Config(_PA_7, PINMUX_FUNCTION_LCD_D6);   /*D6*/
-	Pinmux_Config(_PA_10, PINMUX_FUNCTION_LCD_D7);  /*D7 - B7 */
+	lcdc_data_pin_config(_PB_15, PINMUX_FUNCTION_LCD_D0);  /*D0 - B0*/
+	lcdc_data_pin_config(_PB_17, PINMUX_FUNCTION_LCD_D1);  /*D1*/
+	lcdc_data_pin_config(_PB_21, PINMUX_FUNCTION_LCD_D2);  /*D2*/
+	lcdc_data_pin_config(_PB_18, PINMUX_FUNCTION_LCD_D3);  /*D3*/
+	lcdc_data_pin_config(_PA_6, PINMUX_FUNCTION_LCD_D4);   /*D4*/
+	lcdc_data_pin_config(_PA_8, PINMUX_FUNCTION_LCD_D5);   /*D5*/
+	lcdc_data_pin_config(_PA_7, PINMUX_FUNCTION_LCD_D6);   /*D6*/
+	lcdc_data_pin_config(_PA_10, PINMUX_FUNCTION_LCD_D7);  /*D7 - B7 */
 
-	Pinmux_Config(_PB_9, PINMUX_FUNCTION_LCD_D8);   /*D8 - G0*/
-	Pinmux_Config(_PB_11, PINMUX_FUNCTION_LCD_D9);  /*D9*/
-	Pinmux_Config(_PB_10, PINMUX_FUNCTION_LCD_D10); /*D10*/
-	Pinmux_Config(_PB_16, PINMUX_FUNCTION_LCD_D11); /*D11*/
-	Pinmux_Config(_PB_22, PINMUX_FUNCTION_LCD_D12); /*D12*/
-	Pinmux_Config(_PB_23, PINMUX_FUNCTION_LCD_D13); /*D13*/
-	Pinmux_Config(_PB_14, PINMUX_FUNCTION_LCD_D14); /*D14*/
-	Pinmux_Config(_PB_12, PINMUX_FUNCTION_LCD_D15); /*D15 - G7*/
+	lcdc_data_pin_config(_PB_9, PINMUX_FUNCTION_LCD_D8);   /*D8 - G0*/
+	lcdc_data_pin_config(_PB_11, PINMUX_FUNCTION_LCD_D9);  /*D9*/
+	lcdc_data_pin_config(_PB_10, PINMUX_FUNCTION_LCD_D10); /*D10*/
+	lcdc_data_pin_config(_PB_16, PINMUX_FUNCTION_LCD_D11); /*D11*/
+	lcdc_data_pin_config(_PB_22, PINMUX_FUNCTION_LCD_D12); /*D12*/
+	lcdc_data_pin_config(_PB_23, PINMUX_FUNCTION_LCD_D13); /*D13*/
+	lcdc_data_pin_config(_PB_14, PINMUX_FUNCTION_LCD_D14); /*D14*/
+	lcdc_data_pin_config(_PB_12, PINMUX_FUNCTION_LCD_D15); /*D15 - G7*/
 
-	Pinmux_Config(_PA_22, PINMUX_FUNCTION_LCD_D16); /*D16 - R0*/
-	Pinmux_Config(_PA_25, PINMUX_FUNCTION_LCD_D17); /*D17 */
-	Pinmux_Config(_PA_29, PINMUX_FUNCTION_LCD_D18); /*D18*/
-	Pinmux_Config(_PB_4, PINMUX_FUNCTION_LCD_D19);  /*D19*/
-	Pinmux_Config(_PB_5, PINMUX_FUNCTION_LCD_D20);  /*D20*/
-	Pinmux_Config(_PB_6, PINMUX_FUNCTION_LCD_D21);  /*D21*/
-	Pinmux_Config(_PB_7, PINMUX_FUNCTION_LCD_D22);  /*D22*/
-	Pinmux_Config(_PB_8, PINMUX_FUNCTION_LCD_D23);  /*D23 - R7*/
+	lcdc_data_pin_config(_PA_22, PINMUX_FUNCTION_LCD_D16); /*D16 - R0*/
+	lcdc_data_pin_config(_PA_25, PINMUX_FUNCTION_LCD_D17); /*D17 */
+	lcdc_data_pin_config(_PA_29, PINMUX_FUNCTION_LCD_D18); /*D18*/
+	lcdc_data_pin_config(_PB_4, PINMUX_FUNCTION_LCD_D19);  /*D19*/
+	lcdc_data_pin_config(_PB_5, PINMUX_FUNCTION_LCD_D20);  /*D20*/
+	lcdc_data_pin_config(_PB_6, PINMUX_FUNCTION_LCD_D21);  /*D21*/
+	lcdc_data_pin_config(_PB_7, PINMUX_FUNCTION_LCD_D22);  /*D22*/
+	lcdc_data_pin_config(_PB_8, PINMUX_FUNCTION_LCD_D23);  /*D23 - R7*/
 
 	Pinmux_Config(_PA_16, PINMUX_FUNCTION_LCD_RGB_HSYNC);   /* HSYNC */
 	Pinmux_Config(_PA_13, PINMUX_FUNCTION_LCD_RGB_VSYNC);   /* VSYNC */

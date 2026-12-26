@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from serial.tools.list_ports import comports
+import hashlib
 import os
 import serial
 import struct
@@ -1762,9 +1763,10 @@ class Ameba(object):
             self._rsip_meta_cache[key] = build_rsip_meta(img_path, enc_mode_hint=enc_mode_hint, rsip_iv_hint=rsip_iv_hint)
         return self._rsip_meta_cache[key]
 
-    def _download_images(self):
-        ret = ErrType.OK
-
+    def _plan_images(self):
+        """The images to download (or verify) in order: (image_info, image path, from
+        download_img_info), image_info resolved to the floader memory type and device
+        address. Splits a merged single image by the layout. Returns (ret, planned)."""
         # Split a merged single image into per-partition segments so the all-FF
         # padding between/after partitions is skipped instead of being programmed.
         self._empty_partitions = []
@@ -1796,7 +1798,7 @@ class Ameba(object):
 
                 if is_area_A and is_area_B:
                     self.logger.error(f"NOT support both A and B download at the same time")
-                    return ErrType.SYS_PARAMETER
+                    return ErrType.SYS_PARAMETER, []
 
                 img_name = self._process_image(img_name)
                 planned.append((image_info, os.path.realpath(os.path.join(self.image_path, img_name)), False))
@@ -1809,7 +1811,13 @@ class Ameba(object):
                        for image_info, img_path, from_img_info in planned]
         except ValueError as err:
             self.logger.error(f"Invalid image layout: {err}")
-            return ErrType.SYS_PARAMETER
+            return ErrType.SYS_PARAMETER, []
+        return ErrType.OK, planned
+
+    def _download_images(self):
+        ret, planned = self._plan_images()
+        if ret != ErrType.OK:
+            return ret
 
         self._hdr_commit = None
         self._pending_checksums = []
@@ -2581,6 +2589,107 @@ class Ameba(object):
                 ret = self._verify_image_checksum(**check)
 
         return ret
+
+    def _image_data_range(self, image_path, image_info):
+        """(file offset, length) of the image bytes that _download_image() programs: a segment
+        of a split merged image is its trailing-FF trimmed part, other images the whole file."""
+        file_offset = getattr(image_info, "file_offset", 0) or 0
+        valid_length = getattr(image_info, "valid_length", None)
+        if valid_length is None:
+            valid_length = os.path.getsize(image_path) - file_offset
+        return file_offset, valid_length
+
+    def verify_images_by_hash(self):
+        """Verify the images in flash without download: the flashloader calculates the SHA-256
+        of each image range (HASH, CmdSetVersion 2.3), compared with the SHA-256 of the image
+        file. The images are planned as for the download. Not verified: RAM images (RAM does
+        not keep them) and RSIP encrypted images (the flash holds the ciphertext).
+        The digests are kept in verify_hash_results, one dict per hashed image: name (file name
+        without extension, a segment of a split merged image with its address range), digest
+        (hex, calculated by the flashloader), expected (hex, of the image file) and ok."""
+        self.verify_hash_results = []
+        if not self.device_info.supports_hash():
+            version = self.device_info.cmd_set_version
+            self.logger.error(f"Verify requires flashloader CmdSetVersion >= 2.3 "
+                              f"(current {(version >> 8) & 0xFF}.{version & 0xFF}), please update flashloader")
+            return ErrType.SYS_PROTO
+
+        ret, planned = self._plan_images()
+        if ret != ErrType.OK:
+            return ret
+
+        total = 0
+        for image_info, img_path, _ in planned:
+            total += self._image_data_range(img_path, image_info)[1]
+
+        done = 0
+        verified = []
+        failed = []
+        skipped = []
+        # image3 has no manifest and inherits the RSIP params of image1, as in _download_images()
+        image1_enc_mode = RSIP_ENC_MODE_NONE
+        image1_rsip_iv = None
+        self.logger.info("Image verify start...")  # customized, do not modify
+        for image_info, img_path, from_img_info in planned:
+            if self.is_cancelled():
+                return ErrType.SYS_CANCEL
+            img_label = self._image_log_label(image_info) if from_img_info else image_info.image_name
+            file_offset, length = self._image_data_range(img_path, image_info)
+
+            if image_info.memory_type == MemoryInfo.MEMORY_TYPE_RAM:
+                self.logger.warning(f"{img_label}: RAM image, not verified")
+                skipped.append(img_label)
+                done += length
+                continue
+            if from_img_info:
+                enc_mode, rsip_iv, rsip_meta, _ = self._rsip_meta(
+                    img_path, enc_mode_hint=image1_enc_mode, rsip_iv_hint=image1_rsip_iv)
+                if image1_enc_mode == RSIP_ENC_MODE_NONE:
+                    enc1, iv1, _, _ = self._rsip_meta(img_path)
+                    if enc1 != RSIP_ENC_MODE_NONE and iv1 is not None:
+                        image1_enc_mode, image1_rsip_iv = enc1, iv1
+            else:
+                enc_mode, rsip_iv, rsip_meta, _ = self._rsip_meta(img_path)
+            if enc_mode != RSIP_ENC_MODE_NONE and rsip_meta is not None:
+                self.logger.warning(f"{img_label}: RSIP encrypted image, not verified")
+                skipped.append(img_label)
+                done += length
+                continue
+            if length <= 0:
+                self.logger.info(f"{img_label}: empty, nothing to verify")
+                continue
+
+            with open(img_path, "rb") as stream:
+                stream.seek(file_offset)
+                data = stream.read(length)
+            expected = hashlib.sha256(data).digest()
+            ret, digest = self.floader_handler.hash(image_info.memory_type, image_info.start_address,
+                                                    image_info.end_address, length, hash_timeout_in_second(length))
+            if ret != ErrType.OK:
+                self.logger.error(f"{img_label} verify fail: {ret}")
+                return ret
+            name = os.path.splitext(os.path.basename(image_info.image_name))[0]
+            if from_img_info and hasattr(image_info, "file_offset"):
+                name = f"{name}{img_label[len(os.path.basename(image_info.image_name)):]}"
+            self.verify_hash_results.append({"name": name, "digest": digest.hex(), "expected": expected.hex(),
+                                             "ok": digest == expected})
+            if digest == expected:
+                self.logger.info(f"{img_label} verify OK, SHA-256: {expected.hex()}")
+                verified.append(img_label)
+            else:
+                self.logger.error(f"{img_label} verify FAIL, SHA-256 of image: {expected.hex()}, "
+                                  f"of flash: {digest.hex()}")
+                failed.append(img_label)
+            done += length
+            self.logger.info(f"Verify progress: {done * 100 // total if total else 100}%")
+
+        self.logger.info(f"Image verify end: {len(verified)} OK, {len(failed)} FAIL, {len(skipped)} not verified")
+        if failed:
+            return ErrType.SYS_CHECKSUM
+        if not verified:
+            self.logger.error("No image verified")
+            return ErrType.SYS_PARAMETER
+        return ErrType.OK
 
     def _verify_image_checksum(self, image_path, image_info, aligned_img_length, checksum,
                                write_enc=False, rsip_meta=None):

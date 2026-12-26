@@ -28,11 +28,11 @@
 // Endpoint address. A shared DFIFO SoC (RTL8730E, RTL8721Dx) supports one ISOC IN endpoint only and
 // builds the record or the playback feedback, never both, refer to usbd_uac.h: they share EP1 there.
 #if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
-#define USBD_UAC_RECORD_EP                       0x84U
+#define USBD_UAC_RECORD_EP                           0x84U
 #define USBD_UAC_PLAYBACK_EP                         0x02U
 #define USBD_UAC_PLAYBACK_FEEDBACK_EP                0x83U
 #else
-#define USBD_UAC_RECORD_EP                       0x81U
+#define USBD_UAC_RECORD_EP                           0x81U
 #define USBD_UAC_PLAYBACK_EP                         0x02U
 #define USBD_UAC_PLAYBACK_FEEDBACK_EP                0x81U
 #endif
@@ -62,6 +62,9 @@
 // Thread stack sizes
 #define USBD_UAC_INIT_THREAD_STACK_SIZE           1024U
 #define USBD_UAC_HOTPLUG_THREAD_STACK_SIZE        1024U
+/* CONFIG_USBD_UAC_PLAYBACK_{FREQ,CH,BIT}_* selects the advertised PCM formats.
+ * Rate, channels and bit depth affect transfer and audio buffer sizing, not STACK_SIZE directly.
+ * Recheck stack high-water marks if a new format changes conversion or backend paths. */
 #define USBD_UAC_PLAYER_THREAD_STACK_SIZE         2300U
 
 // Microphone (USB IN / record) demo, built with the class record path: CONFIG USB > UAC > Enable record (microphone)
@@ -76,14 +79,19 @@
 
 #if USBD_UAC_ENABLE_RECORD
 #define USBD_UAC_RECORD_THREAD_PRIORITY           4
-#define USBD_UAC_RECORD_THREAD_STACK_SIZE         (1024U * 4)
 #define USBD_UAC_RECORD_CHUNK_DELAY_MS            1U
 #if USBD_UAC_RECORD_MIC
+/* Local capture uses the audio backend. Build-time analysis estimates 1400 bytes
+ * on RTL8730E at 16 kHz, stereo, 16-bit. The format sizes the static capture buffer;
+ * recheck stack high-water marks if the backend or conversion path changes. */
+#define USBD_UAC_RECORD_THREAD_STACK_SIZE         2048U
 /* 10 ms of the record format per capture. usbd_uac_record_queue() cuts it into per-bInterval packets itself */
 #define USBD_UAC_RECORD_MIC_CHUNK_MS              10U
 #define USBD_UAC_RECORD_CHUNK_LEN                 (USBD_UAC_RECORD_SAMPLING_FREQ / 1000U * USBD_UAC_RECORD_CHANNEL_COUNT * \
 												   USBD_UAC_RECORD_BYTE_WIDTH * USBD_UAC_RECORD_MIC_CHUNK_MS)
 #else
+/* Replay feeds the built-in clip without opening the local capture backend. */
+#define USBD_UAC_RECORD_THREAD_STACK_SIZE         1024U
 /* 1 ms of the 16kHz/2ch/16bit record format. usbd_uac_record_queue() cuts it into per-bInterval
  * packets itself, so this is only the feeding granularity */
 #define USBD_UAC_RECORD_CHUNK_LEN                 64U

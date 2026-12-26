@@ -64,7 +64,7 @@ config SUPPORT_WLAN_CRITICAL_CODE_IN_RAM
 
 #---------- FEATURE LIST END-------------#
 
-rsource "../../../soc/common/image3/Kconfig.trustzone"
+rsource "Kconfig.security"
 
 rsource "../../../soc/Kconfig"
 

@@ -51,6 +51,12 @@ ameba_list_append(private_sources
 	atcmd_bt_cmd_sync.c
 )
 
+if(CONFIG_BT_HAS_CS)
+	ameba_list_append(private_sources
+		atcmd_bt_cs.c
+	)
+endif()
+
 if(CONFIG_BT_HAS_BREDR)
 	ameba_list_append(private_sources
 		atcmd_bt_br_gap.c

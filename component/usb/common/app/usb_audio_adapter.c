@@ -19,7 +19,6 @@
 #include "audio/audio_record.h"
 #include "audio/audio_service.h"
 #include "audio/audio_track.h"
-#include "common/audio_errnos.h"
 #endif
 
 /* Private defines -----------------------------------------------------------*/
@@ -194,7 +193,7 @@ int usb_audio_playback_open(const usb_audio_playback_config_t *config)
 	track_config.format = fmt;
 	track_config.channel_count = config->channels;
 	track_config.buffer_bytes = buffer_bytes;
-	if (AudioTrack_Init(track, &track_config, AUDIO_OUTPUT_FLAG_NONE) != AUDIO_OK) {
+	if (AudioTrack_Init(track, &track_config, AUDIO_OUTPUT_FLAG_NONE) != AMEDIA_OK) {
 		/* The track stays for the next open, refer to usb_audio_playback_ctx_t */
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Track init fail\n");
 		return -RTK_ERR_BADARG;
@@ -247,7 +246,7 @@ int usb_audio_playback_start(void)
 	if (ctx->is_started != 0U) {
 		return RTK_SUCCESS;
 	}
-	if (AudioTrack_Start(ctx->track) != AUDIO_OK) {
+	if (AudioTrack_Start(ctx->track) != AMEDIA_OK) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Track start fail\n");
 		return -RTK_ERR_IO;
 	}
@@ -344,7 +343,7 @@ int usb_audio_playback_set_volume(float left, float right)
 		return -RTK_ERR_BADARG;
 	}
 
-	return (AudioTrack_SetVolume(ctx->track, left, right) == AUDIO_OK) ? RTK_SUCCESS : -RTK_ERR_IO;
+	return (AudioTrack_SetVolume(ctx->track, left, right) == AMEDIA_OK) ? RTK_SUCCESS : -RTK_ERR_IO;
 #else
 	/* Not supported: the passthrough version accepts the volume and ignores it. -RTK_ERR_BADARG stands for it,
 	   rtk_status.h has no code of its own, see the header */
@@ -368,7 +367,7 @@ int usb_audio_playback_get_position(u64 *frames)
 	if ((ctx->is_started == 0U) || (frames == NULL)) {
 		return -RTK_ERR_BADARG;
 	}
-	if (AudioTrack_GetPosition(ctx->track, &pos) != AUDIO_OK) {
+	if (AudioTrack_GetPosition(ctx->track, &pos) != AMEDIA_OK) {
 		return -RTK_ERR_IO;
 	}
 	*frames = pos;
@@ -448,7 +447,7 @@ int usb_audio_record_open(const usb_audio_record_config_t *config)
 	record_config.format = fmt;
 	record_config.device = DEVICE_IN_MIC;
 	record_config.buffer_bytes = config->buffer_bytes;
-	if (AudioRecord_Init(record, &record_config, AUDIO_INPUT_FLAG_NONE) != AUDIO_OK) {
+	if (AudioRecord_Init(record, &record_config, AUDIO_INPUT_FLAG_NONE) != AMEDIA_OK) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Record init fail\n");
 		AudioRecord_Destroy(record);
 		return -RTK_ERR_BADARG;
@@ -498,7 +497,7 @@ int usb_audio_record_start(void)
 	if (ctx->is_started != 0U) {
 		return RTK_SUCCESS;
 	}
-	if (AudioRecord_Start(ctx->record) != AUDIO_OK) {
+	if (AudioRecord_Start(ctx->record) != AMEDIA_OK) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Record start fail\n");
 		return -RTK_ERR_IO;
 	}

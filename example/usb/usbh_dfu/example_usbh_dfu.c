@@ -17,7 +17,7 @@
 /* Private defines -----------------------------------------------------------*/
 
 /* Fixed firmware size for DFU download/upload test */
-#define USBH_DFU_DEMO_FW_SIZE                    2048U
+#define USBH_DFU_DEMO_FW_SIZE                     2048U
 
 /* Long run: download, upload and verify again on the same device until it is gone, with this idle
    time between two cycles. A device that is not manifestation tolerant resets after the download,

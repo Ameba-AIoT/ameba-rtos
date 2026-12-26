@@ -58,6 +58,12 @@ if(NOT CONFIG_WHC_HOST)
     ameba_list_append_ifnot(CONFIG_WIFI_NAN_ENABLE private_sources
         wifi_feature_dis_nan.c)
 
+    ameba_list_append_ifnot(CONFIG_WIFI_SOFTAP_11AC_ENABLE private_sources
+        wifi_feature_dis_softap_vht.c)
+
+    ameba_list_append_ifnot(CONFIG_WIFI_SOFTAP_11AX_ENABLE private_sources
+        wifi_feature_dis_softap_he.c)
+
 endif()
 
 ameba_list_append_ifnot(CONFIG_WIFI_EAP_ENABLE private_sources

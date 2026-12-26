@@ -181,22 +181,14 @@ FlashInfo_TypeDef *flash_get_chip_info(u32 flash_id)
 
 FlashInfo_TypeDef *data_flash_get_chip_info(u32 flash_id)
 {
+#if defined(CONFIG_SECOND_FLASH_NOR)
+	/* only a second NOR is possible here: this SoC has no NAND_AVL */
 	u32 temp, i = 0;
-	const FlashInfo_TypeDef *pAVL;
-
-#if !defined(CONFIG_SECOND_FLASH_NOR) && !defined(CONFIG_SECOND_FLASH_NAND)
-	return NULL;
-#endif
+	const FlashInfo_TypeDef *pAVL = Flash_AVL;
 
 	if (ChipInfo_MemoryType() == MEMORY_MCM_PSRAM) {
 		return NULL;
 	}
-
-#if defined(CONFIG_SECOND_FLASH_NOR)
-	pAVL = Flash_AVL;
-#elif defined(CONFIG_SECOND_FLASH_NAND)
-	pAVL = NAND_AVL;
-#endif
 
 	while (pAVL[i].flash_class != FlashClassNone) {
 		temp = flash_id & pAVL[i].id_mask;
@@ -206,6 +198,9 @@ FlashInfo_TypeDef *data_flash_get_chip_info(u32 flash_id)
 
 		i++;
 	}
+#else
+	UNUSED(flash_id);
+#endif
 
 	return NULL;
 }

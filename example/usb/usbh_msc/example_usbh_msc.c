@@ -36,7 +36,9 @@
 
 // Thread stack sizes
 #define USBH_MSC_INIT_THREAD_STACK_SIZE      1024U
-#define USBH_MSC_TEST_THREAD_STACK_SIZE      11400U
+/* The file test keeps FATFS and FIL state on its stack and can read back data
+ * (USBH_MSC_CHECK_DATA). Recheck after changing the FatFs configuration or test path. */
+#define USBH_MSC_TEST_THREAD_STACK_SIZE      10200U
 #define USBH_MSC_MAIN_TASK_STACK_SIZE        1024U
 #define USBH_MSC_HOTPLUG_THREAD_STACK_SIZE   1024U
 

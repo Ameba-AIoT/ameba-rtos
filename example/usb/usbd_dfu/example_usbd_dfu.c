@@ -26,6 +26,9 @@
 // Thread stack sizes
 #define DFU_INIT_THREAD_STACK_SIZE                768U
 #define DFU_RECONF_THREAD_STACK_SIZE              768U
+#define DFU_WRITE_TASK_STACK_SIZE                 1024U
+#define DFU_MANIFEST_TASK_STACK_SIZE              1024U
+#define DFU_REENUM_TASK_STACK_SIZE                1024U
 
 /* Private types -------------------------------------------------------------*/
 
@@ -98,9 +101,12 @@ static const usbd_dfu_cb_t dfu_cb = {
 };
 
 static const usbd_dfu_config_t dfu_class_cfg = {
-	/* Every field is left 0/NULL to take the class default: transfer size, detach timeout and
-	 * status delay, the DNLOAD/MANIFEST poll hints, the iInterface string, and the three task
-	 * stacks and priorities. */
+	/* Sized for the demo RAM-buffer callbacks. Recheck for a flash-backed writer or a new
+	 * manifest callback. The re-enumeration callback is enabled by CONFIG_USBD_DFU_WILL_DETACH. */
+	.write_task_stack_size = DFU_WRITE_TASK_STACK_SIZE,
+	.manifest_task_stack_size = DFU_MANIFEST_TASK_STACK_SIZE,
+	.reenum_task_stack_size = DFU_REENUM_TASK_STACK_SIZE,
+	/* Use class defaults for the remaining fields. */
 };
 
 /* Exported variables --------------------------------------------------------*/

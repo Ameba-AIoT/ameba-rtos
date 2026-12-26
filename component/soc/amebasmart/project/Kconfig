@@ -133,7 +133,7 @@ menu "CONFIG Toolchain"
         default "llvm22" if TOOLCHAIN_LLVM_22
 endmenu
 
-rsource "../../../soc/common/image3/Kconfig.trustzone"
+rsource "Kconfig.security"
 
 rsource "../../../soc/Kconfig"
 

@@ -27,7 +27,6 @@ void Systick_update(void);
   *		 @arg CLK_CPU_XTAL
   */
 void CPU_ClkSrcSet(u32 Source);
-u32 CPU_InInterrupt(void);
 
 u32 irq_disable_save(void);
 void irq_enable_restore(u32 PrevStatus);

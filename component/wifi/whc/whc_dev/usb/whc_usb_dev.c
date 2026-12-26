@@ -11,8 +11,12 @@ u8 wifi_whc_usb_status = WIFI_WHC_USB_STATUS_ACTIVE;
 
 static const usbd_config_t whc_usb_wifi_cfg = {
 	.isr_priority = 4,
-#if defined (CONFIG_AMEBAGREEN2)
+#if defined(CONFIG_AMEBAGREEN2)
 	.rx_fifo_depth = 292U,
+#elif defined(CONFIG_RLE1509)
+	.rx_fifo_depth = 256U,
+#endif
+#if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
 	.ptx_fifo_depth = {16U, 256U, 32U, 256U, 128U, },
 #endif
 };
@@ -331,7 +335,7 @@ void whc_usb_dev_status_changed_cb(u8 old_status, u8 new_status)
 	if (new_status == USBD_ATTACH_STATUS_ATTACHED) {
 		wifi_whc_usb_status = WIFI_WHC_USB_STATUS_ACTIVE;
 
-#if defined (CONFIG_AMEBAGREEN2)
+#ifndef CONFIG_AMEBADPLUS
 		/* acquire lock */
 		whc_dev_ps_resume_cb();
 #endif
@@ -343,7 +347,7 @@ void whc_usb_dev_status_changed_cb(u8 old_status, u8 new_status)
 		wifi_whc_usb_status = WIFI_WHC_USB_STATUS_SUSPEND;
 #endif
 
-#if defined (CONFIG_AMEBAGREEN2)
+#ifndef CONFIG_AMEBADPLUS
 		/* release lock */
 		whc_dev_ps_set_tickps_cmd(WHC_CMD_TICKPS_R);
 #endif
@@ -550,7 +554,7 @@ void whc_usb_dev_init(void)
 		RTK_LOGE(TAG_WLAN_INIC, "USB whc init fail!\n");
 	}
 
-#if defined (CONFIG_AMEBAGREEN2)
+#ifndef CONFIG_AMEBADPLUS
 	usbd_pm_enable();
 	SOCPS_SetAPWakeEvent(WAKE_SRC_USB, ENABLE);
 #endif

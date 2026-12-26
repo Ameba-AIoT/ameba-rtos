@@ -13,9 +13,10 @@
 #endif
 
 static const char *const TAG = "BOOT";
-static Certificate_TypeDef Cert[2]; //Certificate of SlotA & SlotB
-static Manifest_TypeDef Manifest[2]; //Manifest of SlotA & SlotB
-u8 Signature[2][SIGN_MAX_LEN];
+/* Point to the stack of BOOT_OTA_IMG2(), valid only until it returns */
+static Certificate_TypeDef *Cert; //Certificate of SlotA & SlotB
+static Manifest_TypeDef *Manifest; //Manifest of SlotA & SlotB
+u8(*Signature)[SIGN_MAX_LEN];
 s64 Ver[2] = {0};  //32-bit full version
 
 //static SubImgInfo_TypeDef SubImgInfo[12]; //store sub image addr and length
@@ -439,8 +440,10 @@ u8 BOOT_OTA_LoadIMG2(u8 ImgIndex)
 		/* This Function Must be Called in order to Config Index */
 		Cnt = BOOT_LoadDSPImg_FromImg2(SubImgInfo, Index, OTA_Region[IMG_IMG2][ImgIndex]);
 		Index += Cnt;
-	} else {
-		BOOT_LoadDSP_SetCert(&Cert[ImgIndex]);
+	} else if ((SecureBootEn == ENABLE) && Boot_DSP_Enable) {
+		/* A standalone DSP image is loaded after the certificate is gone, so it cannot be verified */
+		RTK_LOGE(TAG, "Secure boot: standalone DSP image not supported, DSP off\n");
+		Boot_DSP_Enable = DISABLE;
 	}
 
 	assert_param(Index <= sizeof(SubImgInfo) / sizeof(SubImgInfo_TypeDef));
@@ -467,6 +470,16 @@ u8 BOOT_OTA_IMG2(void)
 	u8 ImgIndex = 0;
 	u8 ret, i;
 	u32 version;
+	Certificate_TypeDef CertBuf[2];
+	Manifest_TypeDef ManifestBuf[2];
+	u8 SignatureBuf[2][SIGN_MAX_LEN];
+
+	_memset(CertBuf, 0, sizeof(CertBuf));
+	_memset(ManifestBuf, 0, sizeof(ManifestBuf));
+	_memset(SignatureBuf, 0, sizeof(SignatureBuf));
+	Cert = CertBuf;
+	Manifest = ManifestBuf;
+	Signature = SignatureBuf;
 
 	/* step 1: init OTA region */
 	BOOT_OTA_Region_Init();

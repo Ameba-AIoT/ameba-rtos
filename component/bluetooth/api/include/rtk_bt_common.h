@@ -259,6 +259,7 @@ typedef enum {
 	RTK_BT_LE_GP_MESH_DFU_STANDALONE_UPDATER_MODEL,                    /*!< LE Mesh DFU standalone updater model group. */
 	RTK_BT_LE_GP_MESH_DFU_DISTRIBUTOR_MODEL,                           /*!< LE Mesh DFU distributor model group. */
 	RTK_BT_LE_GP_MESH_DFU_TARGET_MODEL,                                /*!< LE Mesh DFU target model group. */
+	RTK_BT_LE_GP_CS,                                                   /*!< LE Channel Sounding group. */
 	RTK_BT_LE_GP_MAX,                                                  /*!< Reserved. */
 } rtk_bt_le_group_t;
 
@@ -430,6 +431,14 @@ typedef enum {
 	RTK_BT_LE_GAP_EVT_COC_DISCONNECT_IND,            /*!< Indicate LE COC disconnection completed, with msg @ref rtk_bt_le_coc_conn_state_ind_t. */
 	RTK_BT_LE_GAP_EVT_COC_SEND_DATA_RESULT_IND,      /*!< Indicate LE COC send data result, with msg @ref rtk_bt_le_coc_send_data_res_ind_t. */
 	RTK_BT_LE_GAP_EVT_COC_RECEIVE_DATA_IND,          /*!< Indicate LE COC data received, with msg @ref rtk_bt_le_coc_receive_data_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_SECURITY_ENABLE_IND,        /*!< Indicate CS security enabled, with msg @ref rtk_bt_le_cs_security_enable_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_CONFIG_COMPLETE_IND,        /*!< Indicate CS config create/remove complete, with msg @ref rtk_bt_le_cs_config_complete_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_PROCEDURE_ENABLE_IND,       /*!< Indicate CS procedure enable complete, with msg @ref rtk_bt_le_cs_proc_enable_complete_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_REMOTE_CAPS_IND,            /*!< Indicate CS remote capabilities (v1 event), with msg @ref rtk_bt_le_cs_read_remote_caps_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_REMOTE_CAPS_V2_IND,         /*!< Indicate CS remote capabilities (v2 event), with msg @ref rtk_bt_le_cs_read_remote_caps_v2_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_REMOTE_FAE_IND,             /*!< Indicate CS remote FAE table, with msg @ref rtk_bt_le_cs_read_remote_fae_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_SUBEVENT_RESULT_IND,        /*!< Indicate CS subevent result, with msg @ref rtk_bt_le_cs_subevent_result_ind_t. */
+	RTK_BT_LE_GAP_EVT_CS_TEST_END_IND,               /*!< Indicate CS test end, with no msg data. */
 	RTK_BT_LE_GAP_EVT_MAX,                           /*!< Reserved. */
 } rtk_bt_le_gap_evt_t;
 
@@ -503,6 +512,32 @@ typedef enum {
 	RTK_BT_GATTC_EVT_GATT_SERVICE_INFO_IND,      /*!< Indicate the GATT service information of the remote server, with msg rtk_bt_gattc_gatt_service_info_ind_t. */
 	RTK_BT_GATTC_EVT_MAX,                        /*!< Reserved. */
 } rtk_bt_gattc_evt_t;
+
+/**
+ * @typedef   rtk_bt_le_cs_act_t
+ * @brief     Bluetooth LE Channel Sounding management action.
+ */
+typedef enum {
+	RTK_BT_LE_CS_ACT_REG_SUBEVENT_CB = 1,       /*!< Register the subevent result callback. */
+	RTK_BT_LE_CS_ACT_READ_LOCAL_CAPS,           /*!< Read the local capabilities (v1 command). */
+	RTK_BT_LE_CS_ACT_READ_LOCAL_CAPS_V2,        /*!< Read the local capabilities (v2 command). */
+	RTK_BT_LE_CS_ACT_READ_REMOTE_CAPS,          /*!< Read the remote capabilities (triggers LLCP). */
+	RTK_BT_LE_CS_ACT_WRITE_CACHED_REMOTE_CAPS,  /*!< Write the cached remote capabilities (v1 command). */
+	RTK_BT_LE_CS_ACT_WRITE_CACHED_REMOTE_CAPS_V2, /*!< Write the cached remote capabilities (v2 command). */
+	RTK_BT_LE_CS_ACT_SECURITY_ENABLE,           /*!< Enable CS security (triggers LLCP). */
+	RTK_BT_LE_CS_ACT_SET_DEFAULT_SETTINGS,      /*!< Set the default settings. */
+	RTK_BT_LE_CS_ACT_CREATE_CONFIG,             /*!< Create a CS configuration (triggers LLCP). */
+	RTK_BT_LE_CS_ACT_REMOVE_CONFIG,             /*!< Remove a CS configuration. */
+	RTK_BT_LE_CS_ACT_SET_CHANNEL_CLASSIFICATION,/*!< Set the channel classification. */
+	RTK_BT_LE_CS_ACT_SET_PROCEDURE_PARAMETERS,  /*!< Set the procedure parameters. */
+	RTK_BT_LE_CS_ACT_PROCEDURE_ENABLE,          /*!< Enable or disable the procedure. */
+	RTK_BT_LE_CS_ACT_READ_REMOTE_FAE,           /*!< Read the remote FAE table (triggers LLCP). */
+	RTK_BT_LE_CS_ACT_WRITE_CACHED_REMOTE_FAE,   /*!< Write the cached remote FAE table. */
+	RTK_BT_LE_CS_ACT_REG_TEST_END_CB,           /*!< Register the CS Test end callback. */
+	RTK_BT_LE_CS_ACT_START_TEST,                /*!< Start the CS Test. */
+	RTK_BT_LE_CS_ACT_STOP_TEST,                 /*!< Stop the CS Test. */
+	RTK_BT_LE_CS_ACT_MAX
+} rtk_bt_le_cs_act_t;
 
 /**
  * @typedef   rtk_bt_le_iso_act_t

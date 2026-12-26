@@ -4,7 +4,7 @@ import logging
 import json5
 import json
 from utility import *
-from ameba_soc_utils import SocManager
+from ameba_soc_utils import SocManager, read_kconfig
 
 class Context(ABC):
     manifest_file:str
@@ -16,6 +16,7 @@ class Context(ABC):
 
     def __init__(self, args, object) -> None:
         self.args = args
+        self.kconfig = read_kconfig(args.kconfig) if args.kconfig else {}
         self.logger = create_logger("imagetool", getattr(logging, args.log_level.upper()))
 
         self.image_folder_name = 'image_mp' if args.mp == 'y' else 'image'

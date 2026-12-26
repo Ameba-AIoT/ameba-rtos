@@ -494,6 +494,30 @@ void notify_tx_power_report(struct bt_conn *conn,
 void notify_path_loss_threshold_report(struct bt_conn *conn,
 				       struct bt_conn_le_path_loss_threshold_report report);
 
+#if defined(CONFIG_BT_CHANNEL_SOUNDING)
+void bt_conn_notify_remote_cs_capabilities(struct bt_conn *conn, uint8_t status,
+					   struct bt_conn_le_cs_capabilities *params);
+
+void bt_conn_notify_remote_cs_capabilities_v2(struct bt_conn *conn, uint8_t status,
+					      struct bt_conn_le_cs_capabilities_v2 *params);
+
+void bt_conn_notify_remote_cs_fae_table(struct bt_conn *conn, uint8_t status,
+					struct bt_conn_le_cs_fae_table *params);
+
+void bt_conn_notify_cs_config_created(struct bt_conn *conn, uint8_t status,
+				      struct bt_conn_le_cs_config *params);
+
+void bt_conn_notify_cs_config_removed(struct bt_conn *conn, uint8_t status, uint8_t config_id);
+
+void bt_conn_notify_cs_subevent_result(struct bt_conn *conn,
+				       struct bt_conn_le_cs_subevent_result *result);
+
+void bt_conn_notify_cs_security_enable_available(struct bt_conn *conn, uint8_t status);
+
+void bt_conn_notify_cs_procedure_enable_available(struct bt_conn *conn, uint8_t status,
+					struct bt_conn_le_cs_procedure_enable_complete *params);
+#endif /* CONFIG_BT_CHANNEL_SOUNDING */
+
 #if defined(CONFIG_BT_SMP)
 /* If role specific LTK is present */
 bool bt_conn_ltk_present(const struct bt_conn *conn);
