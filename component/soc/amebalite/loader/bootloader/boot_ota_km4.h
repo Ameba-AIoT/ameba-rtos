@@ -18,7 +18,8 @@ extern "C" {
 
 #define SAMEVERSION		2
 
-extern u8 Signature[2][SIGN_MAX_LEN];
+extern u8(*Signature)[SIGN_MAX_LEN];
+extern u8 SecureBootEn;
 
 // IMG Type
 typedef enum _IMG_TYPE_ {

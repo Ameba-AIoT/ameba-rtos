@@ -28,6 +28,9 @@ SENSE = 0x07
 # SENSE response payload: SENSE, opcode, status, data (4B), as SENSE_RESPONSE_PAYLOAD_LEN of floader
 SENSE_RESPONSE_PAYLOAD_LEN = 7
 NEXTOP = 0x08
+# SHA-256 of flash/RAM data, since CmdSetVersion 2.3
+HASH = 0x09
+HASH_DIGEST_SIZE = 32
 
 FS_ERASE = 0xA0
 FS_RDSTS = 0x21
@@ -704,6 +707,28 @@ class FloaderHandler(object):
             self.logger.error(f"CHKSM fail: {ret}")
 
         return ret, chk_rest
+
+    def hash(self, mem_type, start_addr, end_addr, size, timeout):
+        """SHA-256 of size bytes from start_addr, calculated by the flashloader (CmdSetVersion 2.3).
+        Same request as CHKSM: NAND skips the bad blocks in [start_addr, end_addr). size need not
+        be page aligned. Returns (ret, digest), digest is None on failure."""
+        request_data = [HASH, mem_type & 0xFF]
+        request_data.extend(list(start_addr.to_bytes(4, byteorder='little')))
+        request_data.extend(list(end_addr.to_bytes(4, byteorder='little')))
+        request_data.extend(list(size.to_bytes(4, byteorder='little')))
+
+        self.logger.debug(f"HASH: start={hex(start_addr)}, end={hex(end_addr)}, size={size}, mem_type={mem_type}")
+        request_bytes = bytearray(request_data)
+        ret, resp = self.send_request(request_bytes, len(request_bytes), timeout)
+        if ret != ErrType.OK:
+            self.logger.error(f"HASH fail: {ret}")
+            return ret, None
+        if resp[0] != HASH or len(resp) < 1 + HASH_DIGEST_SIZE:
+            self.logger.debug(f"HASH: unexpected response {resp[0]:#04x}, length {len(resp)}")
+            return ErrType.SYS_PROTO, None
+        digest = bytes(resp[1:1 + HASH_DIGEST_SIZE])
+        self.logger.debug(f"HASH: result={digest.hex()}")
+        return ErrType.OK, digest
 
     def erase_flash(self, mem_type, start_addr, end_addr, size, timeout, sense=False, force=False):
         self.logger.debug(f"Erase flash: start_addr={hex(start_addr)}, end_addr={hex(end_addr)} size={size}")

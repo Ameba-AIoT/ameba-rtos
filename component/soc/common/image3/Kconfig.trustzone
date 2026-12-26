@@ -1,8 +1,6 @@
 # Common TrustZone Kconfig for Ameba SoCs
 # This file provides unified TrustZone configuration across different ICs
 
-menu "CONFIG TrustZone"
-
 config TRUSTZONE
     bool "Enable TrustZone"
 config TRUSTZONE_EN
@@ -37,5 +35,3 @@ if TRUSTZONE
             Leave disabled for all other examples to keep image3 smaller.
 
 endif
-
-endmenu

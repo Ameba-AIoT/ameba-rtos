@@ -45,6 +45,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ameba_soc_utils import read_kconfig
+
 KBYTES = 1024
 
 # LSP name -> (layout for lsp_modify.py, relative dir under <sdk>/project glob)
@@ -58,25 +60,6 @@ LSPS = {
 def die(msg):
     print("dsp_layout_sync: " + msg, file=sys.stderr)
     sys.exit(1)
-
-
-def read_config(config_path):
-    """Parse a Kconfig .config into {CONFIG_X: value}. `y` kept, quotes stripped,
-    `# ... is not set` omitted."""
-    cfg = {}
-    try:
-        for line in Path(config_path).read_text().splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            v = v.strip().strip('"')
-            cfg[k.strip()] = v
-    except OSError as e:
-        die("cannot read .config %s: %s" % (config_path, e))
-    return cfg
 
 
 def _isint(v):
@@ -396,7 +379,10 @@ def main():
     if not ld.exists():
         die("ameba_layout.ld not found: %s" % ld)
 
-    cfg = read_config(config)
+    try:
+        cfg = read_kconfig(config)
+    except OSError as e:
+        die("cannot read .config %s: %s" % (config, e))
 
     # DSP SDK root: explicit --dsp-sdk wins; otherwise derive from
     # CONFIG_DSP_SDK_IMAGE_DIR (the SDK image dir = <sdk>/project/image, so the

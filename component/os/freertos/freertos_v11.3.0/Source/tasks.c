@@ -44,6 +44,11 @@
 #include "timers.h"
 #include "stack_macros.h"
 
+#ifdef CONFIG_HEAP_TRACE    /* Realtek add, same as v10.4.3: per-task heap usage, defined by the heap port */
+#include "task_heap_info.h"
+extern task_heap_info_t heap_task_info[];
+#endif
+
 /* The default definitions are only available for non-MPU ports. The
  * reason is that the stack alignment requirements vary for different
  * architectures.*/
@@ -6658,6 +6663,25 @@ static void prvCheckTasksWaitingTermination( void )
          * above the vPortFree() calls.  The call is also used by ports/demos that
          * want to allocate and clean RAM statically. */
         portCLEAN_UP_TCB( pxTCB );
+
+        #ifdef CONFIG_HEAP_TRACE
+        {
+            /* Realtek add, same as v10.4.3: done once here, before the TCB is freed, instead of in each free branch.
+             * The slot is kept for the "Deleted Task" report, but a later task reusing this TCB address must not inherit it. */
+            for( int i = 0; i < CONFIG_HEAP_TRACE_MAX_TASK_NUMBER; i++ )
+            {
+                if( ( heap_task_info[ i ].TaskHandle == pxTCB ) && ( heap_task_info[ i ].isExist == pdTRUE ) )
+                {
+                    heap_task_info[ i ].isExist = pdFALSE;
+
+                    if( heap_task_info[ i ].heap_size == 0 )
+                    {
+                        heap_task_info[ i ].TaskHandle = NULL;
+                    }
+                }
+            }
+        }
+        #endif
 
         #if ( configUSE_C_RUNTIME_TLS_SUPPORT == 1 )
         {

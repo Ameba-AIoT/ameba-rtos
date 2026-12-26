@@ -55,6 +55,13 @@
 
 #include "tlsf.h"
 
+#ifdef CONFIG_BUILD_ROM
+/* ROM core: no OS and no heap debug options, the RAM core is used when one is enabled */
+#undef CONFIG_HEAP_TRACE
+#undef CONFIG_HEAP_PROTECTOR
+#define tlsf_assert(expr)	assert_param(expr)
+#endif
+
 #ifndef CONFIG_HEAP_PROTECTOR
 #define CONFIG_HEAP_PROTECTOR 0
 #endif

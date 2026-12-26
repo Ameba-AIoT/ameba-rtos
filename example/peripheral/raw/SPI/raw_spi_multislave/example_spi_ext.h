@@ -122,16 +122,16 @@
 #define SPI_GPIO_CS1 _PF_3
 
 #if SPI_IS_AS_MASTER
-#define SPI_MOSI  _PF_6
-#define SPI_MISO  _PF_5
-#define SPI_SCLK  _PF_4
-#define SPI_CS    _PF_7
+#define SPI_MOSI  _PF_12
+#define SPI_MISO  _PF_11
+#define SPI_SCLK  _PF_10
+#define SPI_CS    _PF_13
 
 #else
-#define SPI_MOSI  _PC_8
+#define SPI_MOSI  _PE_8
 #define SPI_MISO  _PE_7
-#define SPI_SCLK  _PC_6
-#define SPI_CS    _PC_9
+#define SPI_SCLK  _PE_6
+#define SPI_CS    _PE_9
 
 #endif
 

@@ -635,6 +635,21 @@ void bt_hci_le_df_cte_req_failed(struct net_buf *buf);
 void bt_hci_le_per_adv_subevent_data_request(struct net_buf *buf);
 void bt_hci_le_per_adv_response_report(struct net_buf *buf);
 
+#if defined(CONFIG_BT_CHANNEL_SOUNDING)
+/* CS LE Meta event handlers (cs.c) */
+void bt_hci_le_cs_read_remote_supported_capabilities_complete(struct net_buf *buf);
+void bt_hci_le_cs_read_remote_supported_capabilities_complete_v2(struct net_buf *buf);
+void bt_hci_le_cs_read_remote_fae_table_complete(struct net_buf *buf);
+void bt_hci_le_cs_security_enable_complete(struct net_buf *buf);
+void bt_hci_le_cs_config_complete_event(struct net_buf *buf);
+void bt_hci_le_cs_procedure_enable_complete(struct net_buf *buf);
+void bt_hci_le_cs_subevent_result(struct net_buf *buf);
+void bt_hci_le_cs_subevent_result_continue(struct net_buf *buf);
+#if defined(CONFIG_BT_CHANNEL_SOUNDING_TEST)
+void bt_hci_le_cs_test_end_complete(struct net_buf *buf);
+#endif
+#endif /* CONFIG_BT_CHANNEL_SOUNDING */
+
 void bt_tx_irq_raise(void);
 
 #if ZEPHYR_RTK_PATCH

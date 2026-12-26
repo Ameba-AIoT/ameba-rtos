@@ -16,6 +16,8 @@
 /* #include "settings/settings_file.h" */ 
 #include <zephyr/kernel.h>
 
+#if defined(CONFIG_BT_SETTINGS)
+
 extern struct k_mutex settings_lock;
 
 bool settings_subsys_initialized;
@@ -45,3 +47,5 @@ int settings_subsys_init(void)
 
 	return err;
 }
+
+#endif /* CONFIG_BT_SETTINGS */

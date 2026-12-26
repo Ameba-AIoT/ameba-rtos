@@ -38,13 +38,19 @@ set(private_compile_options)         #private compile_options
 #NOTE: User defined section, add your private build configures here
 # You may use if-else condition to set these predefined variable
 ameba_list_append(private_sources gcc_wrap.c)
+# image3 has no OS: gcc_wrap prints through ROM DiagVprintf instead of vprintf/rtos_*
+if(${c_CURRENT_IMAGE_TYPE} STREQUAL "image3")
+    ameba_list_append(private_definitions CONFIG_LIBC_WRAP_NO_OS)
+endif()
 
 # image3 uses secure_heap.c instead
 if(CONFIG_TLSF_HEAP AND ${c_CURRENT_IMAGE_TYPE} STREQUAL "image2")
-    ameba_list_append(private_sources
-        port_tlsf.c
-        tlsf.c
-    )
+    ameba_list_append(private_sources port_tlsf.c)
+    # CONFIG_TLSF_USE_ROM: use the TLSF core in ROM, otherwise the RAM core is built and takes the place of the ROM one (the ROM
+    # symbols are PROVIDE)
+    if(NOT CONFIG_TLSF_USE_ROM)
+        ameba_list_append(private_sources tlsf.c)
+    endif()
 endif()
 
 if(CONFIG_TLSF_HEAP AND CONFIG_HEAP_TRACE AND ${c_CURRENT_IMAGE_TYPE} STREQUAL "image2")

@@ -342,7 +342,6 @@
 
   // os / rom / helpers (km4ns): small helpers called from the paths above
   { func: "rtos_mem_zmalloc",                        section: ".flash.only.text", core: "km4ns" },
-  { func: "CPU_InInterrupt",                         section: ".flash.only.text", core: "km4ns" },
   { func: "xPortGetCriticalState",                   section: ".flash.only.text", core: "km4ns" },
   { func: "pmu_yield_os_check",                      section: ".flash.only.text", core: "km4ns" },
   { func: "ATOMIC_DEC_AND_TEST",                     section: ".flash.only.text", core: "km4ns" },

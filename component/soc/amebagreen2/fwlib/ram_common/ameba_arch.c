@@ -117,17 +117,6 @@ void CPU_ClkSrcSet(u32 Source)
 }
 
 /**
-  * @brief  Get CPU interrupt status.
-  * @return CPU interrupt status 0/1
-  */
-u32 CPU_InInterrupt(void)
-{
-
-	return __get_IPSR() != 0;
-
-}
-
-/**
  * Disable IRQ Interrupts and Save Previous Status
  *
  * @param  none

@@ -169,6 +169,102 @@ int atcmd_bt_central(int argc, char *argv[])
 	return 0;
 }
 
+#if defined(CONFIG_BT_CS_CENTRAL) && CONFIG_BT_CS_CENTRAL
+int ble_cs_central_main(uint8_t enable);
+static void ble_cs_central_task_entry(void *param)
+{
+	bt_atcmd_demo_task_param_t *p = (bt_atcmd_demo_task_param_t *)param;
+	p->ret = ble_cs_central_main(p->enable);
+	osif_sem_give(p->sem_handle);
+	osif_task_delete(NULL);
+}
+
+int atcmd_bt_cs_central(int argc, char *argv[])
+{
+	(void)argc;
+	uint8_t op;
+	void *task_handle = NULL;
+	void *sem_handle = NULL;
+	bt_atcmd_demo_task_param_t task_param = {0};
+	char *action[] = {"disable", "enable"};
+
+	if ((op = (uint8_t)str_to_int(argv[0])) > 1) {
+		BT_LOGE("Error: wrong value (%d) for cs central example!\r\n", op);
+		return -1;
+	}
+
+	if (!osif_sem_create(&sem_handle, 0, 1)) {
+		BT_LOGE("Error: create sem failed!\r\n");
+		return -1;
+	}
+	task_param.enable = op;
+	task_param.sem_handle = sem_handle;
+	if (!osif_task_create(&task_handle, "bt_cs_central_task", ble_cs_central_task_entry,
+						  &task_param, BT_ATCMD_TASK_STACK_SIZE, BT_ATCMD_TASK_PRIORITY)) {
+		BT_LOGE("Error: create task failed!\r\n");
+		osif_sem_delete(sem_handle);
+		return -1;
+	}
+	osif_sem_take(sem_handle, BT_TIMEOUT_FOREVER);
+	osif_sem_delete(sem_handle);
+	if (task_param.ret != 0) {
+		BT_LOGE("cs central example failed!\r\n");
+		return -1;
+	}
+
+	BT_LOGA("cs central example %s OK!\r\n", action[op]);
+	return 0;
+}
+#endif
+
+#if defined(CONFIG_BT_CS_PERIPHERAL) && CONFIG_BT_CS_PERIPHERAL
+int ble_cs_peripheral_main(uint8_t enable);
+static void ble_cs_peripheral_task_entry(void *param)
+{
+	bt_atcmd_demo_task_param_t *p = (bt_atcmd_demo_task_param_t *)param;
+	p->ret = ble_cs_peripheral_main(p->enable);
+	osif_sem_give(p->sem_handle);
+	osif_task_delete(NULL);
+}
+
+int atcmd_bt_cs_peripheral(int argc, char *argv[])
+{
+	(void)argc;
+	uint8_t op;
+	void *task_handle = NULL;
+	void *sem_handle = NULL;
+	bt_atcmd_demo_task_param_t task_param = {0};
+	char *action[] = {"disable", "enable"};
+
+	if ((op = (uint8_t)str_to_int(argv[0])) > 1) {
+		BT_LOGE("Error: wrong value (%d) for cs peripheral example!\r\n", op);
+		return -1;
+	}
+
+	if (!osif_sem_create(&sem_handle, 0, 1)) {
+		BT_LOGE("Error: create sem failed!\r\n");
+		return -1;
+	}
+	task_param.enable = op;
+	task_param.sem_handle = sem_handle;
+	if (!osif_task_create(&task_handle, "bt_cs_peripheral_task", ble_cs_peripheral_task_entry,
+						  &task_param, BT_ATCMD_TASK_STACK_SIZE, BT_ATCMD_TASK_PRIORITY)) {
+		BT_LOGE("Error: create task failed!\r\n");
+		osif_sem_delete(sem_handle);
+		return -1;
+	}
+	osif_sem_take(sem_handle, BT_TIMEOUT_FOREVER);
+	osif_sem_delete(sem_handle);
+	if (task_param.ret != 0) {
+		BT_LOGE("cs peripheral example failed!\r\n");
+		return -1;
+	}
+
+	BT_LOGA("cs peripheral example %s OK!\r\n", action[op]);
+	return 0;
+}
+#endif
+
 int hogp_gamepad_main(uint8_t enable);
 static void hogp_gamepad_task_entry(void *param)
 {
@@ -2162,6 +2258,76 @@ int atcmd_bt_hogp_ull(int argc, char *argv[])
 	return atcmd_bt_hogp_ull_cmd(argc, argv);
 }
 
+#if 0 /* TEST ONLY (PART 3 of the CS test plan): inject the payload that the virtual HCI
+       * acknowledgement returns, so the event -> host parse -> AT print path can be verified.
+       *   AT+BTDEMO=csinject,<opcode_hex>[,<hex payload>]
+       * Remove together with the other TEST ONLY blocks. */
+extern void sdn_host_test_set_inject(uint16_t opcode, const uint8_t *data, uint16_t len);
+extern void sdn_host_test_set_extra_le_meta(uint8_t subevent, uint16_t offset, const uint8_t *data, uint16_t len);
+
+/* TEST ONLY (PART 3): AT+BTDEMO=cslemeta,<subevent_hex>,<hex payload>
+ * Push an extra LE Meta subevent (0x31 / 0x32 CS subevent results) after the virtual
+ * Command Complete, to verify the subevent result -> callback path. */
+int atcmd_bt_cslemeta(int argc, char *argv[])
+{
+	uint8_t subevent;
+	uint8_t payload[256];
+	uint16_t offset = 0;
+	int len = 0;
+
+	if (argc < 1) {
+		BT_LOGE("cslemeta: missing subevent\r\n");
+		return -1;
+	}
+
+	subevent = (uint8_t)str_to_int(argv[0]);
+
+	if (argc >= 2) {
+		len = (int)(strlen(argv[1]) / 2);
+		if ((len <= 0) || (len > (int)sizeof(payload)) ||
+			(hexdata_str_to_array(argv[1], payload, (uint32_t)len) == false)) {
+			BT_LOGE("cslemeta: invalid hex payload\r\n");
+			return -1;
+		}
+	}
+
+	if (argc >= 3) {
+		offset = (uint16_t)str_to_int(argv[2]);
+	}
+
+	sdn_host_test_set_extra_le_meta(subevent, offset, payload, (uint16_t)len);
+	BT_LOGA("cslemeta: subevent 0x%02x, offset %d, %d bytes\r\n", subevent, offset, len);
+	return 0;
+}
+
+int atcmd_bt_csinject(int argc, char *argv[])
+{
+	uint16_t opcode;
+	uint8_t payload[80];
+	int len = 0;
+
+	if (argc < 1) {
+		BT_LOGE("csinject: missing opcode\r\n");
+		return -1;
+	}
+
+	opcode = (uint16_t)str_to_int(argv[0]);
+
+	if (argc >= 2) {
+		len = (int)(strlen(argv[1]) / 2);
+		if ((len <= 0) || (len > (int)sizeof(payload)) ||
+			(hexdata_str_to_array(argv[1], payload, (uint32_t)len) == false)) {
+			BT_LOGE("csinject: invalid hex payload\r\n");
+			return -1;
+		}
+	}
+
+	sdn_host_test_set_inject(opcode, payload, (uint16_t)len);
+	BT_LOGA("csinject: opcode 0x%04x, payload %d bytes\r\n", opcode, len);
+	return 0;
+}
+#endif /* TEST ONLY */
+
 static const cmd_table_t example_table[] = {
 #if defined(CONFIG_BT_AUDIO_MP_TEST) && CONFIG_BT_AUDIO_MP_TEST
 	{"bt_audio_mp_test", atcmd_bt_audio_mp_test,    2, 2},
@@ -2174,6 +2340,16 @@ static const cmd_table_t example_table[] = {
 #endif
 #if defined(CONFIG_BT_CENTRAL) && CONFIG_BT_CENTRAL
 	{"central",          atcmd_bt_central,          2, 2},
+#endif
+#if defined(CONFIG_BT_CS_CENTRAL) && CONFIG_BT_CS_CENTRAL
+#if 0 /* TEST ONLY (PART 3): see atcmd_bt_csinject() above */
+	{"csinject",         atcmd_bt_csinject,         2, 3},
+	{"cslemeta",         atcmd_bt_cslemeta,         3, 4},
+#endif
+	{"cs_central",       atcmd_bt_cs_central,       2, 2},
+#endif
+#if defined(CONFIG_BT_CS_PERIPHERAL) && CONFIG_BT_CS_PERIPHERAL
+	{"cs_peripheral",    atcmd_bt_cs_peripheral,    2, 2},
 #endif
 #if defined(CONFIG_BT_SCATTERNET) && CONFIG_BT_SCATTERNET
 	{"scatternet",       atcmd_bt_scatternet,       2, 2},

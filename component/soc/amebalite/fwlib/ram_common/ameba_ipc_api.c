@@ -50,7 +50,7 @@ u32 IPC_wait_idle_NonOS(IPC_TypeDef *IPCx, u32 IPC_ChNum)
   */
 u32 IPC_wait_idle(IPC_TypeDef *IPCx, u32 IPC_ChNum)
 {
-	if (CPU_InInterrupt() || (IPC_IrqHandler[IPC_ChNum] == NULL)) {
+	if (rtos_critical_is_in_interrupt() || (IPC_IrqHandler[IPC_ChNum] == NULL)) {
 	} else {
 #ifdef CONFIG_KERNEL
 		/* Avoid muiti-task use same channel */

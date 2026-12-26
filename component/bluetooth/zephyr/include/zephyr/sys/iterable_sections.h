@@ -250,6 +250,16 @@ extern "C" {
 /**
  * @brief Iterate over a specified iterable section (alternate) for __in_section is not supported.
  */
+#if ZEPHYR_RTK_PATCH
+/* Rewrite this macro to avoid -Warray-bounds error when struct array is empty. */
+#define STRUCT_SECTION_FOREACH_ALTERNATE_NO_SECTION(struct_type, iterator)                          \
+	extern STRUCT_ARRAY_DECLARE(struct_type);                                                    \
+	extern STRUCT_ARRAY_SIZE_DECLARE(struct_type);                                               \
+	for (struct struct_type **_##struct_type##_pp = STRUCT_ARRAY(struct_type), *iterator;        \
+			_##struct_type##_pp < STRUCT_ARRAY(struct_type) + STRUCT_ARRAY_SIZE(struct_type) &&     \
+			((iterator = *_##struct_type##_pp), 1);                                                 \
+			_##struct_type##_pp++)
+#else
 #define STRUCT_SECTION_FOREACH_ALTERNATE_NO_SECTION(struct_type, iterator)                          \
 	extern STRUCT_ARRAY_DECLARE(struct_type);                             \
 	extern STRUCT_ARRAY_SIZE_DECLARE(struct_type);                             \
@@ -257,6 +267,7 @@ extern "C" {
 	for (struct struct_type *iterator = STRUCT_ARRAY(struct_type)[_##struct_type##_idx];                  \
 		     _##struct_type##_idx < STRUCT_ARRAY_SIZE(struct_type);                       \
 	     iterator = STRUCT_ARRAY(struct_type)[++_##struct_type##_idx])
+#endif
 
 /**
  * @brief Iterate over a specified iterable section (alternate).

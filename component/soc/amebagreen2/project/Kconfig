@@ -57,7 +57,7 @@ config SUPPORT_WIFI_TRX_SRAM
 
 #---------- FEATURE LIST END-------------#
 
-rsource "../../../soc/common/image3/Kconfig.trustzone"
+rsource "Kconfig.security"
 
 rsource "../../../soc/Kconfig"
 

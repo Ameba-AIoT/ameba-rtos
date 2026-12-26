@@ -14,6 +14,9 @@
 #include <rtk_bt_gap.h>
 #include <rtk_bt_common.h>
 #include <rtk_bt_le_gap.h>
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+#include <rtk_bt_le_cs.h>
+#endif
 #include <zephyr_stack_config.h>
 #include <bt_api_config.h>
 
@@ -46,7 +49,7 @@
 bool rtk_ble_mesh_scan_enable_flag = false;
 #endif
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 static bool privacy_whitelist = false;
 static bool privacy_irk_app_cfg = false;
 static uint8_t privacy_irk[RTK_BT_LE_GAP_IRK_LEN];
@@ -64,8 +67,10 @@ static uint16_t bt_stack_le_conn_handle[CONFIG_BT_MAX_CONN] = {0};
  * Stored as adv_handle + 1, 0 means none. */
 static uint8_t bt_stack_le_conn_adv_handle[CONFIG_BT_MAX_CONN] = {0};
 #endif
+#if defined(CONFIG_BT_SMP)
 static rtk_bt_le_security_param_t le_sec_param;
 static bool le_sec_param_valid = false;
+#endif
 static uint8_t legacy_ad_buf[BT_ZEPHYR_LEGACY_ADV_MAX_LEN];
 static uint8_t legacy_sd_buf[BT_ZEPHYR_LEGACY_ADV_MAX_LEN];
 static bt_zephyr_adv_data legacy_ad;
@@ -473,6 +478,254 @@ static void bt_zephyr_conn_tx_power_report_callback(struct bt_conn *conn, const 
 }
 #endif
 
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+/* ============================ CS callbacks ============================ */
+/* Host CS completion events -> RTK_BT_LE_GAP_EVT_CS_* events.
+ * The capability structure conversion reuses cs_caps_from_host() and cs_caps_v2_from_host() from zephyr_stack_le_cs.c. */
+
+extern void cs_caps_from_host(const struct bt_conn_le_cs_capabilities *src, rtk_bt_le_cs_caps_t *dst);
+extern void cs_caps_v2_from_host(const struct bt_conn_le_cs_capabilities_v2 *src, rtk_bt_le_cs_caps_v2_t *dst);
+extern void bt_zephyr_cs_host_subevent_cb(struct bt_conn *conn, struct bt_conn_le_cs_subevent_result *p_host_result);
+
+/* Read Remote Supported Capabilities Complete (v1 event) */
+static void bt_zephyr_cs_remote_caps_complete(struct bt_conn *conn, uint8_t status,
+											  struct bt_conn_le_cs_capabilities *params)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_read_remote_caps_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_REMOTE_CAPS_IND,
+								sizeof(rtk_bt_le_cs_read_remote_caps_ind_t));
+	p_ind = (rtk_bt_le_cs_read_remote_caps_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	if (status == BT_HCI_ERR_SUCCESS && params != NULL) {
+		cs_caps_from_host(params, &p_ind->caps);
+	}
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Read Remote Supported Capabilities Complete (v2 event) */
+static void bt_zephyr_cs_remote_caps_v2_complete(struct bt_conn *conn, uint8_t status,
+												 struct bt_conn_le_cs_capabilities_v2 *params)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_read_remote_caps_v2_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_REMOTE_CAPS_V2_IND,
+								sizeof(rtk_bt_le_cs_read_remote_caps_v2_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_read_remote_caps_v2_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	if (status == BT_HCI_ERR_SUCCESS && params != NULL) {
+		cs_caps_v2_from_host(params, &p_ind->caps);
+	}
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Read Remote FAE Table Complete */
+static void bt_zephyr_cs_remote_fae_complete(struct bt_conn *conn, uint8_t status,
+											 struct bt_conn_le_cs_fae_table *params)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_read_remote_fae_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_REMOTE_FAE_IND,
+								sizeof(rtk_bt_le_cs_read_remote_fae_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_read_remote_fae_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	if (status == BT_HCI_ERR_SUCCESS && params != NULL && params->remote_fae_table != NULL) {
+		memcpy(p_ind->remote_fae_table, params->remote_fae_table, RTK_BT_LE_CS_FAE_TABLE_LEN);
+	}
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Host struct bt_conn_le_cs_config -> API rtk_bt_le_cs_config_t.
+ * The host merges main mode and sub mode into one enum; split it back into two fields. */
+static void cs_config_from_host(const struct bt_conn_le_cs_config *src,
+								rtk_bt_le_cs_config_t *dst)
+{
+	memset(dst, 0, sizeof(*dst));
+	dst->id = src->id;
+
+	/* The host mode is a packed encoding: bits 0-3 = main mode, bits 4-7 = sub mode.
+	 * The API splits it into two independent enum fields; a sub mode of 0 encodes the 0xFF
+	 * (unused) value of the specification. */
+	dst->main_mode = (uint8_t)BT_CONN_LE_CS_MODE_MAIN_MODE_PART(src->mode);
+	dst->sub_mode = (uint8_t)BT_CONN_LE_CS_MODE_SUB_MODE_PART(src->mode);
+	if (dst->sub_mode == 0) {
+		dst->sub_mode = RTK_BT_LE_CS_SUB_MODE_UNUSED;
+	}
+
+	dst->min_main_mode_steps = src->min_main_mode_steps;
+	dst->max_main_mode_steps = src->max_main_mode_steps;
+	dst->main_mode_repetition = src->main_mode_repetition;
+	dst->mode_0_steps = src->mode_0_steps;
+	dst->role = (src->role == BT_CONN_LE_CS_ROLE_INITIATOR) ?
+				RTK_BT_LE_CS_ROLE_INITIATOR : RTK_BT_LE_CS_ROLE_REFLECTOR;
+	dst->rtt_type = (uint8_t)src->rtt_type;
+	dst->cs_sync_phy = (uint8_t)src->cs_sync_phy;
+	memcpy(dst->channel_map, src->channel_map, RTK_BT_LE_CS_CHMAP_LEN);
+	dst->channel_map_repetition = src->channel_map_repetition;
+	dst->channel_selection_type = (uint8_t)src->channel_selection_type;
+	dst->ch3c_shape = (uint8_t)src->ch3c_shape;
+	dst->ch3c_jump = src->ch3c_jump;
+	dst->cs_enhancements_1 = src->cs_enhancements_1;
+}
+
+/* Config Created */
+static void bt_zephyr_cs_config_complete(struct bt_conn *conn, uint8_t status,
+										 struct bt_conn_le_cs_config *config)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_config_complete_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_CONFIG_COMPLETE_IND,
+								sizeof(rtk_bt_le_cs_config_complete_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_config_complete_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	p_ind->action = 1;                  /* 1 = created; removed goes through bt_zephyr_cs_config_removed */
+	if (config != NULL) {
+		cs_config_from_host(config, &p_ind->config);
+		/* Timing parameters selected by the controller; they are not part of the config
+		 * structure and are carried separately. */
+		p_ind->t_ip1_time_us = config->t_ip1_time_us;
+		p_ind->t_ip2_time_us = config->t_ip2_time_us;
+		p_ind->t_fcs_time_us = config->t_fcs_time_us;
+		p_ind->t_pm_time_us = config->t_pm_time_us;
+	}
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Config Removed */
+static void bt_zephyr_cs_config_removed(struct bt_conn *conn, uint8_t status, uint8_t config_id)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_config_complete_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_CONFIG_COMPLETE_IND,
+								sizeof(rtk_bt_le_cs_config_complete_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_config_complete_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	p_ind->action = 0;                  /* 0 = removed */
+	p_ind->config.id = config_id;
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Security Enable Complete */
+static void bt_zephyr_cs_security_complete(struct bt_conn *conn, uint8_t status)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_security_enable_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_SECURITY_ENABLE_IND,
+								sizeof(rtk_bt_le_cs_security_enable_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_security_enable_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+/* Procedure Enable Complete */
+static void bt_zephyr_cs_proc_enable_complete(struct bt_conn *conn, uint8_t status,
+											  struct bt_conn_le_cs_procedure_enable_complete *params)
+{
+	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_le_cs_proc_enable_complete_ind_t *p_ind = NULL;
+
+	if (conn == NULL) {
+		return;
+	}
+
+	p_evt = rtk_bt_event_create(RTK_BT_LE_GP_GAP, RTK_BT_LE_GAP_EVT_CS_PROCEDURE_ENABLE_IND,
+								sizeof(rtk_bt_le_cs_proc_enable_complete_ind_t));
+	if (!p_evt) {
+		return;
+	}
+
+	p_ind = (rtk_bt_le_cs_proc_enable_complete_ind_t *)p_evt->data;
+	memset(p_ind, 0, sizeof(*p_ind));
+	p_ind->conn_handle = conn->handle;
+	p_ind->status = status;
+	if (status == BT_HCI_ERR_SUCCESS && params != NULL) {
+		p_ind->config_id           = params->config_id;
+		p_ind->state               = (uint8_t)params->state;
+		p_ind->selected_tx_power   = (uint8_t)params->selected_tx_power;
+		p_ind->subevents_per_event = params->subevents_per_event;
+		p_ind->subevent_interval   = params->subevent_interval;
+		p_ind->subevent_len        = params->subevent_len;
+		p_ind->event_interval      = params->event_interval;
+		p_ind->procedure_interval  = params->procedure_interval;
+		p_ind->procedure_count     = params->procedure_count;
+	}
+
+	rtk_bt_evt_indicate(p_evt, NULL);
+}
+
+static void bt_zephyr_cs_subevent_data_available(struct bt_conn *conn, struct bt_conn_le_cs_subevent_result *result)
+{
+	bt_zephyr_cs_host_subevent_cb(conn, result);
+}
+#endif /* RTK_BLE_6_0_CS_SUPPORT */
+
 static struct bt_conn_cb bt_zephyr_conn_cb = {
 	.connected = bt_zephyr_connected_callback,
 	.disconnected = bt_zephyr_disconnected_callback,
@@ -494,6 +747,16 @@ static struct bt_conn_cb bt_zephyr_conn_cb = {
 #endif
 #if defined(CONFIG_BT_TRANSMIT_POWER_CONTROL) && defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
 	.tx_power_report = bt_zephyr_conn_tx_power_report_callback,
+#endif
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+	.le_cs_read_remote_capabilities_complete = bt_zephyr_cs_remote_caps_complete,
+	.le_cs_read_remote_capabilities_v2_complete = bt_zephyr_cs_remote_caps_v2_complete,
+	.le_cs_read_remote_fae_table_complete    = bt_zephyr_cs_remote_fae_complete,
+	.le_cs_config_complete                   = bt_zephyr_cs_config_complete,
+	.le_cs_config_removed                    = bt_zephyr_cs_config_removed,
+	.le_cs_security_enable_complete          = bt_zephyr_cs_security_complete,
+	.le_cs_procedure_enable_complete         = bt_zephyr_cs_proc_enable_complete,
+	.le_cs_subevent_data_available           = bt_zephyr_cs_subevent_data_available,
 #endif
 };
 
@@ -714,9 +977,13 @@ void auth_result_indicate(struct bt_conn *conn, uint16_t err)
 		if (conn->le.keys && (conn->le.keys->keys & (BT_KEYS_LTK_P256 | BT_KEYS_LTK | BT_KEYS_PERIPH_LTK))) {
 			auth_ind->dev_ltk_length = conn->le.keys->enc_size;
 			if (BT_CONN_TYPE_LE == conn->type) {
+#if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+				/* periph_ltk only exists without CONFIG_BT_SMP_SC_PAIR_ONLY, there is no legacy peripheral LTK with SC only. */
 				if (!(conn->le.keys->flags & BT_KEYS_SC) && BT_HCI_ROLE_PERIPHERAL == conn->role) {
 					memcpy(auth_ind->dev_ltk, conn->le.keys->periph_ltk.val, auth_ind->dev_ltk_length);
-				} else {
+				} else
+#endif
+				{
 					memcpy(auth_ind->dev_ltk, conn->le.keys->ltk.val, auth_ind->dev_ltk_length);
 				}
 				auth_ind->sec_level = (rtk_bt_le_sec_level_t)conn->sec_level;
@@ -970,13 +1237,16 @@ static struct bt_le_per_adv_sync_cb bt_zephyr_per_adv_sync_cb = {
 int bt_stack_le_gap_init(void *app_config)
 {
 	rtk_bt_app_conf_t *papp_conf = (rtk_bt_app_conf_t *)app_config;
+	(void)papp_conf;
 
+#if defined(CONFIG_BT_SMP)
 	if (papp_conf && papp_conf->min_enc_key_size) {
 		bt_set_min_enc_key_size_required(papp_conf->min_enc_key_size);
 	}
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
-	if (!((rtk_bt_app_conf_t *)app_config)->irk_auto_gen) {
-		memcpy(privacy_irk, ((rtk_bt_app_conf_t *)app_config)->irk, RTK_BT_LE_GAP_IRK_LEN);
+#endif
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+	if (papp_conf && !papp_conf->irk_auto_gen) {
+		memcpy(privacy_irk, papp_conf->irk, RTK_BT_LE_GAP_IRK_LEN);
 		privacy_irk_app_cfg = true;
 	}
 #endif
@@ -984,10 +1254,11 @@ int bt_stack_le_gap_init(void *app_config)
 	if (is_stack_never_enabled()) {
 		bt_conn_cb_register(&bt_zephyr_conn_cb);
 		bt_le_scan_cb_register(&bt_zephyr_scan_cb);
-
+#if defined(CONFIG_BT_SMP)
 		if (bt_conn_auth_info_cb_register(&bt_zephyr_auth_info_cb)) {
 			return RTK_BT_ERR_LOWER_STACK_API;
 		}
+#endif
 
 #if defined(RTK_BLE_5_0_PA_SYNC_SUPPORT) && RTK_BLE_5_0_PA_SYNC_SUPPORT
 		bt_le_per_adv_sync_cb_register(&bt_zephyr_per_adv_sync_cb);
@@ -2554,7 +2825,7 @@ static int le_create_rand_addr(rtk_bt_le_rand_addr_type_t rand_addr_type, bt_add
 	} else if (RTK_BT_LE_RAND_ADDR_NON_RESOLVABLE == rand_addr_type) {
 		return bt_addr_le_create_nrpa(rand_addr);
 	} else if (RTK_BT_LE_RAND_ADDR_RESOLVABLE == rand_addr_type) {
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 		rand_addr->type = BT_ADDR_LE_RANDOM;
 		return bt_rpa_create(bt_dev.irk[BT_ID_DEFAULT], &rand_addr->a);
 #else
@@ -2820,7 +3091,7 @@ static uint16_t bt_stack_le_gap_set_channels(void *param)
 	return 0;
 }
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 void bt_zephyr_rslv_op_cb(struct bt_keys *keys, bool is_add, uint8_t privacy_mode)
 {
 	rtk_bt_evt_t *p_evt = NULL;
@@ -2997,6 +3268,7 @@ static uint16_t bt_stack_le_gap_read_peer_resolv_addr(void *param)
 }
 #endif
 
+#if defined(CONFIG_BT_SMP)
 static uint16_t bt_stack_le_sm_set_security_param(void *p_param)
 {
 	rtk_bt_le_security_param_t *param = (rtk_bt_le_security_param_t *)p_param;
@@ -3199,8 +3471,14 @@ static uint16_t bt_stack_le_sm_set_oob_data(void *param)
 		return RTK_BT_ERR_NO_CONNECTION;
 	}
 
+#if defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+	/* Legacy OOB is compiled out with SC only, there is no legacy TK to set. */
+	bt_conn_unref(conn);
+	return RTK_BT_ERR_UNSUPPORTED;
+#else
 	err = bt_le_oob_set_legacy_tk(conn, oob->oob_key);
 	bt_conn_unref(conn);
+#endif
 
 	// when sc oob is used, generate local oob data (including rand, confirm) by following APIs when init or ext adv started.
 	// int bt_le_oob_get_local();
@@ -3346,6 +3624,7 @@ static uint16_t bt_stack_le_sm_clear_bond_list(void)
 
 	return 0;
 }
+#endif
 
 #if defined(CONFIG_BT_TRANSMIT_POWER_CONTROL) && defined(RTK_BLE_5_2_POWER_CONTROL_SUPPORT) && RTK_BLE_5_2_POWER_CONTROL_SUPPORT
 static uint16_t bt_stack_le_gap_read_local_tx_power(void *param)
@@ -4423,7 +4702,9 @@ uint16_t bt_stack_le_gap_deinit(void)
 
 	legacy_adv_param_valid = false;
 	legacy_scan_param_valid = false;
+#if defined(CONFIG_BT_SMP)
 	le_sec_param_valid = false;
+#endif
 
 	return 0;
 }
@@ -4828,7 +5109,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 #endif
 
-#if defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
+#if defined(CONFIG_BT_PRIVACY) && defined(RTK_BLE_PRIVACY_SUPPORT) && RTK_BLE_PRIVACY_SUPPORT
 	case RTK_BT_LE_GAP_ACT_PRIVACY_INIT:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_PRIVACY_INIT\r\n");
 		ret = bt_stack_le_privacy_init(p_cmd->param);
@@ -4847,6 +5128,7 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		break;
 #endif
 
+#if defined(CONFIG_BT_SMP)
 	case RTK_BT_LE_GAP_ACT_SET_PAIRING_MODE:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_SET_PAIRING_MODE\r\n");
 		ret = bt_stack_le_sm_set_pairing_mode(p_cmd->param);
@@ -4903,6 +5185,8 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd)
 		BT_LOGD("RTK_BT_LE_GAP_ACT_CLEAR_BOND_LIST\r\n");
 		ret = bt_stack_le_sm_clear_bond_list();
 		break;
+#endif
+
 	case RTK_BT_LE_GAP_ACT_GET_TX_PENDING_NUM:
 		BT_LOGD("RTK_BT_LE_GAP_ACT_GET_TX_PENDING_NUM\r\n");
 		ret = bt_stack_le_gap_get_tx_pending_num(p_cmd->param);

@@ -9,6 +9,8 @@
 #include <zephyr/settings/settings.h>
 #include "kv.h"
 
+#if defined(CONFIG_BT_SETTINGS)
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(settings, CONFIG_SETTINGS_LOG_LEVEL);
 
@@ -224,3 +226,5 @@ int settings_backend_init(void)
 
 	return 0;
 }
+
+#endif /* CONFIG_BT_SETTINGS */

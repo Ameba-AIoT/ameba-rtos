@@ -39,6 +39,8 @@
 #include "l2cap_internal.h"
 #include "smp.h"
 
+#if defined(CONFIG_BT_SMP)
+
 #if defined(CONFIG_BT_CLASSIC)
 #include "classic/l2cap_br_interface.h"
 #endif
@@ -6262,3 +6264,5 @@ bool bt_conn_is_in_pairing(struct bt_conn *conn)
 	return atomic_test_bit(smp->flags, SMP_FLAG_PAIRING);
 }
 #endif
+
+#endif /* CONFIG_BT_SMP */

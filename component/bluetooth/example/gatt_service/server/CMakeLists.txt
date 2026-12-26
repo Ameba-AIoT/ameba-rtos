@@ -56,7 +56,14 @@ ameba_list_append(private_sources
 	rtk_lls.c
 	rtk_ipss.c
 	rtk_ots.c
+	rtk_ras.c
 )
+
+if(CONFIG_BT_HAS_CS)
+	ameba_list_append(private_sources
+		rtk_ras.c
+	)
+endif()
 
 ameba_list_append(private_includes
     ${CMAKE_CURRENT_SOURCE_DIR}

@@ -59,7 +59,7 @@ menu "CONFIG DSP Enable"
           PSRAM: the DSP then takes the SRAM tail.
 endmenu
 
-rsource "../../../soc/common/image3/Kconfig.trustzone"
+rsource "Kconfig.security"
 
 rsource "../../../soc/Kconfig"
 

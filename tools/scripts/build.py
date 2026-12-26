@@ -15,6 +15,7 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 copy_script_dir = os.path.join(script_dir, 'build_copy.py')
 
 sys.path.append(script_dir)
+from ameba_soc_utils import read_kconfig
 from ameba_output import (
     BuildFilter,
     OutputMode,
@@ -27,26 +28,6 @@ from ameba_output import (
 # A single filter instance shared across the whole build.py invocation so
 # quiet-mode summaries see every warning/error across configure + build steps.
 _build_filter = BuildFilter(mode=get_output_mode())
-
-
-def _read_kconfig(config_file):
-    """Parse a .config file into a dict. 'y' values -> True, quoted strings kept
-    unquoted, '# CONFIG_X is not set' -> absent."""
-    cfg = {}
-    try:
-        with open(config_file, 'r') as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith('#') or '=' not in line:
-                    continue
-                key, _, val = line.partition('=')
-                val = val.strip()
-                if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
-                    val = val[1:-1]
-                cfg[key.strip()] = val
-    except OSError:
-        return None
-    return cfg
 
 
 def _resolve_dsp_sdk_root(cfg, project_dir):
@@ -71,10 +52,10 @@ def build_dsp_from_source(build_dir, project_dir):
     (project/auto_build/auto_build.sh) so it stays in sync with the MCU layout.
     Runs before the MCU packaging step; returns 0 on success/skip, 1 on error."""
     config_file = os.path.join(build_dir, 'project_km4', '.config_km4')
-    cfg = _read_kconfig(config_file)
-    if cfg is None:
+    if not os.path.isfile(config_file):
         # No km4 config yet (e.g. a target that does not run DSP): nothing to do.
         return 0
+    cfg = read_kconfig(config_file)
     if cfg.get('CONFIG_DSP_EN') != 'y' or cfg.get('CONFIG_DSP_BUILD_FROM_SOURCE') != 'y':
         return 0
 

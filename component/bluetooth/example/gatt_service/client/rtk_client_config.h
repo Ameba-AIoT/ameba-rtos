@@ -25,6 +25,7 @@ extern "C"  {
 #define SCAN_PARAM_CLIENT_PROFILE_ID        11  /* Scan Parameters Client */
 #define OTS_CLIENT_PROFILE_ID               12  /* Object Transfer Service Client */
 #define GATT_SERVICE_CLIENT_PROFILE_ID      13  /* Generic Attribute Service (0x1801): for Service Changed CCCD write in MGR mode */
+#define RAS_CLIENT_PROFILE_ID               14  /* Ranging Service Client */
 
 
 typedef enum {

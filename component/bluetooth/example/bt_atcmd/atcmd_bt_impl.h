@@ -164,6 +164,17 @@ void fBLETMAP(u16 argc, char *argv[]);
 /* le audio gmap */
 void fBLEGMAP(u16 argc, char *argv[]);
 
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+/**
+ * Secondary dispatch entry of AT+BLEGAP=cs,<subcmd>,<args...>.
+ *
+ * All 12 CS sub-commands are implemented in atcmd_bt_cs.c (each one static),
+ * only the dispatch function is exported to the main table in atcmd_bt_le_gap.c.
+ * This adds a single line to the main table and the whole CS block can be removed by one #if.
+ */
+int atcmd_ble_cs_dispatch(int argc, char **argv);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

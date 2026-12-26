@@ -249,6 +249,7 @@ extern "C"
 #define RTK_BLE_5_0_SUPPORT                 1
 #define RTK_BLE_5_1_SUPPORT                 0
 #define RTK_BLE_5_2_SUPPORT                 0
+#define RTK_BLE_6_0_SUPPORT                 0
 #define RTK_BLE_SMP_OOB_SUPPORT             1
 #define RTK_BLE_COC_SUPPORT                 0
 #endif /* RTK_BLE_SUPPORT */
@@ -265,6 +266,13 @@ extern "C"
 #define RTK_BLE_5_0_PA_ADV_SUPPORT         (0 && RTK_BLE_5_0_AE_ADV_SUPPORT)
 #define RTK_BLE_5_0_PA_SYNC_SUPPORT        (0 && RTK_BLE_5_0_AE_SCAN_SUPPORT)
 #endif /* RTK_BLE_5_0_SUPPORT */
+
+#if defined(RTK_BLE_6_0_SUPPORT) && RTK_BLE_6_0_SUPPORT
+#define RTK_BLE_6_0_CS_SUPPORT              1
+#if RTK_BLE_6_0_CS_SUPPORT
+#define RTK_BLE_CS_TEST_SUPPORT             1
+#endif
+#endif /* RTK_BLE_6_0_SUPPORT */
 
 /*
  * AmebaPro3

@@ -22,6 +22,11 @@ u8 ota_get_cur_index(u8 img_id)
 	u32 PhyAddr;
 	u32 AddrStart;
 
+	/* img_id indexes OTA_IMG_REMAP[] and IMG_ADDR[] below */
+	if (img_id >= OTA_IMGID_MAX) {
+		return OTA_INDEX_1;
+	}
+
 #if defined(CONFIG_AMEBASMART)
 	if (img_id == OTA_IMGID_BOOT) {
 		// Compatiable Nand and Nor Flash

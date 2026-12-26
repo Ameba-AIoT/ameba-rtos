@@ -25,6 +25,10 @@ uint16_t bt_stack_le_gap_act_handle(rtk_bt_cmd_t *p_cmd);
 uint16_t bt_stack_gatts_act_handle(rtk_bt_cmd_t *p_cmd);
 uint16_t bt_stack_gattc_act_handle(rtk_bt_cmd_t *p_cmd);
 uint16_t bt_stack_br_gap_act_handle(rtk_bt_cmd_t *p_cmd);
+
+uint16_t bt_stack_le_cs_act_handle(void *p_cmd);
+void bt_stack_le_cs_init(void);
+
 // uint16_t bt_stack_a2dp_act_handle(rtk_bt_cmd_t *p_cmd);
 // uint16_t bt_stack_avrcp_act_handle(rtk_bt_cmd_t *p_cmd);
 

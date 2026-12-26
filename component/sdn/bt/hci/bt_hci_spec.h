@@ -1612,7 +1612,6 @@ struct bt_hci_cp_le_set_privacy_mode {
 } __attribute__((packed));
 
 #define BT_HCI_OP_LE_SET_DEFAULT_SUBRATE        BT_OP(BT_OGF_LE, 0x007d) /* 0x207d */
-
 struct bt_hci_cp_le_set_default_subrate {
 	uint16_t subrate_factor_min;
 	uint16_t subrate_factor_max;

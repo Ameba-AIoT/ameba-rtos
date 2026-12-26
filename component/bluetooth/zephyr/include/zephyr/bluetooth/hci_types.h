@@ -200,7 +200,9 @@ struct bt_hci_cmd_hdr {
 
 #define BT_LE_FEAT_BIT_PAWR_ADVERTISER          43
 #define BT_LE_FEAT_BIT_PAWR_SCANNER             44
-
+#define BT_LE_FEAT_BIT_CHANNEL_SOUNDING         46
+#define BT_LE_FEAT_BIT_CHANNEL_SOUNDING_HOST    47
+#define BT_LE_FEAT_BIT_CHANNEL_SOUNDING_TONE_QUAL_IND    48
 #define BT_LE_FEAT_TEST(feat, n)                (feat[(n) >> 3] & \
 						 BIT((n) & 7))
 
@@ -268,7 +270,10 @@ struct bt_hci_cmd_hdr {
 						  BT_LE_FEAT_BIT_PAWR_ADVERTISER)
 #define BT_FEAT_LE_PAWR_SCANNER(feat)             BT_LE_FEAT_TEST(feat, \
 						  BT_LE_FEAT_BIT_PAWR_SCANNER)
-
+#define BT_FEAT_LE_CHANNEL_SOUNDING(feat)         BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_CHANNEL_SOUNDING)
+#define BT_FEAT_LE_CHANNEL_SOUNDING_HOST(feat)    BT_LE_FEAT_TEST(feat, \
+						  BT_LE_FEAT_BIT_CHANNEL_SOUNDING_HOST)
 #define BT_FEAT_LE_CIS(feat)            (BT_FEAT_LE_CIS_CENTRAL(feat) | \
 					BT_FEAT_LE_CIS_PERIPHERAL(feat))
 #define BT_FEAT_LE_BIS(feat)            (BT_FEAT_LE_ISO_BROADCASTER(feat) | \
@@ -3292,6 +3297,705 @@ struct bt_hci_evt_mode_change {
 #define BT_HCI_ERR_PACKET_TOO_LONG              0x45
 #define BT_HCI_ERR_TOO_LATE                     0x46
 #define BT_HCI_ERR_TOO_EARLY                    0x47
+
+/* ==================== Channel Sounding ====================
+ * HCI definitions for Channel Sounding, following the Zephyr naming (bt_hci_cp_le_* / bt_hci_evt_le_cs_*).
+ * They are kept apart from the Controller bt_hci_spec.h bt_hci_cp_le_cs_* definitions to avoid name space conflicts. */
+
+/* ---- Command opcodes (Vol 4 Part E 7.8.130 to 7.8.143) ---- */
+#define BT_HCI_OP_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITIES        BT_OP(BT_OGF_LE, 0x0089)   /* 0x2089 */
+#define BT_HCI_OP_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES       BT_OP(BT_OGF_LE, 0x008A)   /* 0x208A */
+#define BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES BT_OP(BT_OGF_LE, 0x008B) /* 0x208B */
+#define BT_HCI_OP_LE_CS_SECURITY_ENABLE                          BT_OP(BT_OGF_LE, 0x008C)   /* 0x208C */
+#define BT_HCI_OP_LE_CS_SET_DEFAULT_SETTINGS                     BT_OP(BT_OGF_LE, 0x008D)   /* 0x208D */
+#define BT_HCI_OP_LE_CS_READ_REMOTE_FAE_TABLE                    BT_OP(BT_OGF_LE, 0x008E)   /* 0x208E */
+#define BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_FAE_TABLE            BT_OP(BT_OGF_LE, 0x008F)   /* 0x208F */
+#define BT_HCI_OP_LE_CS_CREATE_CONFIG                            BT_OP(BT_OGF_LE, 0x0090)
+#define BT_HCI_OP_LE_CS_REMOVE_CONFIG                            BT_OP(BT_OGF_LE, 0x0091)
+#define BT_HCI_OP_LE_CS_SET_CHANNEL_CLASSIFICATION               BT_OP(BT_OGF_LE, 0x0092)
+#define BT_HCI_OP_LE_CS_SET_PROCEDURE_PARAMETERS                 BT_OP(BT_OGF_LE, 0x0093)
+#define BT_HCI_OP_LE_CS_PROCEDURE_ENABLE                         BT_OP(BT_OGF_LE, 0x0094)
+#define BT_HCI_OP_LE_CS_TEST                                     BT_OP(BT_OGF_LE, 0x0095)
+#define BT_HCI_OP_LE_CS_TEST_END                                 BT_OP(BT_OGF_LE, 0x0096)
+#define BT_HCI_OP_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITIES_V2     BT_OP(BT_OGF_LE, 0x00A5)  /* 0x20A5 */
+#define BT_HCI_OP_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES_V2 BT_OP(BT_OGF_LE, 0x00A6)  /* 0x20A6 */
+
+/* ---- CS value constants, synced from upstream Zephyr hci_types.h ---- */
+#define BT_HCI_OP_LE_CS_INITIATOR_ROLE_MASK BIT(0)
+#define BT_HCI_OP_LE_CS_REFLECTOR_ROLE_MASK BIT(1)
+
+#define BT_HCI_OP_LE_CS_MIN_MAX_TX_POWER -127
+#define BT_HCI_OP_LE_CS_MAX_MAX_TX_POWER 20
+
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_ONE   0x01
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_TWO   0x02
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_THREE 0x03
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_FOUR  0x04
+#if ZEPHYR_RTK_PATCH
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_REP_FIRST 0xFD
+#endif /* ZEPHYR_RTK_PATCH */
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_REP   0xFE
+#define BT_HCI_OP_LE_CS_ANTENNA_SEL_NONE  0xFF
+
+#define BT_HCI_OP_LE_CS_PROCEDURE_PHY_1M       0x01
+#define BT_HCI_OP_LE_CS_PROCEDURE_PHY_2M       0x02
+#define BT_HCI_OP_LE_CS_PROCEDURE_PHY_CODED_S8 0x03
+#define BT_HCI_OP_LE_CS_PROCEDURE_PHY_CODED_S2 0x04
+
+#define BT_HCI_OP_LE_CS_PROCEDURES_DISABLED 0x00
+#define BT_HCI_OP_LE_CS_PROCEDURES_ENABLED  0x01
+
+#define BT_HCI_OP_LE_CS_SUB_MODE_1 0x1
+#define BT_HCI_OP_LE_CS_SUB_MODE_2 0x2
+#define BT_HCI_OP_LE_CS_SUB_MODE_3 0x3
+
+#define BT_HCI_OP_LE_CS_INITIATOR_ROLE 0x0
+#define BT_HCI_OP_LE_CS_REFLECTOR_ROLE 0x1
+
+#define BT_HCI_OP_LE_CS_RTT_TYPE_AA_ONLY     0x00
+#define BT_HCI_OP_LE_CS_RTT_TYPE_32BIT_SOUND 0x01
+#define BT_HCI_OP_LE_CS_RTT_TYPE_96BIT_SOUND 0x02
+#define BT_HCI_OP_LE_CS_RTT_TYPE_32BIT_RAND  0x03
+#define BT_HCI_OP_LE_CS_RTT_TYPE_64BIT_RAND  0x04
+#define BT_HCI_OP_LE_CS_RTT_TYPE_96BIT_RAND  0x05
+#define BT_HCI_OP_LE_CS_RTT_TYPE_128BIT_RAND 0x06
+
+#define BT_HCI_OP_LE_CS_CS_SYNC_1M     0x1
+#define BT_HCI_OP_LE_CS_CS_SYNC_2M     0x2
+#define BT_HCI_OP_LE_CS_CS_SYNC_2M_2BT 0x3
+
+#define BT_HCI_OP_LE_CS_TEST_MINIMIZE_TX_POWER 0x7E
+#define BT_HCI_OP_LE_CS_TEST_MAXIMIZE_TX_POWER 0x7F
+
+#define BT_HCI_OP_LE_CS_ACI_0 0x0
+#define BT_HCI_OP_LE_CS_ACI_1 0x1
+#define BT_HCI_OP_LE_CS_ACI_2 0x2
+#define BT_HCI_OP_LE_CS_ACI_3 0x3
+#define BT_HCI_OP_LE_CS_ACI_4 0x4
+#define BT_HCI_OP_LE_CS_ACI_5 0x5
+#define BT_HCI_OP_LE_CS_ACI_6 0x6
+#define BT_HCI_OP_LE_CS_ACI_7 0x7
+
+#define BT_HCI_OP_LE_CS_SNR_18 0x0
+#define BT_HCI_OP_LE_CS_SNR_21 0x1
+#define BT_HCI_OP_LE_CS_SNR_24 0x2
+#define BT_HCI_OP_LE_CS_SNR_27 0x3
+#define BT_HCI_OP_LE_CS_SNR_30 0x4
+#define BT_HCI_OP_LE_CS_SNR_NOT_USED 0xFF
+
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_0_MASK BIT(0)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_2_MASK BIT(2)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_3_MASK BIT(3)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_4_MASK BIT(4)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_5_MASK BIT(5)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_6_MASK BIT(6)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_7_MASK BIT(7)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_8_MASK BIT(8)
+#define BT_HCI_OP_LE_CS_TEST_OVERRIDE_CONFIG_10_MASK BIT(10)
+
+#define BT_HCI_OP_LE_CS_TEST_CHSEL_TYPE_3B 0x0
+#define BT_HCI_OP_LE_CS_TEST_CHSEL_TYPE_3C 0x1
+
+#define BT_HCI_OP_LE_CS_TEST_CH3C_SHAPE_HAT 0x0
+#define BT_HCI_OP_LE_CS_TEST_CH3C_SHAPE_X   0x1
+
+#define BT_HCI_OP_LE_CS_TEST_TONE_EXT_NONE 0x0
+#define BT_HCI_OP_LE_CS_TEST_TONE_EXT_INIT 0x1
+#define BT_HCI_OP_LE_CS_TEST_TONE_EXT_REFL 0x2
+#define BT_HCI_OP_LE_CS_TEST_TONE_EXT_BOTH 0x3
+#define BT_HCI_OP_LE_CS_TEST_TONE_EXT_REPEAT 0x4
+
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_00 0x0
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_01 0x1
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_02 0x2
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_03 0x3
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_04 0x4
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_05 0x5
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_06 0x6
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_07 0x7
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_08 0x8
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_09 0x9
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_10 0xA
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_11 0xB
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_12 0xC
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_13 0xD
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_14 0xE
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_15 0xF
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_16 0x10
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_17 0x11
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_18 0x12
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_19 0x13
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_20 0x14
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_21 0x15
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_22 0x16
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_23 0x17
+#define BT_HCI_OP_LE_CS_TEST_AP_INDEX_LOOP 0xFF
+
+#define BT_HCI_OP_LE_CS_TEST_SS_MARKER_2_POSITION_NOT_PRESENT 0xFF
+
+#define BT_HCI_OP_LE_CS_TEST_SS_MARKER_VAL_0011 0x0
+#define BT_HCI_OP_LE_CS_TEST_SS_MARKER_VAL_1100 0x1
+#define BT_HCI_OP_LE_CS_TEST_SS_MARKER_VAL_LOOP 0x2
+
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_PRBS9    0x00
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_11110000 0x01
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_10101010 0x02
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_PRBS15   0x03
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_11111111 0x04
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_00000000 0x05
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_00001111 0x06
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_01010101 0x07
+#define BT_HCI_OP_LE_CS_TEST_PAYLOAD_USER     0x80
+
+/* ---- LE Meta events (Vol 4 Part E 7.7.65) ---- */
+#define BT_HCI_EVT_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE    0x2C
+#define BT_HCI_EVT_LE_CS_READ_REMOTE_FAE_TABLE_COMPLETE                 0x2D
+#define BT_HCI_EVT_LE_CS_SECURITY_ENABLE_COMPLETE                       0x2E
+#define BT_HCI_EVT_LE_CS_CONFIG_COMPLETE                                0x2F
+#define BT_HCI_EVT_LE_CS_PROCEDURE_ENABLE_COMPLETE                      0x30
+#define BT_HCI_EVT_LE_CS_SUBEVENT_RESULT                                0x31
+#define BT_HCI_EVT_LE_CS_SUBEVENT_RESULT_CONTINUE                       0x32
+#define BT_HCI_EVT_LE_CS_TEST_END_COMPLETE                              0x33
+#define BT_HCI_EVT_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE_V2 0x38
+
+#define BT_EVT_MASK_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE BT_EVT_BIT(43)
+#define BT_EVT_MASK_LE_CS_READ_REMOTE_FAE_TABLE_COMPLETE              BT_EVT_BIT(44)
+#define BT_EVT_MASK_LE_CS_SECURITY_ENABLE_COMPLETE                    BT_EVT_BIT(45)
+#define BT_EVT_MASK_LE_CS_CONFIG_COMPLETE                             BT_EVT_BIT(46)
+#define BT_EVT_MASK_LE_CS_PROCEDURE_ENABLE_COMPLETE                   BT_EVT_BIT(47)
+#define BT_EVT_MASK_LE_CS_SUBEVENT_RESULT                             BT_EVT_BIT(48)
+#define BT_EVT_MASK_LE_CS_SUBEVENT_RESULT_CONTINUE                    BT_EVT_BIT(49)
+#define BT_EVT_MASK_LE_CS_TEST_END_COMPLETE                           BT_EVT_BIT(50)
+
+/** Event mask for LE CS Read Remote Supported Capabilities Complete (v2). */
+#define BT_EVT_MASK_LE_CS_READ_REMOTE_SUPPORTED_CAPABILITIES_COMPLETE_V2 BT_EVT_BIT(55)
+
+/* ---- Roles_Supported: initiator / reflector bits ---- */
+#define BT_HCI_LE_CS_INITIATOR_ROLE_MASK        BIT(0)
+#define BT_HCI_LE_CS_REFLECTOR_ROLE_MASK        BIT(1)
+
+/* ---- Sub_Mode ---- */
+#define BT_HCI_OP_LE_CS_SUB_MODE_UNUSED         0xFF
+
+/* ---- Modes_Supported ---- */
+#define BT_HCI_LE_CS_MODES_SUPPORTED_MODE_3_MASK                BIT(0)
+
+/* ---- RTT_Capability: whether the N value is 10 ns (otherwise 0 = 150 ns) ---- */
+#define BT_HCI_LE_CS_RTT_AA_ONLY_N_10NS_MASK                    BIT(0)
+#define BT_HCI_LE_CS_RTT_SOUNDING_N_10NS_MASK                   BIT(1)
+#define BT_HCI_LE_CS_RTT_RANDOM_PAYLOAD_N_10NS_MASK             BIT(2)
+#define BT_HCI_LE_CS_RTT_2M_AA_ONLY_N_10NS_MASK                 BIT(3)
+#define BT_HCI_LE_CS_RTT_2M_SOUNDING_N_10NS_MASK                BIT(4)
+#define BT_HCI_LE_CS_RTT_2M_RANDOM_SEQUENCE_N_10NS_MASK         BIT(5)
+
+/* ---- NADM capability (16 bit): bit0 = Phase based, bit1 = Amplitude based ---- */
+#define BT_HCI_LE_CS_NADM_SOUNDING_CAPABILITY_PHASE_BASED_MASK  BIT(0)
+#define BT_HCI_LE_CS_NADM_RANDOM_CAPABILITY_PHASE_BASED_MASK    BIT(0)
+#define BT_HCI_LE_CS_NADM_SOUNDING_CAPABILITY_AMPLITUDE_BASED_MASK BIT(1)
+#define BT_HCI_LE_CS_NADM_RANDOM_CAPABILITY_AMPLITUDE_BASED_MASK   BIT(1)
+
+/* ---- CS_SYNC_PHY_Capability ---- */
+#define BT_HCI_LE_CS_SYNC_PHYS_2M_MASK                          BIT(1)
+#define BT_HCI_LE_CS_SYNC_PHYS_2M_2BT_MASK                      BIT(2)
+
+/* ---- Subfeatures_Supported ---- */
+#define BT_HCI_LE_CS_SUBFEATURE_NO_TX_FAE_MASK                  BIT(1)
+#define BT_HCI_LE_CS_SUBFEATURE_CHSEL_ALG_3C_MASK               BIT(2)
+#define BT_HCI_LE_CS_SUBFEATURE_PBR_FROM_RTT_SOUNDING_SEQ_MASK  BIT(3)
+/** Subfeature: CS with IPT in the reflector. */
+#define BT_HCI_LE_CS_SUBFEATURE_CS_IPT_REFLECTOR_MASK           BIT(4)
+#define BT_HCI_LE_CS_SUBFEATURE_RTT_PER_PHY_MASK                BIT(5)
+
+/* ---- Action field of the Config Complete event ---- */
+#define BT_HCI_LE_CS_CONFIG_ACTION_REMOVED                      0x00
+
+/* ---- CS Test has no real connection, 0x0FFF is used as a pseudo connection handle ---- */
+#define BT_HCI_LE_CS_TEST_CONN_HANDLE                           0x0FFF
+
+/* ---- Procedure / Subevent Done_Status ---- */
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_COMPLETE             0x00
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_PARTIAL              0x01
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_ABORTED              0x0F
+
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_COMPLETE              0x00
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_PARTIAL               0x01
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_ABORTED               0x0F
+
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_NO_ABORT                     0x0
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_LOCAL_HOST_OR_REMOTE_REQUEST 0x1
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_TOO_FEW_CHANNELS             0x2
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_CHMAP_INSTANT_PASSED         0x3
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_UNSPECIFIED                  0xF
+
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_NO_ABORT                     0x0
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_LOCAL_HOST_OR_REMOTE_REQUEST 0x1
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_NO_CS_SYNC_RECEIVED          0x2
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_SCHED_CONFLICT               0x3
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_UNSPECIFIED                  0xF
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_IGNORED 0x00
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_1       0x01
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_2       0x02
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_3       0x03
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_4       0x04
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_FREQ_COMPENSATION_NOT_AVAILABLE 0xC000
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_PCT_NOT_AVAILABLE 0xFFFFFFFF
+
+#define BT_HCI_LE_CS_REF_POWER_LEVEL_UNAVAILABLE 0x7F
+
+/* ---- PCT (Phase Correction Term): 24 bit = 12 bit I + 12 bit Q ---- */
+#define BT_HCI_LE_CS_PCT_I_MASK                                 0x000FFF
+#define BT_HCI_LE_CS_PCT_Q_MASK                                 0xFFF000
+
+struct bt_hci_cp_le_read_remote_supported_capabilities {
+	uint16_t handle;
+} __packed;
+
+struct bt_hci_cp_le_security_enable {
+	uint16_t handle;
+} __packed;
+
+struct bt_hci_cp_le_read_remote_fae_table {
+	uint16_t handle;
+} __packed;
+
+struct bt_hci_cp_le_cs_remove_config {
+	uint16_t handle;
+	uint8_t  config_id;
+} __packed;
+
+struct bt_hci_cp_le_write_cached_remote_supported_capabilities {
+	uint16_t handle;
+	uint8_t  num_config_supported;
+	uint16_t max_consecutive_procedures_supported;
+	uint8_t  num_antennas_supported;
+	uint8_t  max_antenna_paths_supported;
+	uint8_t  roles_supported;
+	uint8_t  modes_supported;
+	uint8_t  rtt_capability;
+	uint8_t  rtt_aa_only_n;
+	uint8_t  rtt_sounding_n;
+	uint8_t  rtt_random_payload_n;
+	uint16_t nadm_sounding_capability;
+	uint16_t nadm_random_capability;
+	uint8_t  cs_sync_phys_supported;
+	uint16_t subfeatures_supported;
+	uint16_t t_ip1_times_supported;
+	uint16_t t_ip2_times_supported;
+	uint16_t t_fcs_times_supported;
+	uint16_t t_pm_times_supported;
+	uint8_t  t_sw_time_supported;
+	uint8_t  tx_snr_capability;
+} __packed;
+
+/** HCI command parameters for LE CS Write Cached Remote Supported Capabilities (v2). */
+struct bt_hci_cp_le_write_cached_remote_supported_capabilities_v2 {
+	struct bt_hci_cp_le_write_cached_remote_supported_capabilities v1;
+	uint16_t t_ip2_ipt_times_supported;
+	uint8_t  t_sw_ipt_time_supported;
+	uint8_t  rtt_2m_aa_only_n;
+	uint8_t  rtt_2m_sounding_n;
+	uint8_t  rtt_2m_random_sequence_n;
+
+} __packed;
+
+struct bt_hci_cp_le_write_cached_remote_fae_table {
+	uint16_t handle;
+	int8_t   remote_fae_table[72];
+} __packed;
+
+/* ---- Set Default Settings ---- */
+struct bt_hci_cp_le_cs_set_default_settings {
+	uint16_t handle;
+	uint8_t  role_enable;
+	uint8_t  cs_sync_antenna_selection;
+	int8_t   max_tx_power;
+} __packed;
+
+#define BT_HCI_LE_CS_ROLE_ENABLE_INITIATOR_MASK BIT(0)
+#define BT_HCI_LE_CS_ROLE_ENABLE_REFLECTOR_MASK BIT(1)
+
+/* ---- Create Config ---- */
+struct bt_hci_cp_le_cs_create_config {
+	uint16_t handle;
+	uint8_t  config_id;
+	uint8_t  create_context;
+	uint8_t  main_mode_type;
+	uint8_t  sub_mode_type;
+	uint8_t  min_main_mode_steps;
+	uint8_t  max_main_mode_steps;
+	uint8_t  main_mode_repetition;
+	uint8_t  mode_0_steps;
+	uint8_t  role;
+	uint8_t  rtt_type;
+	uint8_t  cs_sync_phy;
+	uint8_t  channel_map[10];
+	uint8_t  channel_map_repetition;
+	uint8_t  channel_selection_type;
+	uint8_t  ch3c_shape;
+	uint8_t  ch3c_jump;
+	uint8_t  cs_enhancements_1;
+} __packed;
+
+/* ---- Set Channel Classification ---- */
+struct bt_hci_cp_le_cs_set_channel_classification {
+	uint8_t channel_classification[10];
+} __packed;
+
+/* ---- Set Procedure Parameters ---- */
+struct bt_hci_cp_le_set_procedure_parameters {
+	uint16_t handle;
+	uint8_t  config_id;
+	uint16_t max_procedure_len;
+	uint16_t min_procedure_interval;
+	uint16_t max_procedure_interval;
+	uint16_t max_procedure_count;
+	uint8_t  min_subevent_len[3];
+	uint8_t  max_subevent_len[3];
+	uint8_t  tone_antenna_config_selection;
+	uint8_t  phy;
+	int8_t   tx_power_delta;
+	uint8_t  preferred_peer_antenna;
+	uint8_t  snr_control_initiator;
+	uint8_t  snr_control_reflector;
+} __packed;
+
+/* ---- Procedure Enable ---- */
+struct bt_hci_cp_le_procedure_enable {
+	uint16_t handle;
+	uint8_t  config_id;
+	uint8_t  enable;
+} __packed;
+
+struct bt_hci_op_le_cs_test {
+	uint8_t  main_mode_type;
+	uint8_t  sub_mode_type;
+	uint8_t  main_mode_repetition;
+	uint8_t  mode_0_steps;
+	uint8_t  role;
+	uint8_t  rtt_type;
+	uint8_t  cs_sync_phy;
+	uint8_t  cs_sync_antenna_selection;
+	uint8_t  subevent_len[3];
+	uint16_t subevent_interval;
+	uint8_t  max_num_subevents;
+	uint8_t  transmit_power_level;
+	uint8_t  t_ip1_time;
+	uint8_t  t_ip2_time;
+	uint8_t  t_fcs_time;
+	uint8_t  t_pm_time;
+	uint8_t  t_sw_time;
+	uint8_t  tone_antenna_config_selection;
+	uint8_t  cs_enhancements_1;
+	uint8_t  snr_control_initiator;
+	uint8_t  snr_control_reflector;
+	uint16_t drbg_nonce;
+	uint8_t  channel_map_repetition;
+	uint16_t override_config;
+	uint8_t  override_parameters_length;
+	uint8_t  override_parameters_data[0];
+} __packed;
+
+/** Test if LE Read Local Supported Capabilities v2 command is supported (octet 49, bit 2). */
+#define BT_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITIES_V2_SUPPORTED(cmd) \
+	BT_CMD_TEST(cmd, 49, 2)
+
+/** Test if LE CS Write Cached Remote Supported Capabilities v2 command is supported (octet 49, bit 3). */
+#define BT_LE_CS_WRITE_CACHED_REMOTE_SUPPORTED_CAPABILITIES_V2_SUPPORTED(cmd) \
+	BT_CMD_TEST(cmd, 49, 3)
+
+struct bt_hci_rp_le_read_local_supported_capabilities {
+	uint8_t  status;
+	uint8_t  num_config_supported;
+	uint16_t max_consecutive_procedures_supported;
+	uint8_t  num_antennas_supported;
+	uint8_t  max_antenna_paths_supported;
+	uint8_t  roles_supported;
+	uint8_t  modes_supported;
+	uint8_t  rtt_capability;
+	uint8_t  rtt_aa_only_n;
+	uint8_t  rtt_sounding_n;
+	uint8_t  rtt_random_payload_n;
+	uint16_t nadm_sounding_capability;
+	uint16_t nadm_random_capability;
+	uint8_t  cs_sync_phys_supported;
+	uint16_t subfeatures_supported;
+	uint16_t t_ip1_times_supported;
+	uint16_t t_ip2_times_supported;
+	uint16_t t_fcs_times_supported;
+	uint16_t t_pm_times_supported;
+	uint8_t  t_sw_time_supported;
+	uint8_t  tx_snr_capability;
+} __packed;
+
+/** HCI response parameters for LE Read Local Supported Capabilities command (v2). */
+struct bt_hci_rp_le_read_local_supported_capabilities_v2 {
+	struct bt_hci_rp_le_read_local_supported_capabilities v1;
+	uint16_t t_ip2_ipt_times_supported;
+	uint8_t  t_sw_ipt_time_supported;
+	uint8_t  rtt_2m_aa_only_n;
+	uint8_t  rtt_2m_sounding_n;
+	uint8_t  rtt_2m_random_sequence_n;
+} __packed;
+
+#define BT_HCI_LE_CS_T_IP1_TIME_10US_MASK BIT(0)
+#define BT_HCI_LE_CS_T_IP1_TIME_20US_MASK BIT(1)
+#define BT_HCI_LE_CS_T_IP1_TIME_30US_MASK BIT(2)
+#define BT_HCI_LE_CS_T_IP1_TIME_40US_MASK BIT(3)
+#define BT_HCI_LE_CS_T_IP1_TIME_50US_MASK BIT(4)
+#define BT_HCI_LE_CS_T_IP1_TIME_60US_MASK BIT(5)
+#define BT_HCI_LE_CS_T_IP1_TIME_80US_MASK BIT(6)
+
+#define BT_HCI_LE_CS_T_IP2_TIME_10US_MASK BIT(0)
+#define BT_HCI_LE_CS_T_IP2_TIME_20US_MASK BIT(1)
+#define BT_HCI_LE_CS_T_IP2_TIME_30US_MASK BIT(2)
+#define BT_HCI_LE_CS_T_IP2_TIME_40US_MASK BIT(3)
+#define BT_HCI_LE_CS_T_IP2_TIME_50US_MASK BIT(4)
+#define BT_HCI_LE_CS_T_IP2_TIME_60US_MASK BIT(5)
+#define BT_HCI_LE_CS_T_IP2_TIME_80US_MASK BIT(6)
+
+#define BT_HCI_LE_CS_T_FCS_TIME_15US_MASK   BIT(0)
+#define BT_HCI_LE_CS_T_FCS_TIME_20US_MASK   BIT(1)
+#define BT_HCI_LE_CS_T_FCS_TIME_30US_MASK   BIT(2)
+#define BT_HCI_LE_CS_T_FCS_TIME_40US_MASK   BIT(3)
+#define BT_HCI_LE_CS_T_FCS_TIME_50US_MASK   BIT(4)
+#define BT_HCI_LE_CS_T_FCS_TIME_60US_MASK   BIT(5)
+#define BT_HCI_LE_CS_T_FCS_TIME_80US_MASK   BIT(6)
+#define BT_HCI_LE_CS_T_FCS_TIME_100US_MASK  BIT(7)
+#define BT_HCI_LE_CS_T_FCS_TIME_120US_MASK BIT(8)
+
+#define BT_HCI_LE_CS_T_PM_TIME_10US_MASK BIT(0)
+#define BT_HCI_LE_CS_T_PM_TIME_20US_MASK BIT(1)
+
+#define BT_HCI_LE_CS_TX_SNR_CAPABILITY_18DB_MASK BIT(0)
+#define BT_HCI_LE_CS_TX_SNR_CAPABILITY_21DB_MASK BIT(1)
+#define BT_HCI_LE_CS_TX_SNR_CAPABILITY_24DB_MASK BIT(2)
+#define BT_HCI_LE_CS_TX_SNR_CAPABILITY_27DB_MASK BIT(3)
+#define BT_HCI_LE_CS_TX_SNR_CAPABILITY_30DB_MASK BIT(4)
+
+/* ---- LE Meta events ---- */
+struct bt_hci_evt_le_cs_read_remote_supported_capabilities_complete {
+	uint8_t  status;
+	uint16_t conn_handle;
+	uint8_t  num_config_supported;
+	uint16_t max_consecutive_procedures_supported;
+	uint8_t  num_antennas_supported;
+	uint8_t  max_antenna_paths_supported;
+	uint8_t  roles_supported;
+	uint8_t  modes_supported;
+	uint8_t  rtt_capability;
+	uint8_t  rtt_aa_only_n;
+	uint8_t  rtt_sounding_n;
+	uint8_t  rtt_random_payload_n;
+	uint16_t nadm_sounding_capability;
+	uint16_t nadm_random_capability;
+	uint8_t  cs_sync_phys_supported;
+	uint16_t subfeatures_supported;
+	uint16_t t_ip1_times_supported;
+	uint16_t t_ip2_times_supported;
+	uint16_t t_fcs_times_supported;
+	uint16_t t_pm_times_supported;
+	uint8_t  t_sw_time_supported;
+	uint8_t  tx_snr_capability;
+} __packed;
+
+struct bt_hci_evt_le_cs_read_remote_supported_capabilities_complete_v2 {
+	struct bt_hci_evt_le_cs_read_remote_supported_capabilities_complete v1;
+	uint16_t t_ip2_ipt_times_supported;
+	uint8_t  t_sw_ipt_time_supported;
+	uint8_t  rtt_2m_aa_only_n;
+	uint8_t  rtt_2m_sounding_n;
+	uint8_t  rtt_2m_random_sequence_n;
+} __packed;
+
+struct bt_hci_evt_le_cs_read_remote_fae_table_complete {
+	uint8_t  status;
+	uint16_t handle;
+	int8_t   remote_fae_table[72];
+} __packed;
+
+struct bt_hci_evt_le_cs_security_enable_complete {
+	uint8_t  status;
+	uint16_t handle;
+} __packed;
+
+struct bt_hci_evt_le_cs_config_complete {
+	uint8_t  status;
+	uint16_t handle;
+	uint8_t  config_id;
+	uint8_t  action;
+	uint8_t  main_mode_type;
+	uint8_t  sub_mode_type;
+	uint8_t  min_main_mode_steps;
+	uint8_t  max_main_mode_steps;
+	uint8_t  main_mode_repetition;
+	uint8_t  mode_0_steps;
+	uint8_t  role;
+	uint8_t  rtt_type;
+	uint8_t  cs_sync_phy;
+	uint8_t  channel_map[10];
+	uint8_t  channel_map_repetition;
+	uint8_t  channel_selection_type;
+	uint8_t  ch3c_shape;
+	uint8_t  ch3c_jump;
+	uint8_t  cs_enhancements_1;
+	uint8_t  t_ip1_time;
+	uint8_t  t_ip2_time;
+	uint8_t  t_fcs_time;
+	uint8_t  t_pm_time;
+} __packed;
+
+struct bt_hci_evt_le_cs_procedure_enable_complete {
+	uint8_t  status;
+	uint16_t handle;
+	uint8_t  config_id;
+	uint8_t  state;
+	uint8_t  tone_antenna_config_selection;
+	int8_t   selected_tx_power;
+	uint8_t  subevent_len[3];
+	uint8_t  subevents_per_event;
+	uint16_t subevent_interval;
+	uint16_t event_interval;
+	uint16_t procedure_interval;
+	uint16_t procedure_count;
+	uint16_t max_procedure_len;
+} __packed;
+
+struct bt_hci_evt_le_cs_subevent_result {
+	uint16_t conn_handle;
+	uint8_t  config_id;
+	uint16_t start_acl_conn_event_counter;
+	uint16_t procedure_counter;
+	uint16_t frequency_compensation;
+	int8_t   reference_power_level;
+	uint8_t  procedure_done_status;
+	uint8_t  subevent_done_status;
+	uint8_t  procedure_abort_reason : 4;
+	uint8_t  subevent_abort_reason : 4;
+	uint8_t  num_antenna_paths;
+	uint8_t  num_steps_reported;
+	uint8_t  step_data[0];                       /*!< Step_Mode + Step_Channel + Step_Data_Length + Step_Data. */
+} __packed;
+
+struct bt_hci_evt_le_cs_subevent_result_continue {
+	uint16_t conn_handle;
+	uint8_t  config_id;
+	uint8_t  procedure_done_status;
+	uint8_t  subevent_done_status;
+	uint8_t  procedure_abort_reason : 4;
+	uint8_t  subevent_abort_reason : 4;
+	uint8_t  num_antenna_paths;
+	uint8_t  num_steps_reported;
+	uint8_t  step_data[0];
+} __packed;
+
+struct bt_hci_evt_le_cs_test_end_complete {
+	uint8_t  status;
+#if 0
+	uint16_t num_packets_received;
+	uint16_t num_cs_tones_received;
+	uint16_t num_cs_silent_tones_received;
+	uint16_t num_cs_tones_transmitted;
+	uint16_t num_cs_silent_tones_transmitted;
+	uint16_t num_cs_tones_received_0_db;
+	uint16_t num_cs_tones_received_1_db;
+	uint16_t num_cs_tones_received_2_db;
+	uint16_t num_cs_tones_received_3_db;
+#endif
+} __packed;
+
+/* ---- Step data: role/mode specific data of each step (Vol 4 Part E 7.7.65.44) ---- */
+
+/* Main_Mode values, to be compared with step->mode */
+#define BT_HCI_OP_LE_CS_MAIN_MODE_1                     0x01
+#define BT_HCI_OP_LE_CS_MAIN_MODE_2                     0x02
+#define BT_HCI_OP_LE_CS_MAIN_MODE_3                     0x03
+
+/* mode-1 step data: RTT time difference */
+#define BT_HCI_LE_CS_TIME_DIFFERENCE_NOT_AVAILABLE      0x8000
+
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_EXT_UNLIKELY  0x00
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_VERY_UNLIKELY 0x01
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_UNLIKELY      0x02
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_POSSIBLE      0x03
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_LIKELY        0x04
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_VERY_LIKELY   0x05
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_EXT_LIKELY    0x06
+#define BT_HCI_LE_CS_PACKET_NADM_UNKNOWN              0xFF
+
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_SUCCESSFUL	      0x0
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_BIT_ERRORS_FOUND 0x1
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_AA_NOT_FOUND     0x2
+
+#define BT_HCI_LE_CS_PACKET_RSSI_NOT_AVAILABLE 0x7F
+
+/* mode-1 step data (Vol 4 Part E 7.7.65.44). The ToA_ToD_Initiator and ToD_ToA_Reflector parameters
+ * never exist in the same step, the one reported depends on the role of the local Controller, so
+ * they share the same two octets. The bit-fields assume little endian bit allocation. */
+struct bt_hci_le_cs_step_data_mode_1 {
+	uint8_t packet_quality_aa_check   : 4;	/*!< BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_* */
+	uint8_t packet_quality_bit_errors : 4;	/*!< Number of bit errors, 0 may mean no report available */
+	uint8_t packet_nadm;					/*!< BT_HCI_LE_CS_PACKET_NADM_* */
+	int8_t  packet_rssi;					/*!< Unit: dBm, 0x7F = not available */
+	union {
+		int16_t toa_tod_initiator;			/*!< Unit: 0.5 ns, 0x8000 = not available */
+		int16_t tod_toa_reflector;			/*!< Unit: 0.5 ns, 0x8000 = not available */
+	} __packed;
+	uint8_t packet_antenna;					/*!< Antenna identifier of the CS_SYNC packets, 0x01 to 0x04 */
+} __packed;
+
+/* mode-1 step data when sounding phase-based ranging is supported and the RTT type contains a
+ * sounding sequence: the common part above is followed by the two PCT of the CS_SYNC packets. */
+struct bt_hci_le_cs_step_data_mode_1_ss_rtt {
+	struct bt_hci_le_cs_step_data_mode_1 common;
+	uint8_t packet_pct1[4];					/*!< 0x00XXXXXX, 0xFFFFFFFF = not available */
+	uint8_t packet_pct2[4];					/*!< 0x00XXXXXX, 0xFFFFFFFF = not available */
+} __packed;
+
+/* mode-2 step data: tone information */
+
+#define BT_HCI_LE_CS_TONE_QUALITY_HIGH        0x0
+#define BT_HCI_LE_CS_TONE_QUALITY_MED         0x1
+#define BT_HCI_LE_CS_TONE_QUALITY_LOW         0x2
+#define BT_HCI_LE_CS_TONE_QUALITY_UNAVAILABLE 0x3
+
+#define BT_HCI_LE_CS_NOT_TONE_EXT_SLOT              0x0
+#define BT_HCI_LE_CS_TONE_EXT_SLOT_EXT_NOT_EXPECTED 0x1
+#define BT_HCI_LE_CS_TONE_EXT_SLOT_EXT_EXPECTED     0x2
+
+/* Per-tone data of mode-2 step data: Tone_PCT (3 octets) followed by Tone_Quality_Indicator (1 octet).
+ * The bit-fields assume little endian bit allocation (the first declared field takes the low bits). */
+struct bt_hci_le_cs_tone_info {
+	uint8_t phase_correction_term[3];	/*!< 24 bit PCT (12 bit I + 12 bit Q), little endian */
+	uint8_t quality_indicator   : 4;	/*!< 0x0 high / 0x1 medium / 0x2 low / 0x3 not available */
+	uint8_t extension_indicator : 4;	/*!< 0x0 not a tone extension slot, see BT_HCI_LE_CS_TONE_EXT_SLOT_* */
+} __packed;
+
+/* mode-2 step data: followed by n_ap + 1 tone_info entries, variable length */
+struct bt_hci_le_cs_step_data_mode_2 {
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_tone_info tone_info[0];
+} __packed;
+
+/* mode-3 step data: the mode-1 part followed by the mode-2 part, tone_info holds n_ap + 1 entries. */
+struct bt_hci_le_cs_step_data_mode_3 {
+	struct bt_hci_le_cs_step_data_mode_1 common;
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_tone_info tone_info[0];
+} __packed;
+
+/* mode-3 step data when sounding phase-based ranging is supported and the RTT type contains a
+ * sounding sequence: the two PCT of the CS_SYNC packets sit between the mode-1 part and the mode-2 part. */
+struct bt_hci_le_cs_step_data_mode_3_ss_rtt {
+	struct bt_hci_le_cs_step_data_mode_1 common;
+	uint8_t packet_pct1[4];
+	uint8_t packet_pct2[4];
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_tone_info tone_info[0];
+} __packed;
+
 
 #ifdef __cplusplus
 }
