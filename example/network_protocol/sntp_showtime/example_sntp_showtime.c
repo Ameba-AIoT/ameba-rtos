@@ -1,6 +1,7 @@
 #include "lwip_netconf.h"
 #include "log.h"
 #include "lwip/apps/sntp.h"
+#include "sntp/sntp_api.h"
 
 #define TIME_MODE    1	//0: for UTC with microseconds, 1: for timezone with seconds
 #define SNTP_SERVER               "pool.ntp.org"

@@ -112,6 +112,13 @@ static u32 spi_interrupt(void *Adaptor)
 		}
 	}
 
+	/* Slave: CS deasserted with a partial frame (e.g. CS glitch) -> reset SSI to realign bit counter,
+	 * after draining RX FIFO because resetting SSI flushes it */
+	if ((spi_obj->Role == SSI_SLAVE) && (InterruptStatus & SPI_BIT_MSTIS_FAEIS)) {
+		SSI_Cmd(spi_obj->spi_dev, DISABLE);
+		SSI_Cmd(spi_obj->spi_dev, ENABLE);
+	}
+
 	if (InterruptStatus & SPI_BIT_TXEIS) {
 		TransLen = SSI_SendData(spi_obj->spi_dev, spi_obj->TxData, spi_obj->TxLength, spi_obj->Role);
 		spi_obj->TxLength -= TransLen;
@@ -339,16 +346,17 @@ void spi_multislave_task(void)
 	GPIO_InitStructM1.GPIO_Pin = SPI_GPIO_CS0;
 	GPIO_InitStructM1.GPIO_Mode = GPIO_Mode_OUT;
 	GPIO_InitStructM1.GPIO_PuPd = GPIO_PuPd_NOPULL;
-	GPIO_Init(&GPIO_InitStructM1);
+	/* preset output high before GPIO_Init switches it to output, otherwise CS glitches low and slave latches a stray bit */
 	GPIO_WriteBit(SPI_GPIO_CS0, 1);
+	GPIO_Init(&GPIO_InitStructM1);
 
 	/* init gpio as CS1, default output high */
 	GPIO_InitTypeDef GPIO_InitStructM2;
 	GPIO_InitStructM2.GPIO_Pin = SPI_GPIO_CS1;
 	GPIO_InitStructM2.GPIO_Mode = GPIO_Mode_OUT;
 	GPIO_InitStructM2.GPIO_PuPd = GPIO_PuPd_NOPULL;
-	GPIO_Init(&GPIO_InitStructM2);
 	GPIO_WriteBit(SPI_GPIO_CS1, 1);
+	GPIO_Init(&GPIO_InitStructM2);
 
 	/* SPI1 as Master */
 	spi_master.Index = SPI_MASTER_INDEX;
@@ -436,6 +444,9 @@ void spi_multislave_task(void)
 	} else {
 		PAD_PullCtrl((u32)SPI_SCLK, GPIO_PuPd_UP);
 	}
+
+	/* frame alignment error interrupt stays on, so a partial frame is recovered as soon as CS goes high */
+	SSI_INTConfig(spi_slave.spi_dev, SPI_BIT_MSTIM_FAEIM, ENABLE);
 
 	int Counter, i;
 	int cs_low_pass = 0, cs_low_fail = 0, cs_deselected = 0;
