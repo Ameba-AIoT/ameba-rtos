@@ -1,11 +1,11 @@
 #define VERSION_MAJOR            0
 #define VERSION_MINOR            0
 #define VERSION_REVISION         0
-#define VERSION_BUILDNUM         924
-#define VERSION_GCID             0x54f220e6
-#define VERSION_GCIDH            0x5f476740
-#define VERSION_PGCID            0x8b6a57d5
-#define VERSION_PGCIDH           0x71c633c7
+#define VERSION_BUILDNUM         1014
+#define VERSION_GCID             0xa4fe37db
+#define VERSION_GCIDH            0x89203552
+#define VERSION_PGCID            0xbcc40a04
+#define VERSION_PGCIDH           0x34b157f3
 #define LIB_NAME                 "amebalite_le"
 #define CUSTOMER_NAME            lib
 #define CN_1                     'l'
@@ -16,16 +16,16 @@
 #define CN_6                     '#'
 #define CN_7                     '#'
 #define CN_8                     '#'
-#define BUILDING_TIME            "Wed Mar 19 13:57:01 2025"
+#define BUILDING_TIME            "Fri Dec  4 17:38:52 2026"
 #define NAME2STR(a)              #a
 #define CUSTOMER_NAME_S          #NAME2STR(CUSTOMER_NAME)
 #define NUM4STR(a,b,c,d)         #a "." #b "." #c "." #d
 #define VERSIONBUILDSTR(a,b,c,d) NUM4STR(a,b,c,d)
 #define VERSION_BUILD_STR        VERSIONBUILDSTR(VERSION_MAJOR,VERSION_MINOR,VERSION_REVISION,VERSION_BUILD)
-#define COMMIT                   54f220e65f47
-#define BUILDING_TIME_STR        Wed_2025_03_19_13_57_01
-#define BUILDER                  carrie_zhang
-#define BUILDER_STR              carrie_zhang
+#define COMMIT                   a4fe37db8920
+#define BUILDING_TIME_STR        Fri_2026_12_04_17_38_52
+#define BUILDER                  herry_li
+#define BUILDER_STR              herry_li
 #define TO_STR(R) NAME2STR(R)
 #define GENERATE_VERSION_MSG(MSG, VERSION, COMMIT, BUILDING_TIME, BUILDER) \
     GENERATE_VERSION_MSG_(MSG, VERSION, COMMIT, BUILDING_TIME, BUILDER)
