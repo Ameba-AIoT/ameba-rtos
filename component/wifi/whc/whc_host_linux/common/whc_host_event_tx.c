@@ -231,8 +231,7 @@ int whc_host_scan(struct rtw_scan_param *scan_param, u32 ssid_length, u8 block)
 
 	if (block) {
 		global_idev.mlme_priv.scan_block_param = block_param;
-
-		if (wait_for_completion_interruptible_timeout(&block_param->sema, RTW_SCAN_TIMEOUT) == 0) {
+		if (wait_for_completion_interruptible_timeout(&block_param->sema, msecs_to_jiffies(RTW_SCAN_TIMEOUT)) == 0) {
 			dev_err(global_idev.pwhc_dev, "%s: Scan timeout!\n", __func__);
 			ret = -EINVAL;
 		}
@@ -250,16 +249,14 @@ error:
 
 int whc_host_scan_abort(void)
 {
+	struct mlme_priv_t *mlme_priv = &global_idev.mlme_priv;
 	int ret = 0;
-	struct internal_block_param *block_param = NULL;
 
-	block_param = (struct internal_block_param *)kzalloc(sizeof(struct internal_block_param), GFP_KERNEL);
-	if (!block_param) {
-		ret = -ENOMEM;
-		goto exit;
-	}
-	/* initialize scan_abort_sema. */
-	init_completion(&block_param->sema);
+	/* WHY(RSWLANDIOT-17760): arm before sending ABORT, scan-done may arrive before send returns.
+	 * Completion is embedded (never freed), a late complete() after timeout is harmless. Do not kmalloc it per call.
+	 */
+	reinit_completion(&mlme_priv->scan_abort_done_sema);
+	mlme_priv->b_in_scan_abort = true;
 
 	whc_host_send_event(WHC_API_WIFI_SCAN_ABORT, NULL, 0, (u8 *)&ret, sizeof(int));
 
@@ -268,20 +265,13 @@ int whc_host_scan_abort(void)
 		goto exit;  /* there is no scan ongoing, just return SUCCESS*/
 	}
 
-	global_idev.mlme_priv.scan_abort_block_param = block_param;
-
-	if (wait_for_completion_interruptible_timeout(&block_param->sema, RTW_SCAN_ABORT_TIMEOUT) == 0) {
+	if (wait_for_completion_interruptible_timeout(&mlme_priv->scan_abort_done_sema, msecs_to_jiffies(RTW_SCAN_ABORT_TIMEOUT)) == 0) {
 		dev_err(global_idev.pwhc_dev, "%s: Scan abort wait timeout!\n", __func__);
 		ret = -EINVAL;
 	}
-	global_idev.mlme_priv.scan_abort_block_param = NULL;
 
 exit:
-	if (block_param) {
-		complete_release(&block_param->sema);
-		kfree((u8 *)block_param);
-	}
-
+	mlme_priv->b_in_scan_abort = false;
 	return ret;
 }
 
@@ -389,7 +379,7 @@ int whc_host_event_connect(struct rtw_network_info *connect_param, unsigned char
 	if (block) {
 		global_idev.mlme_priv.join_block_param = block_param;
 
-		if (wait_for_completion_interruptible_timeout(&block_param->sema, RTW_JOIN_TIMEOUT) == 0) {
+		if (wait_for_completion_interruptible_timeout(&block_param->sema, msecs_to_jiffies(RTW_JOIN_TIMEOUT)) == 0) {
 			dev_err(global_idev.pwhc_dev, "%s: Join bss timeout!\n", __func__);
 			global_idev.mlme_priv.rtw_join_status = RTW_JOINSTATUS_FAIL;
 			ret = -EINVAL;
