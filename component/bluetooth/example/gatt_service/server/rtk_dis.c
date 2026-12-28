@@ -161,73 +161,55 @@ uint16_t dis_set_params(dis_param_type_t param_type, uint8_t len, void *p_value)
 
 	switch (param_type) {
 	case DIS_PARAM_MANUFACTURER_NAME:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_manufacturer_name, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_manufacturer_name) - 1);
+		memcpy(dis_manufacturer_name, p_value, len);
+		dis_manufacturer_name[len] = '\0';
 		break;
+
 	case DIS_PARAM_MODEL_NUMBER:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_model_number, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_model_number) - 1);
+		memcpy(dis_model_number, p_value, len);
+		dis_model_number[len] = '\0';
 		break;
+
 	case DIS_PARAM_SERIAL_NUMBER:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_serial_number, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_serial_number) - 1);
+		memcpy(dis_serial_number, p_value, len);
+		dis_serial_number[len] = '\0';
 		break;
 
 	case DIS_PARAM_HARDWARE_REVISION:
-		if (len > 8) {
-			len = 8;
-		} else {
-			memcpy(dis_sys_id, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_hardware_rev) - 1);
+		memcpy(dis_hardware_rev, p_value, len);
+		dis_hardware_rev[len] = '\0';
 		break;
 
 	case DIS_PARAM_FIRMWARE_REVISION:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_firmware_rev, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_firmware_rev) - 1);
+		memcpy(dis_firmware_rev, p_value, len);
+		dis_firmware_rev[len] = '\0';
 		break;
 
 	case DIS_PARAM_SOFTWARE_REVISION:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_software_rev, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_software_rev) - 1);
+		memcpy(dis_software_rev, p_value, len);
+		dis_software_rev[len] = '\0';
 		break;
 
 	case DIS_PARAM_SYSTEM_ID:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_hardware_rev, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_sys_id));
+		memcpy(dis_sys_id, p_value, len);
 		break;
 
 	case DIS_PARAM_IEEE_DATA_LIST:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_ieee_data_list, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_ieee_data_list));
+		dis_ieee_data_list_len = len;
+		memcpy(dis_ieee_data_list, p_value, len);
 		break;
 
 	case DIS_PARAM_PNP_ID:
-		if (len > 20) {
-			len = 20;
-		} else {
-			memcpy(dis_pnp_id, p_value, len);
-		}
+		len = MIN(len, sizeof(dis_pnp_id));
+		memcpy(dis_pnp_id, p_value, len);
 		break;
 
 	default:

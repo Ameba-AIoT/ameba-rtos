@@ -159,7 +159,7 @@ static void _select_security_section_node(struct SECTION_NODE **dest_node, struc
 	}
 }
 
-static uint32_t _parse_patch_image(uint8_t *p_payload)
+static uint32_t _parse_patch_image(uint8_t *p_payload, bool *p_error)
 {
 	struct PATCH_INFO *info = patch_info;
 	struct SECTION_NODE *node;
@@ -186,11 +186,6 @@ static uint32_t _parse_patch_image(uint8_t *p_payload)
 		return 0;
 	}
 
-	if (info->section_cnt >= 64) {
-		BT_LOGE("Section number exceed 64!\r\n");
-		return 0;
-	}
-
 	position += HCI_PATCH_IMAGE_INFO_LEN;
 	LE_TO_UINT64(temp_image_len, position);
 	if (temp_image_len == 0) {
@@ -202,6 +197,7 @@ static uint32_t _parse_patch_image(uint8_t *p_payload)
 	node = (struct SECTION_NODE *)osif_mem_alloc(RAM_TYPE_DATA_ON, sizeof(struct SECTION_NODE));
 	if (node == NULL) {
 		BT_LOGE("Section node allocate fail!\r\n");
+		*p_error = true;
 		return 0;
 	}
 	memset(node, 0, sizeof(struct SECTION_NODE));
@@ -237,7 +233,7 @@ static uint32_t _parse_patch_image(uint8_t *p_payload)
 	return node->image_len;
 }
 
-static uint32_t _parse_sections(uint8_t *p_buf)
+static uint32_t _parse_sections(uint8_t *p_buf, bool *p_error)
 {
 	uint8_t *p_section;
 	uint32_t section_num, opcode, i;
@@ -258,10 +254,11 @@ static uint32_t _parse_sections(uint8_t *p_buf)
 
 		switch (opcode) {
 		case OPCODE_PATCH_IMAGE:
-			fw_len += _parse_patch_image(p_section + sizeof(opcode) + sizeof(payload_len));
+			fw_len += _parse_patch_image(p_section + sizeof(opcode) + sizeof(payload_len), p_error);
 			break;
 		default:
 			BT_LOGE("Unknown opcode 0x%x\r\n", opcode);
+			*p_error = true;
 			break;
 		}
 		p_section += sizeof(opcode) + sizeof(payload_len) + payload_len;
@@ -276,6 +273,7 @@ static uint8_t _get_patch_info(uint8_t *p_patch, uint32_t patch_len)
 	uint32_t version_date, version_time, reserved;
 	uint32_t fw_len;
 	uint8_t sig_len = 8;
+	bool error = false;
 
 	info->patch_buf = p_patch;
 	info->patch_len = patch_len;
@@ -286,10 +284,13 @@ static uint8_t _get_patch_info(uint8_t *p_patch, uint32_t patch_len)
 
 	hci_platform_get_config(&info->config_buf, &info->config_len);
 
-	fw_len = _parse_sections(info->patch_buf + sig_len + sizeof(version_date) + sizeof(version_time) + sizeof(reserved));
+	fw_len = _parse_sections(info->patch_buf + sig_len + sizeof(version_date) + sizeof(version_time) + sizeof(reserved), &error);
+	if (error) {
+		return HCI_FAIL;
+	}
 	if (fw_len == 0) {
 		BT_LOGE("Available patch not found!\r\n");
-		return HCI_IGNORE;
+		return HCI_FAIL;
 	}
 	BT_LOGA("FW Length: %d\r\n", fw_len);
 
@@ -324,15 +325,17 @@ static void hci_patch_download_done(void)
 	struct list_head *pos, *next;
 	struct SECTION_NODE *node;
 
+	if (patch_info == NULL) {
+		return;
+	}
+
 	list_for_each_safe(pos, next, &patch_info->head_node.list) {
 		node = list_entry(pos, struct SECTION_NODE, list);
 		list_del_init(pos);
 		osif_mem_free(node);
 	}
 
-	if (patch_info) {
-		osif_mem_free(patch_info);
-	}
+	osif_mem_free(patch_info);
 	patch_info = NULL;
 }
 
@@ -487,6 +490,7 @@ uint8_t hci_patch_download_v3(uint16_t opcode, uint8_t *p_patch, uint32_t patch_
 
 		/* Check Resp: OpCode and Status */
 		if (buf[3] != (uint8_t)(opcode >> 0) || buf[4] != (uint8_t)(opcode >> 8) || buf[5] != 0x00) {
+			ret = HCI_FAIL;
 			goto dl_patch_done;
 		}
 

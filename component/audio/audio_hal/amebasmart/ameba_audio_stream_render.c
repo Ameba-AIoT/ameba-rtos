@@ -625,11 +625,7 @@ Stream *ameba_audio_stream_tx_init(uint32_t device, StreamConfig config)
 	}
 
 	//enable sport interrupt
-	uint32_t irq = ameba_audio_get_sport_irq(rstream->stream.sport_dev_num);
-	InterruptDis(irq);
-	InterruptUnRegister(irq);
-	InterruptRegister((IRQ_FUN)ameba_audio_stream_tx_sport_interrupt, irq, (uint32_t)rstream, 4);
-	InterruptEn(irq, 4);
+	ameba_audio_sport_irq_attach(&rstream->stream);
 
 	rstream->stream.state = STATE_INITED;
 
@@ -1154,6 +1150,7 @@ void ameba_audio_stream_tx_close(Stream *stream)
 		}
 		rstream->stream.trigger_tstamp = ameba_audio_get_now_ns();
 
+		ameba_audio_sport_irq_detach(&rstream->stream);
 		AUDIO_SP_Deinit(rstream->stream.sport_dev_num, SP_DIR_TX);
 
 		ameba_audio_reset_audio_ip_status((Stream *)rstream);
