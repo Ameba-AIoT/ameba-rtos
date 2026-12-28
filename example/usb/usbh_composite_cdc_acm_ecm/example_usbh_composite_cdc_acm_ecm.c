@@ -35,6 +35,7 @@
 #define USBH_COMP_START_THREAD_STACK_SIZE                       (1536U)
 #define USBH_COMP_HOTPLUG_THREAD_STACK_SIZE                     (1536U)
 #define USBH_COMP_LINK_THREAD_STACK_SIZE                        (1600U)
+#define USBH_COMP_MAIN_TASK_STACK_SIZE                          1792U
 
 /**
  * @brief Enable GPIO-driven power control for the attached USB device
@@ -244,7 +245,7 @@ static const usbh_cdc_ecm_config_t composite_ecm_class_cfg = {
 static const usbh_config_t usbh_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.isr_priority = INT_PRI_MIDDLE,
-	.main_task_stack_size = 1792U,
+	.main_task_stack_size = USBH_COMP_MAIN_TASK_STACK_SIZE,
 	.main_task_priority = USBH_COMP_INIT_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.class_num = 2U,   /* CDC-ACM + CDC-ECM */
