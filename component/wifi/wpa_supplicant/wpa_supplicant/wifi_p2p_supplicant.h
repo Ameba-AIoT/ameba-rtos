@@ -131,7 +131,7 @@ int wifi_p2p_start_auto_go(struct p2p_auto_go_params *param);
 int wifi_p2p_drv_deinit(enum p2p_group_removal_reason removal_reason);
 int wifi_p2p_disconnect(void);
 void wifi_p2p_find(u32 timeout);
-void wifi_p2p_show_peers(void);
+int wifi_p2p_show_peers(void);
 void wifi_p2p_connect_cmd(struct p2p_connect_params *params);
 
 #endif //_WIFI_P2P_SUPPLICANT_H_

@@ -430,8 +430,8 @@ static void whc_host_event_handle(struct sk_buff *pskb)
 		if (global_idev.mlme_priv.scan_block_param) {
 			complete(&global_idev.mlme_priv.scan_block_param->sema);
 		}
-		if (global_idev.mlme_priv.scan_abort_block_param) {
-			complete(&global_idev.mlme_priv.scan_abort_block_param->sema);
+		if (global_idev.mlme_priv.b_in_scan_abort) {
+			complete(&global_idev.mlme_priv.scan_abort_done_sema);
 		}
 		break;
 	case WHC_API_IP_ACS:
