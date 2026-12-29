@@ -147,7 +147,7 @@ void whc_msg_q_init(void)
 	rtos_sema_create_static(&g_ipc_msg_q_priv.msg_q_sema, 0, RTOS_MAX_TIMEOUT);
 	rtos_mutex_create_static(&g_ipc_msg_q_priv.msg_send_lock);
 
-	g_ipc_msg_q_priv.ipc_msg_node_max = wifi_user_config.skb_num_np;
+	g_ipc_msg_q_priv.ipc_msg_node_max = wifi_user_config.skb_num_common;
 	g_ipc_msg_q_priv.ipc_msg_pool = (struct ipc_msg_node *)rtos_mem_zmalloc(g_ipc_msg_q_priv.ipc_msg_node_max * sizeof(struct ipc_msg_node));
 	for (i = 0; i < g_ipc_msg_q_priv.ipc_msg_node_max; i++) {
 		g_ipc_msg_q_priv.ipc_msg_pool[i].is_used = 0;

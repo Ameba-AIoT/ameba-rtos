@@ -8,7 +8,7 @@
 
 static const char *const TAG = "PSRAM";
 
-u8 APM_WR_INIT_LATENCY_SPEC[6] = {
+const u8 APM_WR_INIT_LATENCY_SPEC[6] = {
 	APM_WR_INIT_LATENCY_3CLK,
 	APM_WR_INIT_LATENCY_4CLK,
 	APM_WR_INIT_LATENCY_5CLK,
@@ -17,18 +17,18 @@ u8 APM_WR_INIT_LATENCY_SPEC[6] = {
 	APM_WR_INIT_LATENCY_8CLK,
 };
 
-u8 WB_RD_CMD_TYPE[3] = {
+const u8 WB_RD_CMD_TYPE[3] = {
 	WB_RD_CMD_LINEAR,
 	WB_RD_CMD_WRAPPED,
 	WB_RD_CMD_LINEAR
 };
-u8 WB_WR_CMD_TYPE[3] = {
+const u8 WB_WR_CMD_TYPE[3] = {
 	WB_WR_CMD_LINEAR,
 	WB_WR_CMD_WRAPPED,
 	WB_WR_CMD_LINEAR
 };
 
-u8 WB_WR_INIT_LATENCY_SPEC[8] = {
+const u8 WB_WR_INIT_LATENCY_SPEC[8] = {
 	WB_WR_INIT_LATENCY_3CLK,
 	WB_WR_INIT_LATENCY_4CLK,
 	WB_WR_INIT_LATENCY_5CLK,
@@ -39,7 +39,7 @@ u8 WB_WR_INIT_LATENCY_SPEC[8] = {
 	WB_WR_INIT_LATENCY_10CLK
 };
 
-static u32 PSRAM_CALIB_PATTERN[6] = {
+static const u32 PSRAM_CALIB_PATTERN[6] = {
 	0x11223344,
 	0xA55AA55A,
 	0x5AA55AA5,
@@ -707,7 +707,7 @@ bool PSRAM_calibration(void)
 	u32 phase = 0;
 	u32 par_bk = psram_phy->PSPHY_CAL_PAR;
 	u32 tempPHYPara = par_bk & (~PSPHY_MASK_CFG_CAL_N) & (~PSPHY_MASK_PRE_CAL_PHASE);
-	u32 *tempdatawr = PSRAM_CALIB_PATTERN;
+	const u32 *tempdatawr = PSRAM_CALIB_PATTERN;
 	u32 tempdatard[6] = {0, 0, 0, 0, 0, 0};
 	int window_start = -1;
 	int window_end = -1;

@@ -157,7 +157,7 @@
 #define RUART_BIT_RXDMA_OWNER             ((u32)0x00000001 << 21)          /*!<R/W 0x0  * 0: GDMA * 1: UART, interrupt enable signal other than erpd should be masked */
 #define RUART_BIT_IRDA_RX_INV             ((u32)0x00000001 << 20)          /*!<R/W 0x0  irda_rx_i reverse input enable */
 #define RUART_BIT_IRDA_TX_INV             ((u32)0x00000001 << 19)          /*!<R/W 0x0  irda_tx_o reverse output enable */
-#define RUART_MASK_RXDMA_BURSTSIZE        ((u32)0x000000FF << 11)          /*!<R/W 0x4  RXDMA burstsize, maximum value is 16. */
+#define RUART_MASK_RXDMA_BURSTSIZE        ((u32)0x000000FF << 11)          /*!<R/W 0x4  RXDMA burstsize, maximum value is half of rxfifo depth. */
 #define RUART_RXDMA_BURSTSIZE(x)          (((u32)((x) & 0x000000FF) << 11))
 #define RUART_GET_RXDMA_BURSTSIZE(x)      ((u32)(((x >> 11) & 0x000000FF)))
 #define RUART_MASK_TXDMA_BURSTSIZE        ((u32)0x000000FF << 3)          /*!<R/W 0x4  TXDMA burstsize, maximum value is 16. */

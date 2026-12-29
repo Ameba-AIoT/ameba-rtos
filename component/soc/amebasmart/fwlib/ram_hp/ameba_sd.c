@@ -1892,7 +1892,7 @@ SD_RESULT SD_Init(void)
 	} else {
 		/* cd signal is high: card is not inserted */
 		RTK_LOGS(TAG, RTK_LOG_INFO, "No card! Please insert the card into the slot...\n");
-		if ((CPU_InInterrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
+		if ((rtos_critical_is_in_interrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
 			if (sd_sema_take_fn(SD_SEMA_MAX_DELAY) != RTK_SUCCESS) {
 				RTK_LOGS(TAG, RTK_LOG_WARN, "No card is inserted in %dms!\n", SD_SEMA_MAX_DELAY);
 			}

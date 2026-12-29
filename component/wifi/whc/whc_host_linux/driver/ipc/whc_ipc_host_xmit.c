@@ -27,10 +27,10 @@ static struct dev_sk_buff *whc_ipc_host_find_one_free_skb(u32 *skb_index, bool *
 {
 	struct dev_sk_buff *skb;
 	u32 start_idx = *skb_index;
-	int skb_num_ap = global_idev.wifi_user_config.skb_num_ap;
+	int skb_num_txdata = global_idev.wifi_user_config.skb_num_txdata;
 
 	do {
-		*skb_index = (*skb_index + 1) % skb_num_ap;
+		*skb_index = (*skb_index + 1) % skb_num_txdata;
 		skb = &global_idev.xmit_priv.host_skb_buff[*skb_index];
 		if (skb->busy == 0) {
 			return skb;
@@ -53,7 +53,7 @@ int whc_host_xmit_entry(int idx, struct sk_buff *pskb)
 	bool b_dropped = false;
 	int size = 0;
 	struct whc_ipc_ex_msg ipc_msg = {0};
-	int skb_num_ap = global_idev.wifi_user_config.skb_num_ap;
+	int skb_num_txdata = global_idev.wifi_user_config.skb_num_txdata;
 
 	if (!global_idev.host_init_done) {
 		dev_err(global_idev.pwhc_dev, "Host xmit err: wifi not init\n");
@@ -80,7 +80,7 @@ int whc_host_xmit_entry(int idx, struct sk_buff *pskb)
 		goto func_exit;
 	}
 	skb->busy = 1;
-	global_idev.xmit_priv.skb_idx = (skb_index + 1) % skb_num_ap;/*next skb, for next tx*/
+	global_idev.xmit_priv.skb_idx = (skb_index + 1) % skb_num_txdata;/*next skb, for next tx*/
 	atomic_dec(&global_idev.xmit_priv.skb_free_num);
 	spin_unlock(&(global_idev.xmit_priv.skb_lock));
 
@@ -130,7 +130,7 @@ int whc_host_xmit_init(void)
 {
 	struct device *pdev = global_idev.ipc_dev;
 	struct xmit_priv_t *xmit_priv = &global_idev.xmit_priv;
-	int skb_num_ap = global_idev.wifi_user_config.skb_num_ap;
+	int skb_num_txdata = global_idev.wifi_user_config.skb_num_txdata;
 	int skb_buf_size = global_idev.wifi_user_config.skb_buf_size;
 	unsigned char *skb_data_buf = NULL;
 	int i;
@@ -141,8 +141,9 @@ int whc_host_xmit_init(void)
 	}
 
 	xmit_priv->skb_buf_max_size = ((skb_buf_size + (SKB_CACHE_SZ - 1)) & ~(SKB_CACHE_SZ - 1));
-	xmit_priv->host_skb_buff = (struct dev_sk_buff *)dma_alloc_coherent(pdev, sizeof(struct dev_sk_buff) * skb_num_ap, &xmit_priv->host_skb_buff_phy, GFP_KERNEL);
-	skb_data_buf = dma_alloc_coherent(pdev, xmit_priv->skb_buf_max_size * skb_num_ap, &xmit_priv->host_skb_data_phy, GFP_KERNEL);
+	xmit_priv->host_skb_buff = (struct dev_sk_buff *)dma_alloc_coherent(pdev, sizeof(struct dev_sk_buff) * skb_num_txdata,
+							   &xmit_priv->host_skb_buff_phy, GFP_KERNEL);
+	skb_data_buf = dma_alloc_coherent(pdev, xmit_priv->skb_buf_max_size * skb_num_txdata, &xmit_priv->host_skb_data_phy, GFP_KERNEL);
 	if (!xmit_priv->host_skb_buff || !skb_data_buf) {
 		dev_err(global_idev.pwhc_dev, "%s: malloc failed.", __func__);
 		return -ENOMEM;
@@ -151,13 +152,13 @@ int whc_host_xmit_init(void)
 		dev_err(global_idev.pwhc_dev, "%s: skb not align.", __func__);
 	}
 
-	memset(xmit_priv->host_skb_buff, 0, sizeof(struct dev_sk_buff) * skb_num_ap);
-	memset(skb_data_buf, 0, xmit_priv->skb_buf_max_size * skb_num_ap);
-	for (i = 0; i < skb_num_ap; i++) {
+	memset(xmit_priv->host_skb_buff, 0, sizeof(struct dev_sk_buff) * skb_num_txdata);
+	memset(skb_data_buf, 0, xmit_priv->skb_buf_max_size * skb_num_txdata);
+	for (i = 0; i < skb_num_txdata; i++) {
 		xmit_priv->host_skb_buff[i].buf = skb_data_buf + xmit_priv->skb_buf_max_size * i;
 	}
 	spin_lock_init(&(xmit_priv->skb_lock));
-	atomic_set(&global_idev.xmit_priv.skb_free_num, skb_num_ap);
+	atomic_set(&global_idev.xmit_priv.skb_free_num, skb_num_txdata);
 
 	return 0;
 }
@@ -166,13 +167,13 @@ void whc_host_xmit_deinit(void)
 {
 	struct device *pdev = global_idev.ipc_dev;
 	struct xmit_priv_t *xmit_priv = &global_idev.xmit_priv;
-	int skb_num_ap = global_idev.wifi_user_config.skb_num_ap;
+	int skb_num_txdata = global_idev.wifi_user_config.skb_num_txdata;
 
 	if (xmit_priv->host_skb_buff) {
 		if (xmit_priv->host_skb_buff[0].buf) {
-			dma_free_coherent(pdev, xmit_priv->skb_buf_max_size * skb_num_ap, xmit_priv->host_skb_buff[0].buf, xmit_priv->host_skb_data_phy);
+			dma_free_coherent(pdev, xmit_priv->skb_buf_max_size * skb_num_txdata, xmit_priv->host_skb_buff[0].buf, xmit_priv->host_skb_data_phy);
 		}
-		dma_free_coherent(pdev, sizeof(struct dev_sk_buff) * skb_num_ap, xmit_priv->host_skb_buff, xmit_priv->host_skb_buff_phy);
+		dma_free_coherent(pdev, sizeof(struct dev_sk_buff) * skb_num_txdata, xmit_priv->host_skb_buff, xmit_priv->host_skb_buff_phy);
 		memset(&global_idev.xmit_priv, 0, sizeof(struct xmit_priv_t));
 	}
 }

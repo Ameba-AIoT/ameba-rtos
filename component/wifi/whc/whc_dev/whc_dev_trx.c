@@ -31,7 +31,7 @@ void whc_dev_xmit_tasklet(void)
 		/* release node */
 		rtos_mem_free((u8 *)p_node);
 		continus_handle++;
-		if (continus_handle > (wifi_user_config.skb_num_np / 2)) {
+		if (continus_handle > (wifi_user_config.skb_num_common / 2)) {
 			break;
 		}
 

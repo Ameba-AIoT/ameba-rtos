@@ -45,12 +45,23 @@ ameba_list_append(private_sources
 	rtk_hids_iso_client.c
 	rtk_scan_param_client.c
 	rtk_ots_client.c
+	rtk_ras_client.c
 )
 
 ameba_list_append(private_includes
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ../server
 )
 
+if(CONFIG_BT_HAS_CS)
+    ameba_list_append(private_sources
+        rtk_ras_client.c
+    )
+
+    ameba_list_append(private_includes
+        ../server
+    )
+endif()
 # Component private part, user config end
 #------------------------------#
 

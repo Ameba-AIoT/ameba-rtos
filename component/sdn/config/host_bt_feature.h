@@ -53,6 +53,10 @@
 #define CONFIG_BLE_LL_PAWR_SCAN_ENABLE
 #endif
 
+#if (defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT)
+#define CONFIG_BLE_LL_CS_ENABLE
+#endif
+
 #if (defined(RTK_BREDR_SUPPORT) && RTK_BREDR_SUPPORT)
 #define CONFIG_BT_LL_CLASSIC_ENABLE
 #endif

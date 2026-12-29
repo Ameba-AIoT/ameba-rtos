@@ -157,6 +157,10 @@ static u32 bt_inic_sdio_dev_suspend(u32 expected_idle_time, void *param)
 	BT_LOGD("Enter %s \r\n", __func__);
 
 	SDIO_SetReady(SDIO_BT, DISABLE);
+#ifdef LSYS_BIT_SDD_WAK_MSK
+	// for RLE1509 FPGA SDIO BT wake up test
+	HAL_WRITE32(SYSTEM_CTRL_BASE, REG_LSYS_SDIO_CTRL, HAL_READ32(SYSTEM_CTRL_BASE, REG_LSYS_SDIO_CTRL) | LSYS_BIT_SDD_WAK_MSK);
+#endif
 
 	return TRUE;
 }
@@ -173,10 +177,25 @@ static u32 bt_inic_sdio_dev_resume(u32 expected_idle_time, void *param)
 #endif
 
 	SDIO_SetReady(SDIO_BT, ENABLE);
+#ifdef LSYS_BIT_SDD_WAK_MSK
+	// for RLE1509 FPGA SDIO BT wake up test
+	HAL_WRITE32(SYSTEM_CTRL_BASE, REG_LSYS_SDIO_CTRL, HAL_READ32(SYSTEM_CTRL_BASE, REG_LSYS_SDIO_CTRL) & ~LSYS_BIT_SDD_WAK_MSK);
+#endif
 
 	return TRUE;
 }
 
+/*
+for verify RLE1509 FPGA BT SDIO wake up test, should notice steps below
+0.The physical dupont wire(for SDIO data) connected with FPGA and Raspberry Pi for should as short as possible.
+1.By default, the sdn client will hang in rtos_mem_zmalloc() called by sdn_add_protocol()
+AP core:bt_inic_recv_from_host()-->sdn_host_enable()-->sdn_add_protocol()-->sdn_h2c()-->rtos_sema_take(g_sdn_host_intf.tx.ctrl_sema, MUTEX_WAIT_TIMEOUT);
+NP core:_rx_task_hdl()-->_sdn_ctrl_rx()-->sdn_add_protocol()-->ble_ll_init()-->ble_conn_init()-->ble_conn_mem_alloc()-->rtos_mem_zmalloc()
+Solution:for rtos_mem_zmalloc(size) in ble_conn_mem_alloc(), reduce size param as small as possible, then the hang will not occur.
+2.In component/soc/RLE1509/lib/pmc/ameba_pmc_km4tz_lib.c, should set #if !defined(CONFIG_WHC_INTF_IPC) && defined(CONFIG_WHC_DEV) to #if 0
+For WHC_DEV mode, AP should send IPC message to NP core for CG/PG mode.
+3.On NS core main, should enable SDIO_BT_IRQ interrupt.
+*/
 void bt_inic_sdio_init(void)
 {
 	u32 i;

@@ -44,10 +44,11 @@ For example:
   - Connect `SPI0_SCLK (_PA_7)` to `SPI1_SCLK (_PA_25)`
   - Connect `SPI0_CS (_PA_10)` to `SPI1_CS (_PA_28)`
 - On RTL8735C, connect as below
-  - Connect `SPI0_MOSI (_PC_8)` to `SPI1_MOSI (_PF_6)`
-  - Connect `SPI0_MISO (_PE_7)` to `SPI1_MISO (_PF_5)`
-  - Connect `SPI0_SCLK (_PC_6)` to `SPI1_SCLK (_PF_4)`
-  - Connect `SPI0_CS (_PC_9)` to `SPI1_CS (_PF_7)
+  - Connect `SPI0_MOSI (_PE_8)` to `SPI1_MOSI (_PF_12)`
+  - Connect `SPI0_MISO (_PE_7)` to `SPI1_MISO (_PF_11)`
+  - Connect `SPI0_SCLK (_PE_6)` to `SPI1_SCLK (_PF_10)`
+  - Connect `SPI0_CS (_PE_9)` to `SPI1_CS (_PF_13)`
+  - On RTL8735C, SPI master and SPI slave are separate IPs, this example uses SPI0 master and SPI0 slave. `SPI1_XXX` are the pins of SPI0 master, and `SPI0_XXX` are the pins of SPI0 slave.
 
 
 # SW Configuration
@@ -66,7 +67,7 @@ For example:
 
 # Note
 
-1. Para spi_idx should be assigned first in the initialization process where SPI1(0x1)is for Master and SPI0(0x0) is for Slave
+1. Para spi_idx should be assigned first in the initialization process where SPI1(0x1)is for Master and SPI0(0x0) is for Slave. On RTL8735C, index 0 (SPI0 master) is for Master and index 2 (SPI0 slave) is for Slave
 2. Under DMA mode, both CPU and DMA have access to SPI buffer.
 3. Start address of SPI buffer should be 32-Byte aligned and size of SPI buffer should be multiple of 32 Byte.
 

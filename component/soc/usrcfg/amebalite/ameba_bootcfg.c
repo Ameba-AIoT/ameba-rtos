@@ -49,7 +49,7 @@ MMU_ConfDef Flash_MMU_Config[] = {
 * @brif	RCC Configuration.
 *	 by Users.
 */
-RCC_ConfDef RCC_Config[] = {
+const RCC_ConfDef RCC_Config[] = {
 	/*Function,				Clock,							State*/
 	/* AON */
 	{APBPeriph_SDM32K,		APBPeriph_SDM32K_CLOCK,			ENABLE},
@@ -71,7 +71,7 @@ u32 Cert_PKHash_OTP_ADDR = SEC_PKKEY_PK1_0;
 // for dsp, max 500MHz under 1.0v, max 400MHz under 0.9v
 // CPUPLL(PLLM)/DSPPLL(PLLD) can be 330MHz~660MHz
 // All CLKDIV range is [1, 16]
-SocClk_Info_TypeDef SocClk_Info[] = {
+const SocClk_Info_TypeDef SocClk_Info[] = {
 	/* PLLM_CLK,  PLLD_CLK,  Vol_Type,      CPU_CKD,             PSRAMC_CKD*/
 	{PLL_600M,    PLL_500M,  CORE_VOL_0P9,  CLKDIV(3) | ISPLLM,  CLKDIV(2) | ISPLLM}, /* 0.9V, PSRAM-166M */
 	{PLL_600M,    PLL_500M,  CORE_VOL_1P0,  CLKDIV(3) | ISPLLM,  CLKDIV(2) | ISPLLM}, /* 1.0V, PSRAM-166M */
@@ -85,6 +85,6 @@ SocClk_Info_TypeDef SocClk_Info[] = {
 * when Boot_SocClk_Info_Idx is 0xFF, set socclk by chipinfo Automatically
 * when Boot_SocClk_Info_Idx is [0, 3], set socclk by SocClk_Info[Boot_SocClk_Info_Idx]
 */
-u8 Boot_SocClk_Info_Idx = CONFIG_CLKCFG_IDX;
+const u8 Boot_SocClk_Info_Idx = CONFIG_CLKCFG_IDX;
 
 

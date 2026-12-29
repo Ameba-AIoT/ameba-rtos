@@ -34,16 +34,23 @@
 static void whc_p2p_ndev_unregister(struct net_device *ndev,
 									struct wireless_dev *wdev)
 {
-	/* Step 1: sever both links so neither direction can reach the other */
-	wdev->netdev = NULL;
-	ndev->ieee80211_ptr = NULL;
+	/* Keep ndev->ieee80211_ptr intact across close/unregister so cfg80211's
+	 * NETDEV_DOWN notifier decrements rdev->opencount; otherwise wiphy_unregister()
+	 * blocks forever waiting for rdev->opencount == 0 on disconnect/rmmod. */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
+	if (ndev->flags & IFF_UP) {
+		struct wiphy *wiphy = wdev->wiphy;
 
-	/* Step 2+3: remove from wiphy list (non-netdev path) and free */
-	cfg80211_unregister_wdev(wdev);
-	kfree((u8 *)wdev);
-
-	/* Step 4+5: unregister and free the orphaned netdev */
+		wiphy_unlock(wiphy);
+		dev_close(ndev);
+		wiphy_lock(wiphy);
+	}
+	cfg80211_unregister_netdevice(ndev);
+#else
 	unregister_netdevice(ndev);
+#endif
+	ndev->ieee80211_ptr = NULL;
+	kfree((u8 *)wdev);
 	free_netdev(ndev);
 }
 

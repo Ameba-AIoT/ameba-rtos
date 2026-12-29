@@ -46,10 +46,10 @@
   - Connect `SPI_SCLK (_PA_7)`  [Slave] to `SPI_SCLK (_PA_7)`  [Master]
   - Connect `SPI_CS   (_PA_10)` [Slave] to `SPI_CS   (_PA_10)` [Master]
 - On RTL8735C, connect as below
-  - Connect `SPI_MOSI (_PC_8)`  [Slave] to `SPI1_MOSI (_PF_6)` [Master]
-  - Connect `SPI_MISO (_PE_7)`  [Slave] to `SPI1_MISO (_PF_5)` [Master]
-  - Connect `SPI_SCLK (_PC_6)`  [Slave] to `SPI1_SCLK (_PF_4)` [Master]
-  - Connect `SPI_CS (_PC_9)`    [Slave] to `SPI1_CS (_PF_7)`   [Master]
+  - Connect `SPI_MOSI (_PE_8)` [Slave] to `SPI_MOSI (_PF_12)` [Master]
+  - Connect `SPI_MISO (_PE_7)` [Slave] to `SPI_MISO (_PF_11)` [Master]
+  - Connect `SPI_SCLK (_PE_6)` [Slave] to `SPI_SCLK (_PF_10)` [Master]
+  - Connect `SPI_CS (_PE_9)` [Slave] to `SPI_CS (_PF_13)` [Master]
 
 
 1. If you have SPI master device, choose your own master's pins to connect instead of master's pins mentioned in step1, then ignore step3 and goto step4 of HW Configuration. Otherwise goto step3.

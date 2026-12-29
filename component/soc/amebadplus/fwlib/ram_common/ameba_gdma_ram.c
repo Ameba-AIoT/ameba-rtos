@@ -816,21 +816,31 @@ GDMA_Resume(u8 GDMA_Index, u8 GDMA_ChNum)
 __weak  u8
 GDMA_Abort(u8 GDMA_Index, u8 GDMA_ChNum)
 {
-	u32 timeout = 500;
+	u32 round;
+	u32 timeout;
 	GDMA_TypeDef *GDMA = ((GDMA_TypeDef *) GDMA_BASE);
 	if (TrustZone_IsSecure()) {
 		GDMA = ((GDMA_TypeDef *) GDMA0_REG_BASE_S);
 	}
 
-	GDMA_Suspend(GDMA_Index, GDMA_ChNum);
-	/* CH_EN can only be cleared once INACTIVE is set (a write of 0 is ignored otherwise), so wait for INACTIVE only.
-	 * On timeout the channel is left suspended; resuming would make the caller's later disable ineffective. */
-	while (timeout--) {
-		if (GDMA->CH[GDMA_ChNum].CFG_LOW & BIT_CFGx_L_INACTIVE) {
+	/* INACTIVE is unreliable, write CH_EN = 0 until it reads clear. A peripheral channel may stay busy while suspended:
+	 * resume it, wait 100 us (first 5 rounds) or 1 ms, and suspend it again. About 25 ms if it never stops. */
+	for (round = 0; round < 20; round++) {
+		GDMA_Suspend(GDMA_Index, GDMA_ChNum);
+		timeout = 500;
+		while (timeout--) {
 			GDMA_Cmd(GDMA_Index, GDMA_ChNum, DISABLE);
-			return TRUE;
+			if (!(GDMA->ChEnReg & BIT(GDMA_ChNum))) {
+				/* No suspend left for the next start */
+				GDMA_Resume(GDMA_Index, GDMA_ChNum);
+				return TRUE;
+			}
+			DelayUs(1);
 		}
-		DelayUs(1);
+		if (round < 19) {
+			GDMA_Resume(GDMA_Index, GDMA_ChNum);
+			DelayUs(round < 5 ? 100 : 1000);
+		}
 	}
 
 	return FALSE;

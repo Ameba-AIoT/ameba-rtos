@@ -15,7 +15,7 @@ struct wifi_user_conf wifi_user_config __attribute__((aligned(64)));
 
 _WEAK void wifi_set_user_config(void)
 {
-	int skb_num_np_rsvd;
+	int skb_num_rsvd;
 	_memset(&wifi_user_config, 0, sizeof(struct wifi_user_conf));
 
 	/* below items for user config, for details, see wifi_user_conf in ameba_wificfg_common.h */
@@ -31,39 +31,41 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.auto_reconnect_interval = 5;
 	wifi_user_config.no_beacon_disconnect_time = 9; /* unit 2s, default 18s */
 
-#if (defined(CONFIG_WHC_INTF_SPDIO) || defined(CONFIG_WHC_INTF_USB))
-	skb_num_np_rsvd = 10; /*4 for rx_ring_buffer + 2 for mgnt trx + 4 for spido rx_ring_buffer */
-	wifi_user_config.skb_num_np = 20;  /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 0;
+#if defined(CONFIG_WHC_INTF_USB)
+	skb_num_rsvd = 5; /*4 for rx_ring_buffer + 1 for mgnt trx */
+	wifi_user_config.skb_num_common = 13;  /* for rx, mgnt and device own tx, should >= rx_ampdu_num + skb_num_rsvd. */
+	wifi_user_config.skb_num_txdata = 9;  /* tx only, 3 for usb bulk out + 6 for tx */
+	wifi_user_config.rx_ampdu_num = 8;
+#elif defined(CONFIG_WHC_INTF_SPDIO)
+	skb_num_rsvd = 10; /*4 for rx_ring_buffer + 2 for mgnt trx + 4 for spido rx_ring_buffer */
+	wifi_user_config.skb_num_common = 20;  /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
 	wifi_user_config.rx_ampdu_num = 8;
 #elif defined(CONFIG_WHC_INTF_SPI)
-	skb_num_np_rsvd = 7; /*4 for rx_ring_buffer + 2 for mgnt trx + 1 for spi rx_dma_buffer */
-	wifi_user_config.skb_num_np = 14;  /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 0;
+	skb_num_rsvd = 7; /*4 for rx_ring_buffer + 2 for mgnt trx + 1 for spi rx_dma_buffer */
+	wifi_user_config.skb_num_common = 14;  /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
 	wifi_user_config.rx_ampdu_num = 1;
 #elif defined(CONFIG_WHC_INTF_UART)
-	skb_num_np_rsvd = 7; /*4 for rx_ring_buffer + 2 for mgnt trx + 1 for spi rx_dma_buffer */
-	wifi_user_config.skb_num_np = 14;  /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 0;
+	skb_num_rsvd = 7; /*4 for rx_ring_buffer + 2 for mgnt trx + 1 for spi rx_dma_buffer */
+	wifi_user_config.skb_num_common = 14;  /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
 	wifi_user_config.rx_ampdu_num = 4;
 #else
-	skb_num_np_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
+	skb_num_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
 #if defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
 	/* rx: 14 np skb capped 5G board to board TCP at 41~56M; ap 24 matched 32 (13.6KB less AP heap), 20 lowered tp */
-	wifi_user_config.skb_num_np = 22; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 24;
+	wifi_user_config.skb_num_common = 22; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 24;
 	wifi_user_config.rx_ampdu_num = 16;
 #elif defined(CONFIG_WIFI_TP_HIGH)
-	wifi_user_config.skb_num_np = 14; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 5;
+	wifi_user_config.skb_num_common = 14; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 5;
 	wifi_user_config.rx_ampdu_num = 8;
 #else
-	wifi_user_config.skb_num_np = 10; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 4;
+	wifi_user_config.skb_num_common = 10; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 4;
 	wifi_user_config.rx_ampdu_num = 4;
 #endif
 #ifdef CONFIG_WHC_NONE
-	wifi_user_config.skb_num_ap = 0;
+	wifi_user_config.skb_num_txdata = 0;
 #endif
 #endif
 	wifi_user_config.tx_ampdu_num = 20; /* 0/1: equivalent to wifi_user_config.ampdu_tx_enable = 0, Otherwise: max aggregation number, up to 0x3F*/
@@ -141,7 +143,8 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.wtn_father_refresh_timeout = 3000;
 	wifi_user_config.wtn_child_refresh_timeout = 4000;
 	wifi_user_config.wtn_rnat_en = 0;
-	wifi_user_config.wtn_fixed_rnat_node = 0;
+	wifi_user_config.wtn_max_rnat_num = 8;
+	wifi_user_config.wtn_rnat_intercom_en = 0;
 	wifi_user_config.wtn_connect_only_to_rnat = 0;
 	wifi_user_config.wtn_max_node_in_bss = 31;
 #if defined(CONFIG_RMESH_EN) && (!defined(CONFIG_RNAT_EN) || defined(CONFIG_RNAT_AUTOSEL_EN))
@@ -152,10 +155,10 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.nan_max_peer_num = 6;	/*should not exceed 15 */
 #endif
 
-	/* ensure skb_num_np >= rx_ampdu_num + skb_num_np_rsvd */
-	if (wifi_user_config.skb_num_np < wifi_user_config.rx_ampdu_num + skb_num_np_rsvd) {
-		wifi_user_config.skb_num_np = wifi_user_config.rx_ampdu_num + skb_num_np_rsvd;
-		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_np to %d\n", wifi_user_config.skb_num_np);
+	/* ensure skb_num_common >= rx_ampdu_num + skb_num_rsvd */
+	if (wifi_user_config.skb_num_common < wifi_user_config.rx_ampdu_num + skb_num_rsvd) {
+		wifi_user_config.skb_num_common = wifi_user_config.rx_ampdu_num + skb_num_rsvd;
+		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_common to %d\n", wifi_user_config.skb_num_common);
 	}
 
 	if (wifi_user_config.ap_sta_num > 25) {

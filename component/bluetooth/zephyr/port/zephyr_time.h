@@ -49,7 +49,6 @@ struct _timeout {
 #define SYS_FOREVER_MS    K_TICKS_FOREVER
 #define SYS_TIMEOUT_MS(ms) ((ms) == SYS_FOREVER_MS ? K_FOREVER : K_MSEC(ms))
 
-
 #define K_TIMEOUT_EQ(a, b) ((a).ticks == (b).ticks)
 
 #define z_init_timeout(__arg)

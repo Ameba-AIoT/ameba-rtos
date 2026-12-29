@@ -85,28 +85,28 @@ void whc_ipc_host_init_skb(void)
 
 	skb_buf_max_size = ((wifi_user_config.skb_buf_size + (SKB_CACHE_SZ - 1)) & ~(SKB_CACHE_SZ - 1));
 
-	host_skb_buff = (struct sk_buff *)rtos_mem_zmalloc(wifi_user_config.skb_num_ap * sizeof(struct sk_buff));
+	host_skb_buff = (struct sk_buff *)rtos_mem_zmalloc(wifi_user_config.skb_num_txdata * sizeof(struct sk_buff));
 	if (!host_skb_buff) {
 		RTK_LOGE(TAG_WLAN_INIC, "host_skb_buff malloc fail!\n\r");
 		return;
 	}
 
-	skb_data_buf = rtos_mem_zmalloc(wifi_user_config.skb_num_ap * skb_buf_max_size);
+	skb_data_buf = rtos_mem_zmalloc(wifi_user_config.skb_num_txdata * skb_buf_max_size);
 	if (!skb_data_buf || ((u32)skb_data_buf & (SKB_CACHE_SZ - 1))) {
 		RTK_LOGE(TAG_WLAN_INIC, "skb_data_buf malloc fail!\n\r");
 		rtos_mem_free(host_skb_buff);
 		return;
 	}
 
-	for (i = 0; i < wifi_user_config.skb_num_ap; i++) {
+	for (i = 0; i < wifi_user_config.skb_num_txdata; i++) {
 		INIT_LIST_HEAD(&host_skb_buff[i].list);
 
 		host_skb_buff[i].buf = skb_data_buf + skb_buf_max_size * i;
 	}
 
 	/*make sure the real memory is set to zero, or DCache_Invalidate in whc_host_send will get wrong values*/
-	DCache_Clean((u32)host_skb_buff, (wifi_user_config.skb_num_ap * sizeof(struct sk_buff)));
-	DCache_Clean((u32)skb_data_buf, (wifi_user_config.skb_num_ap * skb_buf_max_size));
+	DCache_Clean((u32)host_skb_buff, (wifi_user_config.skb_num_txdata * sizeof(struct sk_buff)));
+	DCache_Clean((u32)skb_data_buf, (wifi_user_config.skb_num_txdata * skb_buf_max_size));
 }
 
 void whc_ipc_host_deinit_skb(void)
@@ -127,7 +127,7 @@ void whc_ipc_host_deinit_skb(void)
 void whc_ipc_host_init_rtwpbuf_pool(void)
 {
 #if !defined(CONFIG_PLATFORM_ZEPHYR) && !defined(CONFIG_MP_SHRINK) && defined (WHC_RX_SKB_SHARE_TO_PBUF)
-	rpbuf_pool = (struct rtw_pbuf *)rtos_mem_zmalloc(wifi_user_config.skb_num_np * sizeof(struct rtw_pbuf));
+	rpbuf_pool = (struct rtw_pbuf *)rtos_mem_zmalloc(wifi_user_config.skb_num_common * sizeof(struct rtw_pbuf));
 	if (!rpbuf_pool) {
 		RTK_LOGE(TAG_WLAN_INIC, "rpbuf init fail!\n\r");
 	}
@@ -219,7 +219,7 @@ static void whc_ipc_rx_skb_cache_flush(struct sk_buff *skb)
 // only alloc in whc_ipc_host_rx_handler, and free in pbuf_free, no need mutex
 struct rtw_pbuf *whc_ipc_rx_alloc_rtwpbuf(void)
 {
-	for (int i = 0; i < wifi_user_config.skb_num_np; i++) {
+	for (int i = 0; i < wifi_user_config.skb_num_common; i++) {
 		if (rpbuf_pool[i].busy == 0) {
 			rpbuf_pool[i].busy = 1;
 			return &rpbuf_pool[i];
@@ -331,7 +331,7 @@ static inline struct sk_buff *whc_ipc_host_find_one_free_skb(int *skb_index)
 			return skb;
 		}
 
-		*skb_index = (*skb_index + 1) % wifi_user_config.skb_num_ap;
+		*skb_index = (*skb_index + 1) % wifi_user_config.skb_num_txdata;
 	} while (*skb_index != start_idx);
 
 	return NULL;
@@ -401,7 +401,7 @@ RETRY:
 	}
 
 	used_skb_num++;
-	used_skb_num = used_skb_num % wifi_user_config.skb_num_ap;
+	used_skb_num = used_skb_num % wifi_user_config.skb_num_txdata;
 
 	psg_list = sg_list;
 	for (i = 0; i < sg_len; i++) {

@@ -164,6 +164,7 @@ typedef struct {
 	uint16_t iso_conn_handle;
 	uint16_t pkt_seq_num;
 	uint32_t presentation_delay;
+	uint32_t sdu_interval;                /**< SDU interval, in microseconds */
 	uint32_t transport_latency_m_to_s;    /**< The actual transport latency, in microseconds, from Central to Peripheral. */
 	uint32_t transport_latency_s_to_m;    /**< The actual transport latency, in microseconds, from Peripheral to Central. */
 	uint32_t transport_latency_big;       /**< BIG transport latency, in microseconds */
@@ -188,6 +189,7 @@ typedef struct {
 	uint8_t idx;
 	uint16_t iso_conn_handle;
 	uint32_t presentation_delay;
+	uint32_t sdu_interval;                /**< SDU interval, in microseconds */
 	rtk_bt_le_audio_cfg_codec_t codec_parsed_data;
 } rtk_bt_le_audio_setup_data_path_info_t;
 

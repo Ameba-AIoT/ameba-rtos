@@ -65,7 +65,7 @@ struct dev_sk_buff {
 	void	*dev;		/* Device we arrived on/are leaving by */
 	unsigned int 		len;		/* Length of actual data */
 
-	int 			dyalloc_flag;
+	int 			flag;
 	unsigned char		busy;
 	unsigned char		no_free;
 	struct skb_raw_para		tx_raw;

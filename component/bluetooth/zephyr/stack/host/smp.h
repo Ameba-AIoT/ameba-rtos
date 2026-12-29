@@ -184,6 +184,8 @@ void bt_set_mitm_flag(bool enable);
 
 void bt_set_pairable(bool enable);
 
+void bt_set_sc_pair_only(bool enable);
+
 void bt_set_min_enc_key_size_required(uint8_t size);
 
 void bt_set_sign_key_flag(bool enable);

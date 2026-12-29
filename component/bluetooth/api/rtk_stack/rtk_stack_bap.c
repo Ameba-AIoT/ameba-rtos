@@ -525,6 +525,7 @@ static uint16_t rtk_stack_le_audio_bap_msg_cback(T_LE_AUDIO_MSG msg, void *buf)
 		p_ind->codec_cfg.audio_channel_allocation = p_data->codec_parsed_data.audio_channel_allocation;
 		p_ind->iso_chann_t.p_iso_chann = (void *)p_iso_chann;
 		p_ind->iso_chann_t.iso_conn_handle = p_iso_chann->iso_conn_handle;
+		p_ind->iso_chann_t.sdu_interval = p_iso_chann->sdu_interval;
 		p_ind->iso_chann_t.path_direction = (rtk_bt_le_audio_iso_data_path_direction_t)p_data->path_direction;
 		p_ind->iso_chann_t.iso_interval = info.iso_interval;
 		p_ind->presentation_delay = p_iso_chann->presentation_delay;
@@ -1575,6 +1576,7 @@ static void bt_stack_le_audio_sync_cb(T_BLE_AUDIO_SYNC_HANDLE sync_handle, uint8
 			p_ind->cause = p_sync_cb->p_setup_data_path->cause;
 			p_ind->iso_chann_t.p_iso_chann = (void *)p_iso_chann;
 			p_ind->iso_chann_t.iso_conn_handle = p_iso_chann->iso_conn_handle;
+			p_ind->iso_chann_t.sdu_interval = p_iso_chann->sdu_interval;
 			p_ind->iso_chann_t.path_direction = RTK_BLE_AUDIO_ISO_DATA_PATH_RX;
 			p_ind->sync_handle = sync_handle;
 			p_ind->presentation_delay = p_iso_chann->presentation_delay;
@@ -2085,6 +2087,7 @@ static void bt_stack_le_audio_broadcast_source_cb(T_BROADCAST_SOURCE_HANDLE hand
 		ind->cause = p_sm_data->p_setup_data_path->cause;
 		ind->iso_chann_t.p_iso_chann = (void *)p_iso_chann;
 		ind->iso_chann_t.iso_conn_handle = p_iso_chann->iso_conn_handle;
+		ind->iso_chann_t.sdu_interval = p_iso_chann->sdu_interval;
 		ind->iso_chann_t.path_direction = RTK_BLE_AUDIO_ISO_DATA_PATH_TX;
 		if (broadcast_source_get_info(bt_le_audio_priv_data.bsrc.source_handle, &src_info)) {
 			ind->iso_chann_t.iso_interval = src_info.big_iso_interval;
@@ -3413,6 +3416,7 @@ void bt_stack_le_audio_group_cb(T_AUDIO_GROUP_MSG msg, T_BLE_AUDIO_GROUP_HANDLE 
 		memcpy(&p_ind->codec_parsed_data, &p_data->codec_parsed_data, sizeof(rtk_bt_le_audio_cfg_codec_t));
 		p_ind->iso_chann_t.p_iso_chann = (void *)p_iso_chann;
 		p_ind->iso_chann_t.iso_conn_handle = p_iso_chann->iso_conn_handle;
+		p_ind->iso_chann_t.sdu_interval = p_iso_chann->sdu_interval;
 		p_ind->iso_chann_t.path_direction = (rtk_bt_le_audio_iso_data_path_direction_t)p_data->path_direction;
 		p_ind->iso_chann_t.iso_interval = info.iso_interval;
 		p_ind->presentation_delay = p_iso_chann->presentation_delay;
@@ -4154,6 +4158,7 @@ void bt_stack_le_audio_data_direct_callback(uint8_t cb_type, void *p_cb_data)
 			if (!p_iso_chann) {
 				gap_iso_data_cfm(p_data->p_bt_direct_iso->p_buf);
 				BT_LOGE("[BAP] %s BT_DIRECT_MSG_ISO_DATA_IND cannot find matched iso channel \r\n", __func__);
+				rtk_bt_event_free(p_evt);
 				break;
 			} else {
 				/* hold iso channel */

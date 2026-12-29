@@ -1,63 +1,29 @@
 #Note: Previously defined variables cannot be used directly in this file
 #unless passed through -D
 cmake_minimum_required(VERSION 3.20.0)
-include(${c_CMAKE_FILES_DIR}/global_define.cmake)
-include(${c_CMAKE_FILES_DIR}/axf2bin.cmake)
-include(${c_CMAKE_FILES_DIR}/utility.cmake)
-import_kconfig("CONFIG" ${c_MCU_KCONFIG_FILE})
-ameba_reset_global_define() #NOTE: Some variables like c_MP need to update after import kconfig
+include(${c_CMAKE_FILES_DIR}/image_postbuild.cmake)
 set(t_USER_CUSTOM_LOG_PREFIX "LP_POSTBUILD")
 
-ameba_execute_process(
-    COMMAND ${CMAKE_OBJCOPY} -j .sram_image2.text.data -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin
-    COMMAND ${CMAKE_OBJCOPY} -j .xip_image2.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    COMMAND ${CMAKE_OBJCOPY} -j .psram_image2.text.data -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/psram_image2.bin
-    COMMAND ${CMAKE_OBJCOPY} -j .ram_retention.text -j .ram_retention.entry -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/ram_retention.bin
-)
+set(img ${c_SDK_IMAGE_TARGET_DIR})
+set(axf ${img}/target_pure_img2.axf)
+set(map ${img}/target_img2.map)
 
-message( "========== Image manipulating start ==========")
+# 1. Extract the sections from the axf
+# ameba_img2_sram.ld does not place the C++ unwind tables, the linker puts them after .sram_image2.text.data
+ameba_axf2bin_extract(${img}/sram_2.bin        ${axf} .sram_image2.text.data .ARM.extab .ARM.exidx)
+ameba_axf2bin_extract(${img}/xip_image2.bin    ${axf} .xip_image2.text)
+ameba_axf2bin_extract(${img}/psram_image2.bin  ${axf} .psram_image2.text.data)
+ameba_axf2bin_extract(${img}/ram_retention.bin ${axf} .ram_retention.text .ram_retention.entry)
 
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/psram_image2.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin 32)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/sram_2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin
-    __sram_image2_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/psram_image2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/psram_image2.bin
-    __psram_image2_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    __flash_text_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
+# 2. Align, then add the image header. The symbol gives the load address.
+ameba_axf2bin_pad(${img}/sram_2.bin 32)
+ameba_axf2bin_pad(${img}/psram_image2.bin 32)
+ameba_axf2bin_pad(${img}/xip_image2.bin 32)
+ameba_axf2bin_prepend_head(${img}/sram_2_prepend.bin       ${img}/sram_2.bin       __sram_image2_start__  ${map})
+ameba_axf2bin_prepend_head(${img}/psram_image2_prepend.bin ${img}/psram_image2.bin __psram_image2_start__ ${map})
+ameba_axf2bin_prepend_head(${img}/xip_image2_prepend.bin   ${img}/xip_image2.bin   __flash_text_start__   ${map})
 
-ameba_execute_process(
-    COMMAND ${CMAKE_COMMAND} -E cat ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/sram_2_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/psram_image2_prepend.bin
-    OUTPUT_FILE ${c_SDK_IMAGE_TARGET_DIR}/km0_image2_all.bin
-)
+# 3. Join them into image2
+ameba_file_concat(${img}/km0_image2_all.bin ${img}/xip_image2_prepend.bin ${img}/sram_2_prepend.bin ${img}/psram_image2_prepend.bin)
 
-message("========== Image manipulating end ==========")
-
-if((NOT CONFIG_AMEBA_RLS) AND (NOT DEFINED ENV{AMEBA_SKIP_IMAGE_ANALYZE}))
-    message("========== Image analyze start ==========")
-    ameba_execute_process(p_SHOW_OUTPUT
-        COMMAND ${CODE_ANALYZE_PYTHON} ${ANALYZE_MP_IMG} ${DAILY_BUILD} ${CODE_ANALYZE_RETRY}
-        WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}
-    )
-    # The static analyze (stack/task parsing) only understands GNU objdump output, skip it for llvm-objdump
-    if(NOT CONFIG_TOOLCHAIN_LLVM)
-        ameba_execute_process(p_SHOW_OUTPUT
-            COMMAND ${STATIC_ANALYZE_PYTHON} ${DAILY_BUILD} ${c_MCU_PROJECT_DIR}
-            WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}/../
-        )
-    endif()
-    message("========== Image analyze end ==========")
-endif()
+ameba_image_analyze()

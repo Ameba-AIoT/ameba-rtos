@@ -102,6 +102,10 @@ class FlashUtils(Enum):
     NandBlockEraseTimeoutInSeconds = 0.04
     # NAND calculate checksum with 1.5MB / s, test data(2KB / 4KB:47MB / 23s)
     NandCalculate1KiBChecksumTimeoutInSeconds = 0.001
+    # Flashloader SHA-256 (HASH) by the hash engine, 2.0~7.0MB/s measured on AmebaLite / AmebaSmart /
+    # AmebaGreen2 / AmebaDplus NOR and AmebaSmart NAND, bound by the flash read: take 500KB/s, at least 2s
+    Calculate1KiBHashTimeoutInSeconds = 0.002
+    MinHashTimeoutInSeconds = 2
 
 
 def nor_read_timeout_in_second(size_in_byte):
@@ -132,6 +136,11 @@ def nor_checksum_timeout_in_second(size_in_byte):
     return int(max(divide_then_round_up(size_in_byte,
                                         1024) * FlashUtils.NorCalculate1KiBChecksumTimeoutInSeconds.value,
                    FlashUtils.MinFlashProcessTimeoutInSecond.value))
+
+
+def hash_timeout_in_second(size_in_byte):
+    return max(divide_then_round_up(size_in_byte, 1024) * FlashUtils.Calculate1KiBHashTimeoutInSeconds.value,
+               FlashUtils.MinHashTimeoutInSeconds.value)
 
 
 def nand_read_timeout_in_second(size_in_byte, page_size):

@@ -55,11 +55,12 @@ For example:
   - master's `SPI_GPIO_CS1 (_PA_3)` connect to slave1's `CS (_PA_10)`
 
 - On RTL8735C, connect as below
-  - master's `MOSI (_PC_8)` connect to slave1's `MOSI (_PF_6)` & slave0's `MOSI (_PF_6)`
-  - master's `MISO (_PE_7)` connect to slave1's `MISO (_PF_5)`& slave0's `MISO (_PF_5)`
-  - master's `SCLK (_PC_6)` connect to slave1's `SCLK (_PF_4)`& slave0's `SCLK (_PF_4)`
-  - master's `SPI_GPIO_CS0 (_PF_2)` connect to slave0's `CS (_PF_7)`
-  - master's `SPI_GPIO_CS1 (_PF_3)` connect to slave1's `CS (_PF_7)`
+  - master's `MOSI (_PF_12)` connect to slave1's `MOSI (_PE_8)` & slave0's `MOSI (_PE_8)`
+  - master's `MISO (_PF_11)` connect to slave1's `MISO (_PE_7)` & slave0's `MISO (_PE_7)`
+  - master's `SCLK (_PF_10)` connect to slave1's `SCLK (_PE_6)` & slave0's `SCLK (_PE_6)`
+  - master's `SPI_GPIO_CS0 (_PF_2)` connect to slave0's `CS (_PE_9)`
+  - master's `SPI_GPIO_CS1 (_PF_3)` connect to slave1's `CS (_PE_9)`
+  - master's `SPI_CS (_PF_13)` is the CS output of SPI hardware, leave it unconnected
 
 
 
@@ -70,10 +71,17 @@ For example:
    * `Download` images to board by Ameba Image Tool.
     - To build image for master device, `SPI_IS_AS_MASTER` need to be set 1
     - To build image for slave device, `SPI_IS_AS_MASTER` need to be set 0
+    - On RTL8735C, to build image for master device, also edit this line by hand in `example_mbed_spi_multislave.c` before building. The pins `_PF_10` ~ `_PF_13` belong to SPI0 master, but `MBED_SPI1` selects SPI1 master:
+
+      ```c
+      spi_master.spi_idx = MBED_SPI1;     // before
+      spi_master.spi_idx = MBED_SPI0;     // after
+      ```
+
 2. In this example, we use config SPI_IS_AS_MASTER to decide if device is master or slave.
    - If `SPI_IS_AS_MASTER` is 1, then device is master.
    - If `SPI_IS_AS_MASTER` is 0, then device is slave.
-3. By default it use SPI0 as slave, and use SPI1 as master.
+3. By default it use SPI0 as slave, and use SPI1 as master. On RTL8735C, SPI master and SPI slave are separate IPs, this example uses SPI0 master and SPI0 slave.
 4. User can configure several slave selected lines of the master.
 
 # Expect result
@@ -84,7 +92,7 @@ For example:
 # Note
 
 1. Para spi_idx should be assigned first in the initialization process.
-2. SPI1 is set as Master and SPI0 is set as Slave.
+2. SPI1 is set as Master and SPI0 is set as Slave. On RTL8735C, SPI0 master and SPI0 slave are used instead.
 3. Connect the master separately to slave1 and slave0 for the GND (ground) connection.
 
 # Supported IC

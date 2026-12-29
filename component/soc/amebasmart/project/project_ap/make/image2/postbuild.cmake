@@ -1,50 +1,29 @@
 #Note: Previously defined variables cannot be used directly in this file
 #unless passed through -D
 cmake_minimum_required(VERSION 3.20.0)
-include(${c_CMAKE_FILES_DIR}/axf2bin.cmake)
-include(${c_CMAKE_FILES_DIR}/utility.cmake)
-include(${c_CMAKE_FILES_DIR}/global_define.cmake)
-import_kconfig("CONFIG" ${c_MCU_KCONFIG_FILE})
-ameba_reset_global_define() #NOTE: Some variables like c_MP need to update after import kconfig
+include(${c_CMAKE_FILES_DIR}/image_postbuild.cmake)
 set(v_USER_CUSTOM_LOG_PREFIX "AP_POSTBUILD")
 
-file(READ ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map content)
-string(REPLACE "\n" ";" lines ${content})
-foreach(_line ${lines})
-    string(REGEX MATCH "^.*__exidx_end" result ${_line})
-    if(result)
-        break()
-    endif()
-endforeach()
-string(REPLACE " " ";" match_line "${result}")
-list(GET match_line 0 ARMExAddr)
+set(img ${c_SDK_IMAGE_TARGET_DIR})
+set(axf ${img}/target_pure_img2.axf)
+set(map ${img}/target_img2.map)
 
-if(0x${ARMExAddr} GREATER 0x60000000)
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .code -j .ARM.extab -j .ARM.exidx -j .ctors -j .dtors -j .preinit_array -j .init_array -j .fini_array -j .data -j .mmu_tbl -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/ram_2.bin
-        COMMAND ${CMAKE_OBJCOPY} -j .xip_image2.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    )
+# 1. Extract the sections from the axf
+# The C++ unwind and constructor tables are in flash or DRAM, CONFIG_IMG2_FLASH selects the linker script
+set(tables .ARM.extab .ARM.exidx .ctors .dtors .preinit_array .init_array .fini_array)
+if(CONFIG_IMG2_FLASH)
+    set(xip_tables ${tables})
 else()
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .code -j .data -j .mmu_tbl -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/ram_2.bin
-        COMMAND ${CMAKE_OBJCOPY} -j .xip_image2.text -j .ARM.extab -j .ARM.exidx -j .ctors -j .dtors -j .preinit_array -j .init_array -j .fini_array -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    )
+    set(ram_tables ${tables})
 endif()
-
+ameba_axf2bin_extract(${img}/ram_2.bin      ${axf} .code .data .mmu_tbl ${ram_tables})
+ameba_axf2bin_extract(${img}/xip_image2.bin ${axf} .xip_image2.text ${xip_tables})
 if(CONFIG_BT)
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .bluetooth_trace.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/APP.trace
-    )
+    ameba_axf2bin_extract(${img}/APP.trace ${axf} .bluetooth_trace.text)
 endif()
+ameba_copy_file(${img}/ram_2.bin ${img}/ca32_image2_all.bin)
 
-ameba_execute_process(
-    COMMAND ${CMAKE_COMMAND} -E cat ${c_SDK_IMAGE_TARGET_DIR}/ram_2.bin
-    OUTPUT_FILE ${c_SDK_IMAGE_TARGET_DIR}/ca32_image2_all.bin
-)
-
-message( "========== Image manipulating start ==========")
-
-# Call make -C atf image to generate fip.bin after ca32_image2_all.bin is generated
+# 2. Build ATF, it packs ca32_image2_all.bin into fip.bin
 # TODO: need to catch the error
 ameba_execute_process(
     COMMAND ${CMAKE_COMMAND} -E echo "Building atf img"
@@ -64,51 +43,19 @@ ameba_execute_process(
     COMMAND ${CMAKE_COMMAND} -E copy ${BUILD_BASE}/project_ap/make/atf/bl32/bl32.elf ${c_SDK_IMAGE_TARGET_DIR}/bl32.elf
 )
 
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/bl1_sram.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/bl1.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/fip.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin 32)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    __flash_text_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/bl1_sram_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/bl1_sram.bin
-    __ca32_bl1_sram_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/bl1_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/bl1.bin
-    __ca32_bl1_dram_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/fip_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/fip.bin
-    __ca32_fip_dram_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_execute_process(
-    COMMAND ${CMAKE_COMMAND} -E cat ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/bl1_sram_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/bl1_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/fip_prepend.bin
-    OUTPUT_FILE ${c_SDK_IMAGE_TARGET_DIR}/ap_image_all.bin
-)
+# 3. Align, then add the image header. The symbol gives the load address.
+ameba_axf2bin_pad(${img}/bl1_sram.bin 32)
+ameba_axf2bin_pad(${img}/bl1.bin 32)
+ameba_axf2bin_pad(${img}/fip.bin 32)
+ameba_axf2bin_pad(${img}/xip_image2.bin 32)
+ameba_axf2bin_prepend_head(${img}/xip_image2_prepend.bin ${img}/xip_image2.bin __flash_text_start__    ${map})
+ameba_axf2bin_prepend_head(${img}/bl1_sram_prepend.bin   ${img}/bl1_sram.bin   __ca32_bl1_sram_start__ ${map})
+ameba_axf2bin_prepend_head(${img}/bl1_prepend.bin        ${img}/bl1.bin        __ca32_bl1_dram_start__ ${map})
+ameba_axf2bin_prepend_head(${img}/fip_prepend.bin        ${img}/fip.bin        __ca32_fip_dram_start__ ${map})
 
-if((NOT CONFIG_AMEBA_RLS) AND (NOT CONFIG_CP_TEST_CA32) AND (NOT DEFINED ENV{AMEBA_SKIP_IMAGE_ANALYZE}))
-    message("========== Image analyze start ==========")
-    ameba_execute_process(p_SHOW_OUTPUT
-        COMMAND ${CODE_ANALYZE_PYTHON} ${ANALYZE_MP_IMG} ${DAILY_BUILD} ${CODE_ANALYZE_RETRY}
-        WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}
-    )
-    # The static analyze (stack/task parsing) only understands GNU objdump output, skip it for llvm-objdump
-    if(NOT CONFIG_TOOLCHAIN_LLVM)
-        ameba_execute_process(p_SHOW_OUTPUT
-            COMMAND ${STATIC_ANALYZE_PYTHON} ${DAILY_BUILD} ${c_MCU_PROJECT_DIR}
-            WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}/../
-        )
-    endif()
-    message("========== Image analyze end ==========")
+# 4. Join them into image2
+ameba_file_concat(${img}/ap_image_all.bin ${img}/xip_image2_prepend.bin ${img}/bl1_sram_prepend.bin ${img}/bl1_prepend.bin ${img}/fip_prepend.bin)
+
+if(NOT CONFIG_CP_TEST_CA32)
+    ameba_image_analyze()
 endif()

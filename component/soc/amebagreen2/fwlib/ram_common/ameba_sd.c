@@ -215,7 +215,7 @@ int SD_CheckStatusTO(SD_HdlTypeDef *hsd, u32 timeout_us)
  */
 void SD_PreDMATrans(SD_HdlTypeDef *hsd)
 {
-	if ((CPU_InInterrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
+	if ((rtos_critical_is_in_interrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
 		wait_for_sema = 1;
 		SDIO_ConfigNormIntSig(hsd->Instance, SDIOHOST_BIT_XFER_COMPLETE_SIGNAL_EN, ENABLE);
 	}
@@ -2892,7 +2892,7 @@ u32 SD_WaitTransDone(SD_HdlTypeDef *hsd, u32 timeout_us)
 	/* If scheduling has already started, wait for sema to obtain the trans done signal. */
 	if (wait_for_sema == 1) {
 		wait_for_sema = 0;
-		if ((CPU_InInterrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
+		if ((rtos_critical_is_in_interrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
 			if (sd_sema_take_fn(MAX(timeout_us / 1000, SD_SEMA_MAX_DELAY)) != RTK_SUCCESS) {
 				SDIO_ConfigNormIntSig(SDIOx, SDIOHOST_BIT_XFER_COMPLETE_SIGNAL_EN, DISABLE);
 				RTK_LOGE(TAG, "SD Get Semaphore Timeout\n");

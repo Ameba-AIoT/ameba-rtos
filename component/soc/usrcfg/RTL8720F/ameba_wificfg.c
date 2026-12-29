@@ -15,7 +15,7 @@ struct wifi_user_conf wifi_user_config __attribute__((aligned(64)));
 
 _WEAK void wifi_set_user_config(void)
 {
-	int skb_num_np_rsvd;
+	int skb_num_rsvd;
 	_memset(&wifi_user_config, 0, sizeof(struct wifi_user_conf));
 
 	/* below items for user config, for details, see wifi_user_conf in ameba_wificfg_common.h */
@@ -32,31 +32,31 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.no_beacon_disconnect_time = 9; /* unit 2s, default 18s */
 
 #if defined(CONFIG_WHC_INTF_SPDIO)
-	skb_num_np_rsvd = 10; /* 4 for rx_ring_buffer + 2 for mgnt trx + 4 for spido rx_ring_buffer */
-	wifi_user_config.skb_num_np = 20;  /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 0;
+	skb_num_rsvd = 10; /* 4 for rx_ring_buffer + 2 for mgnt trx + 4 for spido rx_ring_buffer */
+	wifi_user_config.skb_num_common = 20;  /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 0;
 	wifi_user_config.rx_ampdu_num = 8;
 #else
-	skb_num_np_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
+	skb_num_rsvd = 6; /* 4 for rx_ring_buffer + 2 for mgnt trx */
 #if defined(CONFIG_WIFI_TP_HIGH) || defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
-	wifi_user_config.skb_num_np = 21; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 20;
+	wifi_user_config.skb_num_common = 21; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 20;
 	wifi_user_config.rx_ampdu_num = 4;
 #else
-	wifi_user_config.skb_num_np = 20; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 10;
+	wifi_user_config.skb_num_common = 20; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 10;
 	wifi_user_config.rx_ampdu_num = 4;
 #endif
-#ifdef CONFIG_WHC_NONE
-	wifi_user_config.skb_num_ap = 0;
+#if defined(CONFIG_WHC_NONE) || defined(CONFIG_WHC_INTF_SPI) || defined(CONFIG_WHC_INTF_UART) /* no dedicated tx pool */
+	wifi_user_config.skb_num_txdata = 0;
 #endif
 #endif
 	wifi_user_config.tx_ampdu_num = 20; /* 0/1: equivalent to wifi_user_config.ampdu_tx_enable = 0, Otherwise: max aggregation number, up to 0x3F*/
 	wifi_user_config.skb_buf_size = MAX_SKB_BUF_SIZE;
 #ifndef CONFIG_EXTRA_ALLOC_RXBUF
 	//RXBD reuse skb, skb_buf_size should be 256-bytes align, and need alloc more skb for rxbuf
-	skb_num_np_rsvd += 12;
-	wifi_user_config.skb_num_np += 12;
+	skb_num_rsvd += 12;
+	wifi_user_config.skb_num_common += 12;
 	wifi_user_config.skb_buf_size = (wifi_user_config.skb_buf_size + 255) & ~255;
 #endif
 	wifi_user_config.wifi_wpa_mode_force = RTW_WPA_AUTO_MODE;
@@ -139,10 +139,10 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.nan_max_peer_num = 6;	/*should not exceed 15 */
 #endif
 
-	/* ensure skb_num_np >= rx_ampdu_num + skb_num_np_rsvd */
-	if (wifi_user_config.skb_num_np < wifi_user_config.rx_ampdu_num + skb_num_np_rsvd) {
-		wifi_user_config.skb_num_np = wifi_user_config.rx_ampdu_num + skb_num_np_rsvd;
-		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_np to %d\n", wifi_user_config.skb_num_np);
+	/* ensure skb_num_common >= rx_ampdu_num + skb_num_rsvd */
+	if (wifi_user_config.skb_num_common < wifi_user_config.rx_ampdu_num + skb_num_rsvd) {
+		wifi_user_config.skb_num_common = wifi_user_config.rx_ampdu_num + skb_num_rsvd;
+		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_common to %d\n", wifi_user_config.skb_num_common);
 	}
 
 	if (wifi_user_config.ap_sta_num > 26) {

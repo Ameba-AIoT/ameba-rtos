@@ -4,7 +4,7 @@
 *******************************************************************************
 */
 
-#include <zephyr_mem.h> 
+#include <zephyr_mem.h>
 #include <zephyr_port.h>
 
 void *k_malloc(size_t size)

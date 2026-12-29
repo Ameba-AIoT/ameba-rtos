@@ -30,7 +30,7 @@ u32 IPC_wait_idle(IPC_TypeDef *IPCx, u32 IPC_ChNum)
 
 	timeout = 10000000;
 
-	if (CPU_InInterrupt() || (IPC_IrqHandler[IPC_ChNum + IPC_TX_CHANNEL_SHIFT] == NULL)) {
+	if (rtos_critical_is_in_interrupt() || (IPC_IrqHandler[IPC_ChNum + IPC_TX_CHANNEL_SHIFT] == NULL)) {
 		while (IPCx->IPC_TX_CH_ST & (BIT(IPC_ChNum))) {
 			timeout--;
 			if (timeout == 0) {

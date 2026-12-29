@@ -45,11 +45,11 @@
 
 
 #elif defined (CONFIG_AMEBAPRO3)
-// SPI1 //M - Pinmux S0
-#define SPI_MOSI  _PF_6
-#define SPI_MISO  _PF_5
-#define SPI_SCLK  _PF_4
-#define SPI_CS    _PF_7
+// SPI0 master IP //M
+#define SPI_MOSI  _PF_12
+#define SPI_MISO  _PF_11
+#define SPI_SCLK  _PF_10
+#define SPI_CS    _PF_13
 
 
 #elif defined (CONFIG_RTL8720F)

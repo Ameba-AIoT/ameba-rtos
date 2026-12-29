@@ -194,6 +194,7 @@ int bt_keys_store(struct bt_keys *keys);
 #else
 static inline int bt_keys_store(struct bt_keys *keys)
 {
+	ARG_UNUSED(keys);
 	return 0;
 }
 #endif

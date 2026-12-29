@@ -33,7 +33,7 @@ const SOLO_PERIPH_TypeDef solo_km55tz_periph[] = {
 	SOLO_PERIPH_MAX,	/* list terminator - keep last */
 };
 
-/* Flash regions KM55NS may access (see the note inside for why it is fully open). */
+/* Flash regions KM55NS may access.. */
 const SOLO_REGION_TypeDef solo_km55ns_flash[SOLO_REGION_NUM] = {
 	{0x00000000, 0x0FFFFFFF},
 	{0xFFFFFFFF, 0xFFFFFFFF},
@@ -42,7 +42,7 @@ const SOLO_REGION_TypeDef solo_km55ns_flash[SOLO_REGION_NUM] = {
 };
 
 /* SRAM regions KM55NS may access: the shared fixed area at the base + the KM55NS
- * image2/boot span (see the note inside); KM55TZ's private SRAM in between is
+ * image2/boot span; KM55TZ's private SRAM in between is
  * kept isolated. */
 const SOLO_REGION_TypeDef solo_km55ns_sram[SOLO_REGION_NUM] = {
 	{0x20000000, 0x20001FFF},

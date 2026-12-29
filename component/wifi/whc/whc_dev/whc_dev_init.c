@@ -36,7 +36,19 @@ void whc_dev_init(void)
 	wifi_set_rom2flash_user_config();
 
 	/* init skb pool early(before wifi_on) to ensure the intf path is ready, because whc uses skb as rxbuf */
-	init_skb_pool(wifi_user_config.skb_num_np, wifi_user_config.skb_buf_size, SKB_CACHE_SZ);
+	if (wifi_user_config.skb_num_common) {
+		if (init_skb_pool(SKB_POOL_DEV_COMMON, wifi_user_config.skb_num_common, wifi_user_config.skb_buf_size) != RTK_SUCCESS) {
+			return;
+		}
+	}
+
+#ifndef WHCH_TXAGG
+	if (wifi_user_config.skb_num_txdata) {
+		if (init_skb_pool(SKB_POOL_DEV_TXDATA, wifi_user_config.skb_num_txdata, wifi_user_config.skb_buf_size) != RTK_SUCCESS) {
+			return;
+		}
+	}
+#endif
 
 	whc_dev_intf_init();
 

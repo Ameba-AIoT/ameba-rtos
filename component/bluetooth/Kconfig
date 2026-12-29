@@ -39,6 +39,16 @@ if BT_EXAMPLE_DEMO_MENU
         bool "BLE Scatternet"
         default n
 
+    config BT_CS_PERIPHERAL
+        depends on BT_ZEPHYR && !AMEBA_RLS
+        bool "BLE Channel Sounding Peripheral"
+        default n
+
+    config BT_CS_CENTRAL
+        depends on BT_ZEPHYR && !AMEBA_RLS
+        bool "BLE Channel Sounding Central"
+        default n
+
     config BT_HOGP
         depends on AMEBASMART && !AMEBA_RLS    #amebasmart internal
         bool "BLE HOGP"

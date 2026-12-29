@@ -335,7 +335,7 @@ static void signal_poll_event(sys_dlist_t *events, uint32_t state, k_spinlock_ke
 {
 	struct k_poll_event *event;
 	void *sem;
-	
+
 	event = (struct k_poll_event *)sys_dlist_get(events);
 	if (!event) {
 		k_spin_unlock(&lock, key);

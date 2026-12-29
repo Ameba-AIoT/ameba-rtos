@@ -894,7 +894,7 @@ uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 	int ret;
 	int t;
 	/* also called from traceTASK_SWITCHED_OUT (PendSV), where vTaskSuspendAll is not allowed */
-	u32 is_isr = CPU_InInterrupt();
+	u32 is_isr = rtos_critical_is_in_interrupt();
 	UBaseType_t saved_status = 0;
 
 	(void)COMPREHENSIVE_CHECK; /* only consumed when CORRUPTION_DETECT_LITE is on */

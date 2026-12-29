@@ -114,11 +114,13 @@
 #define USBH_UVC_VFS_THREAD_PRIORITY                   1
 #define USBH_UVC_HTTPC_THREAD_PRIORITY                 2
 // Thread stack sizes
-#define USBH_UVC_INIT_THREAD_STACK_SIZE                  768U
-#define USBH_UVC_ATTACH_THREAD_STACK_SIZE                768U
+/* Init, attach and hotplug are sized for USBH_UVC_APP_SIMPLE. Recheck them for
+ * USBH_UVC_APP_VFS or USBH_UVC_APP_HTTPC, which also use separate output tasks. */
+#define USBH_UVC_INIT_THREAD_STACK_SIZE                  1024U
+#define USBH_UVC_ATTACH_THREAD_STACK_SIZE                1024U
 #define USBH_UVC_MAIN_TASK_STACK_SIZE                    1024U
-#define USBH_UVC_HOTPLUG_THREAD_STACK_SIZE               768U
-#define USBH_UVC_TEST_THREAD_STACK_SIZE                  1024U
+#define USBH_UVC_HOTPLUG_THREAD_STACK_SIZE               1024U
+#define USBH_UVC_TEST_THREAD_STACK_SIZE                  1280U
 #define USBH_UVC_VFS_THREAD_STACK_SIZE                   3584U
 #define USBH_UVC_HTTPC_THREAD_STACK_SIZE                 5200U
 

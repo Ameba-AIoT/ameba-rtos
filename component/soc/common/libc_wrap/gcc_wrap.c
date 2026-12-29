@@ -64,7 +64,6 @@ void *__wrap__calloc_r(void *reent, size_t xWantedCnt, size_t xWantedSize)
 	return __wrap_calloc(xWantedCnt, xWantedSize);
 }
 
-extern u32 CPU_InInterrupt(void);
 extern int vprintf(const char *fmt, va_list ap);
 
 __weak int rtk_printf_hook(const char *fmt, va_list ap)
@@ -79,10 +78,18 @@ int __wrap_printf(const char *__restrict fmt, ...)
 	int ret;
 	va_list ap;
 
+#if defined(CONFIG_LIBC_WRAP_NO_OS)
+	/* image3: no OS mutex/scheduler and no newlib stdio locks, use the ROM print */
+	va_start(ap, fmt);
+	ret = DiagVprintf(fmt, ap);
+	va_end(ap);
+	return ret;
+#else
+
 #ifdef CONFIG_ARM_CORE_CA32
 	extern rtos_mutex_t log_mutex;
 	u32 irq_masked = __get_CPSR() & CPSR_I_Msk;
-	u32 in_isr = CPU_InInterrupt();
+	u32 in_isr = rtos_critical_is_in_interrupt();
 	/* Only lock when the scheduler is running: taking a mutex while it is
 	 * suspended asserts/hangs. Snapshot so give mirrors take exactly. */
 	u32 mutex_taken = 0;
@@ -102,7 +109,7 @@ int __wrap_printf(const char *__restrict fmt, ...)
 			ret = DiagVprintf(fmt, ap);
 		}
 #else
-		if (CPU_InInterrupt() || rtos_sched_get_state() != RTOS_SCHED_RUNNING || rtos_get_critical_state() > 0) {
+		if (rtos_critical_is_in_interrupt() || rtos_sched_get_state() != RTOS_SCHED_RUNNING || rtos_get_critical_state() > 0) {
 			ret = DiagVprintf(fmt, ap);
 		}
 #endif
@@ -120,5 +127,6 @@ int __wrap_printf(const char *__restrict fmt, ...)
 #endif
 
 	return ret;
+#endif
 }
 #endif

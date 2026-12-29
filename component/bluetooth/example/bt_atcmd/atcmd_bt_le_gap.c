@@ -3125,6 +3125,10 @@ static const cmd_table_t le_gap_cmd_table[] = {
 	{"pawr_set_rsp", atcmd_ble_gap_pawr_set_response_data, 6, 7},
 	{"pawr_sync_sub", atcmd_ble_gap_pawr_sync_subevent,    5, 14},
 #endif
+#if defined(RTK_BLE_6_0_CS_SUPPORT) && RTK_BLE_6_0_CS_SUPPORT
+	/* CS sub-commands go through a secondary table, see atcmd_bt_cs.c */
+	{"cs",           atcmd_ble_cs_dispatch,            2, 21},
+#endif
 	{NULL,},
 };
 

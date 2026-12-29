@@ -4,7 +4,6 @@
 #include "os_wrapper.h"
 #include "rtw_skbuff.h"
 #include "rtw_timer.h"
-#include "rtw_wifi_constants.h"
 
 union recv_frame;
 struct xmit_frame;
@@ -16,6 +15,10 @@ struct pkt_attrib;
 struct rtw_network_info;
 struct rtw_ssid;
 struct sta_mlme_priv;
+struct dot11_ssid;
+struct rtw_ieee80211_hdr;
+struct _NDIS_802_11_VARIABLE_IEs;
+enum phl_phy_idx;
 
 #ifdef CONFIG_AMEBAGREEN2
 struct _wifi_rom_to_flash_func_map {

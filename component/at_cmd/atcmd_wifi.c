@@ -1248,7 +1248,7 @@ static u8 at_wlpromisc_cb(struct rtw_rx_pkt_info *pkt_info)
 	pkt_cnt++;
 	time_diff = rtos_time_get_current_system_time_ms() - time;
 	if (time_diff > 1000) {
-		RTK_LOGI(NOTAG, "recv %d pkts in %d ms\r\n", pkt_cnt, time_diff);
+		RTK_LOGS(NOTAG, RTK_LOG_INFO, "recv %d pkts in %d ms\r\n", pkt_cnt, time_diff);
 		pkt_cnt = 0;
 		time = rtos_time_get_current_system_time_ms();
 	}
@@ -1553,6 +1553,12 @@ void at_wlp2p_autogo(u16 argc, char **argv)
 
 	RTK_LOGI(NOTAG, "[+WLP2PGO]: _AT_P2P_AUTO_GO_START_\n\r");
 
+	if (wifi_p2p_check_role(P2P_R_DISABLE)) {
+		RTK_LOGW(NOTAG, "[+WLP2PGO] P2P not started\r\n");
+		error_no = RTW_AT_ERR_NOT_STARTED;
+		goto end;
+	}
+
 	if (argc == 1) {
 		RTK_LOGW(NOTAG, "[+WLP2PGO] The parameters can not be ignored\r\n");
 		error_no = RTW_AT_ERR_REQUIRED_PARAM_MISS;
@@ -1631,6 +1637,7 @@ void at_wlp2p_autogo(u16 argc, char **argv)
 
 	if (wifi_p2p_start_auto_go(param) < 0) {
 		RTK_LOGI(NOTAG, "\r\n[+WLP2PGO]: start p2p go fail.\n\r");
+		error_no = RTW_AT_ERR_P2P_GO_START_FAILED;
 	}
 
 end:
@@ -1772,7 +1779,7 @@ void at_wlp2p_peers(u16 argc, char **argv)
 	RTK_LOGI(NOTAG, "[+WLP2PPEERS]: _AT_P2P_PEERS_\n\r");
 	if (wifi_p2p_show_peers() != RTK_SUCCESS) {
 		RTK_LOGW(NOTAG, "[+WLP2PPEERS] P2P not started\r\n");
-		error_no = RTW_AT_ERR_INVALID_WIFI_STATUS;
+		error_no = RTW_AT_ERR_NOT_STARTED;
 	}
 
 	if (error_no == RTW_AT_OK) {

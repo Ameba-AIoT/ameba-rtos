@@ -57,6 +57,19 @@
 #define SKB_DATA_ALIGN(X)	(((X) + (4 - 1)) & ~(4 - 1))
 
 #define TX_CACHE_CLEANED	BIT(7)
+
+/* flag: bit0~3 is SKB_POOL_XXX, other bits are flags */
+#define SKB_FLAG_POOL_MASK	0x0F
+#define SKB_FLAG_MALLOC	BIT(4)	/* buf is malloced */
+#define SKB_FLAG_TXAGG	BIT(5)	/* skb from whch txagg pool, not in skb_pools[] */
+
+/* index of skb_pools[] */
+enum {
+	SKB_POOL_DEV_COMMON = 0,	/* skbpriv, must be 0: skbs without type belong to it */
+	SKB_POOL_DEV_TXDATA,
+	SKB_POOL_MAX,
+};
+
 struct  sk_buff_head {
 	struct list_head	*next, *prev;
 	unsigned int 		qlen;
@@ -85,7 +98,7 @@ struct sk_buff {
 	void	*dev;		/* Device we arrived on/are leaving by */
 	unsigned int 		len;		/* Length of actual data */
 
-	int 			dyalloc_flag;
+	int 			flag;
 	unsigned char	busy;
 	unsigned char	no_free;
 
@@ -108,6 +121,7 @@ struct skb_priv_t {
 };
 
 extern struct skb_priv_t skbpriv;
+extern struct skb_priv_t *skb_pools[SKB_POOL_MAX];
 struct net_device;
 
 __inline static unsigned char *skb_pull(struct sk_buff *skb, unsigned int len)
@@ -150,13 +164,13 @@ void skb_assign_buf(struct sk_buff *skb, unsigned char *buf, unsigned int len);
 unsigned char *skb_tail_pointer(const struct sk_buff *skb);
 void skb_set_tail_pointer(struct sk_buff *skb, const int offset);
 unsigned char *skb_end_pointer(const struct sk_buff *skb);
+struct sk_buff *alloc_skb(u8 pool_type, int size);
+struct sk_buff *_dev_alloc_skb(u8 pool_type, unsigned int length, unsigned int reserve_len);
 struct sk_buff *dev_alloc_skb(unsigned int length, unsigned int reserve_len);
 void kfree_skb(struct sk_buff *skb);
 struct sk_buff *skb_clone(struct sk_buff *skb, int gfp_mask);
 struct sk_buff *skb_copy(const struct sk_buff *skb, int gfp_mask, unsigned int reserve_len);
 void dev_kfree_skb_any(struct sk_buff *skb);
-void init_skb_pool(uint32_t skb_num_np, uint32_t skb_buf_size, unsigned char skb_cache_size);
-void deinit_skb_pool(void);
-struct sk_buff *get_buf_from_poll(void);
-void release_buf_to_poll(struct sk_buff *skb);
+int init_skb_pool(u8 pool_type, int skb_num, int buf_size);
+void deinit_skb_pool(u8 pool_type);
 #endif //__SKBUFF_H__

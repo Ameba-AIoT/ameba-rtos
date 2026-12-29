@@ -182,15 +182,16 @@ struct wifi_user_conf {
 	/*!	no_beacon_disconnect_time is the disconnect time when no beacon occurs, unit 2s.*/
 	u8 no_beacon_disconnect_time;
 
-	/*!	skb_num_np is wifi driver's trx buffer number, each buffer occupies about 1.8K bytes of heap, a little difference between different chips.\n
-		These buffer are used for all traffics except tx data in INIC mode, and all traffics in single core mode.\n
-		For higher throughput or a large number of STAs connected to softap, skb_num_np can be increased.\n
+	/*!	Wifi driver's trx buffer number, each buffer occupies about 1.8K bytes of heap, a little difference between different chips.\n
+		These buffer are allocated by device and used for all frames except tx data frames. \n
+		For higher throughput or a large number of STAs connected to softap, skb_num_common can be increased.\n
 		Minimum: 7 (3 for Ameba lite). Default: 10.*/
-	s32 skb_num_np;
+	s32 skb_num_common;
 
-	/*!	These buffer are used for tx data packtes in INIC mode, not used in single core mode.\n
-		For higher throughput or a large number of STAs connected to softap, skb_num_ap can be increased. */
-	s32 skb_num_ap;
+	/*!	These buffer are only used for tx data packets from host. Allocated by host in WHC IPC mode, and by device in WHC USB mode.\n
+		0: no dedicated tx buffer, tx data packets use the buffer of skb_num_common, e.g. single core mode.\n
+		For higher throughput or a large number of STAs connected to softap, skb_num_txdata can be increased. */
+	s32 skb_num_txdata;
 
 	/*!	Specify the trx buffer size of each skb.\n
 		Cache size(32 for amebadplus&amebalite and 64 for amebasmart)alignment will be applied to the input size.\n
@@ -233,7 +234,7 @@ struct wifi_user_conf {
 	u8 softap_addr_offset_idx;
 
 	/*!	The number of ampdu that Recipient claims to Originator for RX, it can be any value less than 64.\n
-		skb_num_np needs to be adjusted simultaneously.*/
+		skb_num_common needs to be adjusted simultaneously.*/
 	u8 rx_ampdu_num;
 
 	/*! set cck rate mask for tx data frame. Set bit to 1 to mask corresponding cck rate (bit 0 ~ 3: CCK 1M, 2M, 5.5M, 11M) */
@@ -292,14 +293,11 @@ struct wifi_user_conf {
 	/*! R-mesh child refresh timeout, when not receive beacon from child for this timeout, will delete this child, unit: millisecond.*/
 	u16 wtn_child_refresh_timeout;
 
-	/*! 0: Disable R-mesh NAT feature, 1: Enable R-mesh NAT feature.*/
+	/*! 0: Disable R-mesh NAT feature, 1: Enable R-mesh NAT feature, role is auto selected with CONFIG_RNAT_AUTOSEL_EN, otherwise always RNAT.*/
 	u8 wtn_rnat_en;
 
-	/*! 0: Auto select the role (RNAT or connect to an RNAT group), 1: Become RNAT node regardless of the rssi to AP.*/
-	u8 wtn_fixed_rnat_node;
-
-	/*! Max strong R-NAT (its own hop to AP above the start threshold) heard in join scan before this node stops being R-NAT and joins the best group, 0: no limit.*/
-	u8 wtn_rnat_max_strong;
+	/*! Target max R-NAT number for auto select: a new node joins an R-NAT group once this many R-NATs with strong AP rssi exist, not a hard limit, 0: unlimited.*/
+	u8 wtn_max_rnat_num;
 
 	/*! 0: This device can connect to R-Mesh group or R-NAT group, 1: this device will only connect to R-NAT group.*/
 	u8 wtn_connect_only_to_rnat;

@@ -64,7 +64,7 @@ config SUPPORT_WLAN_CRITICAL_CODE_IN_RAM
 
 #---------- FEATURE LIST END-------------#
 
-rsource "../../../soc/common/image3/Kconfig.trustzone"
+rsource "Kconfig.security"
 
 rsource "../../../soc/Kconfig"
 
@@ -198,7 +198,7 @@ menu "CONFIG APPLICATION"
     rsource "../../../soc/common/diagnose/Kconfig"
 
     config APPLICATION_SHELL_TASK_STACK_SIZE_MENU
-        int "Shell task stack size for application (bytes)"
+        int "Shell task stack size for application (bytes)" if SUPPORT_ATCMD || WHC_CMD_PATH
         range 256 8192
         default 2160
 
@@ -443,6 +443,7 @@ endmenu
 
 config SHELL_TASK_STACK_BASIC_SIZE
     int
+    default 768 if (WHC_HOST || WHC_NONE) && !SUPPORT_ATCMD && !WHC_CMD_PATH
     default APPLICATION_SHELL_TASK_STACK_SIZE_MENU if (WHC_HOST || WHC_NONE)
     default 500
 

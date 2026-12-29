@@ -57,11 +57,12 @@ For example:
   - master's `SPI_GPIO_CS1 (_PA_3)` connect to slave1's `CS (_PA_10)`
 
 - On RTL8735C, connect as below
-  - master's `MOSI (_PC_8)` connect to slave1's `MOSI (_PF_6)` & slave0's `MOSI (_PF_6)`
-  - master's `MISO (_PE_7)` connect to slave1's `MISO (_PF_5)`& slave0's `MISO (_PF_5)`
-  - master's `SCLK (_PC_6)` connect to slave1's `SCLK (_PF_4)`& slave0's `SCLK (_PF_4)`
-  - master's `SPI_GPIO_CS0 (_PF_2)` connect to slave0's `CS (_PF_7)`
-  - master's `SPI_GPIO_CS1 (_PF_3)` connect to slave1's `CS (_PF_7)`
+  - master's `MOSI (_PF_12)` connect to slave1's `MOSI (_PE_8)` & slave0's `MOSI (_PE_8)`
+  - master's `MISO (_PF_11)` connect to slave1's `MISO (_PE_7)` & slave0's `MISO (_PE_7)`
+  - master's `SCLK (_PF_10)` connect to slave1's `SCLK (_PE_6)` & slave0's `SCLK (_PE_6)`
+  - master's `SPI_GPIO_CS0 (_PF_2)` connect to slave0's `CS (_PE_9)`
+  - master's `SPI_GPIO_CS1 (_PF_3)` connect to slave1's `CS (_PE_9)`
+  - master's `SPI_CS (_PF_13)` is the CS output of SPI hardware, leave it unconnected
 
 # SW configuration
 
@@ -73,7 +74,7 @@ For example:
 2. In this example, we use config SPI_IS_AS_MASTER to decide if device is master or slave.
    - If `SPI_IS_AS_MASTER` is 1, then device is master.
    - If `SPI_IS_AS_MASTER` is 0, then device is slave.
-3. By default it use SPI0 as slave, and use SPI1 as master.
+3. By default it use SPI0 as slave, and use SPI1 as master. On RTL8735C, SPI master and SPI slave are separate IPs, this example uses SPI0 master and SPI0 slave.
 4. User can configure several slave selected lines of the master.
 
 # Expected Result
@@ -84,7 +85,7 @@ For example:
 # Note
 
 1. Para spi_idx should be assigned first in the initialization process.
-2. SPI1 is set as Master and SPI0 is set as Slave.
+2. SPI1 is set as Master and SPI0 is set as Slave. On RTL8735C, SPI0 master and SPI0 slave are used instead.
 
 # Supported IC
 

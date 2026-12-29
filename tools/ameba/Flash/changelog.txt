@@ -79,4 +79,5 @@ ChangeLog:
                   (3) Fixed an issue on Linux where the device could unexpectedly exit download mode
                   (4) Support reading and writing the flash status registers
                   (5) Support selecting the device state to handshake first with --handshake or Handshake in Settings.json
-20261221  v1.1.14 (1) Adjust the order of probing the device download mode
+20261221  v1.1.14 Adjust the order of probing the device download mode
+20261224  v1.1.15 Support verifying the images in flash by SHA-256

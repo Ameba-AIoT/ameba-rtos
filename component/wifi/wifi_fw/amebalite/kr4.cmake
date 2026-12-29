@@ -160,7 +160,7 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 # You may use if-else condition to set or update predefined variable above
 
 ameba_list_append(public_libraries
-     ${c_SDK_LIB_APPLICATION_DIR}/lib_${TARGET_LIB}.a
+     ${c_SDK_LIB_WIFI_MODE_DIR}/lib_${TARGET_LIB}.a
 )
 
 # Component public part, user config end
@@ -198,7 +198,7 @@ ameba_list_append(private_includes ${MODULE_IFLAGS})
 #WARNING: Select right API based on your component's release/not-release/standalone
 
 ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-ameba_add_external_app_library(${TARGET_LIB}
+ameba_add_external_module_library(${TARGET_LIB} ${c_SDK_LIB_WIFI_MODE_DIR}
     p_SOURCES
         ${private_sources}
     p_INCLUDES

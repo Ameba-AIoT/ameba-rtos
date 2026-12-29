@@ -40,7 +40,7 @@ typedef struct {
 /** @defgroup BKUP_REG_Idx_definitions
   * @{
   */
-#define BKUP_REG0				((u32)0x00000000)	/*!< Bit[31,30,27-24,15-8] is used by system */
+#define BKUP_REG0				((u32)0x00000000)	/*!< Bit[31,30,27-8] is used by system */
 #define BKUP_REG1				((u32)0x00000001)	/*!< all bits can be used by user */
 #define BKUP_REG2				((u32)0x00000002)	/*!< all bits can be used by user */
 #define BKUP_REG3				((u32)0x00000003)	/*!< all bits can be used by user */
@@ -90,6 +90,9 @@ _LONG_CALL_ void BKUP_Clear(u32 DwordIdx, u32 BitMask);
 #define BKUP_MASK_UARTBURN_BOOT				((u32)0x0000007F << 8)
 #define BKUP_UARTBURN_TO_PATTERN			((u32)(0x35 << 8))
 #define BKUP_BIT_UARTBURN_BOOT				((u32)(0x5A << 8))
+
+#define BKUP_MASK_EXTRACT_CNT_APP			((u32)0x0000000F << 16)   /*!<R/W 0  [19:16] extraction tries of the compressed APP package */
+#define BKUP_MASK_EXTRACT_CNT_NP			((u32)0x0000000F << 20)   /*!<R/W 0  [23:20] extraction tries of the compressed SOLO NP package */
 
 /** @} */
 /** @} */

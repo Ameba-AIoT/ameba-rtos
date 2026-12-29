@@ -13,9 +13,10 @@
 #endif
 
 static const char *const TAG = "BOOT";
-static Certificate_TypeDef Cert[2]; //Certificate of SlotA & SlotB
-static Manifest_TypeDef Manifest[2]; //Manifest of SlotA & SlotB
-u8 Signature[2][SIGN_MAX_LEN];
+/* Point to the stack of BOOT_OTA_IMG2(), valid only until it returns */
+static Certificate_TypeDef *Cert; //Certificate of SlotA & SlotB
+static Manifest_TypeDef *Manifest; //Manifest of SlotA & SlotB
+u8(*Signature)[SIGN_MAX_LEN];
 s64 Ver[2] = {0};  //32-bit full version
 
 //static SubImgInfo_TypeDef SubImgInfo[12]; //store sub image addr and length
@@ -323,6 +324,20 @@ u8 BOOT_Extract_SlotSelect(void)
 }
 
 #ifdef CONFIG_COMPRESS_OTA_IMG
+/* Package that was decompressed in this boot, 0: none. Its CompressFlag is kept until the extracted IMG2 passes verification. */
+static u32 ExtractClearAddr;
+static u8 ExtractOverrideIdx;
+
+/* The package is not needed any more, its try counter goes with it */
+static void BOOT_OTA_ClearCompressFlag(u32 ExtractAddr)
+{
+	u8 EmpSig[8] = {0};
+
+	FLASH_TxData(ExtractAddr - SPI_FLASH_BASE, sizeof(EmpSig), EmpSig);
+	DCache_Invalidate(ExtractAddr, sizeof(EmpSig));
+	bootLzma_try_clear(BKUP_MASK_EXTRACT_CNT_APP);
+}
+
 void BOOT_OTA_Extract(void)
 {
 	u8 ExtractIdx = BOOT_Extract_SlotSelect();
@@ -331,8 +346,6 @@ void BOOT_OTA_Extract(void)
 	u32 ExtractAddr = OTA_Region[IMG_CERT][ExtractIdx];
 	u32 OverrideAddr = OTA_Region[IMG_CERT][OverrideIdx];
 	u32 OverrideStart, OverrideEnd;
-
-	u8 EmpSig[8] = {0};
 
 	Manifest_TypeDef *pManifest = &Manifest[ExtractIdx];
 	SubImgInfo_TypeDef SubImgInfo[1];
@@ -344,6 +357,12 @@ void BOOT_OTA_Extract(void)
 	}
 
 	if (Ver[ExtractIdx] >= Ver[OverrideIdx]) {
+		/* Counted before the package is read, a reset during extraction counts too. After 8 tries it is skipped but
+		 * CompressFlag stays: the count is lost at power off and the package gets another 8 tries. */
+		if (bootLzma_try(BKUP_MASK_EXTRACT_CNT_APP) == FALSE) {
+			return;
+		}
+
 		/* 1. secure Boot Check */
 		SubImgInfo[0].Addr = ExtractAddr + MANIFEST_SIZE_4K_ALIGN;
 		SubImgInfo[0].Len = pManifest->ImgSize;
@@ -359,12 +378,20 @@ void BOOT_OTA_Extract(void)
 			assert_param(OverrideStart == OverrideAddr);
 
 			bootLzma_buffer_set(__km4_bd_ram_start__);
-			bootLzma_main_function(SubImgInfo[0].Addr, OverrideStart, OverrideEnd);
+			/* If decompression fails, CompressFlag stays and the next boot extracts again.
+			 * An image that does not fit in the slot never will, its flag is cleared below. */
+			u8 result = bootLzma_main_function(SubImgInfo[0].Addr, OverrideStart, OverrideEnd);
+			if (result == TRUE) {
+				ExtractClearAddr = ExtractAddr;
+				ExtractOverrideIdx = OverrideIdx;
+				return;
+			} else if (result != BOOTLZMA_TOO_BIG) {
+				return;
+			}
 		}
 
-		/* 3. Invalid CompressFlag even sboot check fail. */
-		FLASH_TxData(ExtractAddr - SPI_FLASH_BASE, sizeof(EmpSig), EmpSig);
-		DCache_Invalidate(ExtractAddr, sizeof(EmpSig));
+		/* 3. Invalid CompressFlag if sboot check fail or the image does not fit, this package can never be extracted. */
+		BOOT_OTA_ClearCompressFlag(ExtractAddr);
 	}
 }
 #endif
@@ -439,8 +466,10 @@ u8 BOOT_OTA_LoadIMG2(u8 ImgIndex)
 		/* This Function Must be Called in order to Config Index */
 		Cnt = BOOT_LoadDSPImg_FromImg2(SubImgInfo, Index, OTA_Region[IMG_IMG2][ImgIndex]);
 		Index += Cnt;
-	} else {
-		BOOT_LoadDSP_SetCert(&Cert[ImgIndex]);
+	} else if ((SecureBootEn == ENABLE) && Boot_DSP_Enable) {
+		/* A standalone DSP image is loaded after the certificate is gone, so it cannot be verified */
+		RTK_LOGE(TAG, "Secure boot: standalone DSP image not supported, DSP off\n");
+		Boot_DSP_Enable = DISABLE;
 	}
 
 	assert_param(Index <= sizeof(SubImgInfo) / sizeof(SubImgInfo_TypeDef));
@@ -467,6 +496,16 @@ u8 BOOT_OTA_IMG2(void)
 	u8 ImgIndex = 0;
 	u8 ret, i;
 	u32 version;
+	Certificate_TypeDef CertBuf[2];
+	Manifest_TypeDef ManifestBuf[2];
+	u8 SignatureBuf[2][SIGN_MAX_LEN];
+
+	_memset(CertBuf, 0, sizeof(CertBuf));
+	_memset(ManifestBuf, 0, sizeof(ManifestBuf));
+	_memset(SignatureBuf, 0, sizeof(SignatureBuf));
+	Cert = CertBuf;
+	Manifest = ManifestBuf;
+	Signature = SignatureBuf;
 
 	/* step 1: init OTA region */
 	BOOT_OTA_Region_Init();
@@ -474,7 +513,7 @@ u8 BOOT_OTA_IMG2(void)
 #ifdef CONFIG_COMPRESS_OTA_IMG
 	/* 1. OTA2 is made up of manifest & an newer compressed OTA1 IMG.
 	 * 2. Extract OTA2 to override OTA1 After OTA2 secure boot check pass.
-	 * 3. Special pattern in manifest indicate extract is needed, clear pattern to 0 after extract.
+	 * 3. Special pattern in manifest indicate extract is needed, clear pattern to 0 after the extracted IMG2 is verified.
 	 */
 	BOOT_OTA_Extract();
 #endif
@@ -516,6 +555,15 @@ u8 BOOT_OTA_IMG2(void)
 	if (i == ValidIMGNum) {
 		goto Fail;
 	}
+
+#ifdef CONFIG_COMPRESS_OTA_IMG
+	/* step4.1: the extracted IMG2 is verified, the package is not needed any more.
+	 * ExtractClearAddr must be checked: ExtractOverrideIdx is also 0 when nothing was extracted. */
+	if ((ExtractClearAddr != 0) && (ImgIndex == ExtractOverrideIdx)) {
+		BOOT_OTA_ClearCompressFlag(ExtractClearAddr);
+	}
+#endif
+
 	version = (u32)(Ver[ImgIndex] & 0xFFFFFFFF);
 
 	RTK_LOGI(TAG, "IMG2 BOOT from OTA %d, Version: %x.%x \n", ImgIndex + 1, ((version >> 16) & 0xFFFF), (version & 0xFFFF));

@@ -19,14 +19,6 @@
 /* compatible pinmux_funcid_name with RTL872xD */
 #ifndef CONFIG_AMEBAD
 
-#if defined (CONFIG_AMEBAPRO3)
-#define PINMUX_FUNCTION_SPIM	PINMUX_FUNCTION_SPIM1
-#define APBPeriph_SPIM 			APBPeriph_SPIM1
-#define APBPeriph_SPIM_CLOCK 	APBPeriph_SPIM1_CLOCK
-#define SPI_MASTER_INDEX		1
-
-#else
-
 #if defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RTL8720F)
 #define PINMUX_FUNCTION_SPIM	PINMUX_FUNCTION_SPI0
 #else
@@ -36,8 +28,6 @@
 #define APBPeriph_SPIM 			APBPeriph_SPI0
 #define APBPeriph_SPIM_CLOCK 	APBPeriph_SPI0_CLOCK
 #define SPI_MASTER_INDEX		0
-
-#endif
 
 #endif
 

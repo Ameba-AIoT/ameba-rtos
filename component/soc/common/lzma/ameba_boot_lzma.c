@@ -6,6 +6,7 @@
 
 #include "ameba_soc.h"
 #include "LzmaDec.h"
+#include "ameba_boot_lzma.h"
 
 #define BOOTLZMA_CMP_DATA_BEFORE_ERASE
 
@@ -27,6 +28,9 @@
 #define BOOTLZMA_LZMA_LC 3  //Properties = (pb * 5 + lp) * 9 + lc
 #define BOOTLZMA_LZMA_LP 0
 #define BOOTLZMA_LZMA_PB 2
+
+/* A package is extracted at most this many times between two power cycles, see bootLzma_try() */
+#define BOOTLZMA_MAX_TRIES 8
 
 u8 *output_buf;
 u32 g_last_block_addr, g_curr_block_addr = 0xFFFFFFFF;
@@ -260,7 +264,7 @@ static u8 bootLzma_decompress(/* void *adaptor,*/ u32 read_addr, u32 lzmafile_re
   * @param  read_addr： The address of compressed file
   * @param  write_addr_st: start address of decompressed file
   * @param  write_addr_end: end address of decompressed file
-  * @retval 0 is successful
+  * @retval TRUE is successful, FALSE is fail, BOOTLZMA_TOO_BIG the image does not fit
   */
 u8 bootLzma_main_function(u32 read_addr, u32 write_addr_st, u32 write_addr_end)
 {
@@ -293,7 +297,7 @@ u8 bootLzma_main_function(u32 read_addr, u32 write_addr_st, u32 write_addr_end)
 		bootLzma_flash_range_erase(write_addr_st, totalFiles * BOOTLZMA_DECOMP_FILE_SIZE);
 	} else {
 		RTK_LOGE(TAG, "OTA file is too big\r\n");
-		return FALSE;
+		return BOOTLZMA_TOO_BIG;
 	}
 
 	/* Step 3. check if hash check ok */
@@ -311,6 +315,34 @@ u8 bootLzma_main_function(u32 read_addr, u32 write_addr_st, u32 write_addr_end)
 	/* invalid physical address and logical address in flash */
 	DCache_CleanInvalidate(0xFFFFFFFF, 0xFFFFFFFF);
 	return retVal;
+}
+
+/**
+  * @brief  Count one try to extract a package, before anything is read from it
+  * @param  cnt_mask: field of BKUP_REG0 for this image, BKUP_MASK_EXTRACT_CNT_xxx. It is lost at power off.
+  * @retval FALSE if the package has been tried 8 times and must not be extracted now
+  */
+u8 bootLzma_try(u32 cnt_mask)
+{
+	u32 reg = BKUP_Read(BKUP_REG0);
+	u32 one = cnt_mask & (~cnt_mask + 1); /* lowest bit of the field */
+
+	if ((reg & cnt_mask) >= BOOTLZMA_MAX_TRIES * one) {
+		RTK_LOGE(TAG, "Extract tried too many times, skip\r\n");
+		return FALSE;
+	}
+
+	BKUP_Write(BKUP_REG0, reg + one);
+	return TRUE;
+}
+
+/**
+  * @brief  Give a package a fresh set of tries: it has been extracted, or it never can be
+  * @param  cnt_mask: field of BKUP_REG0 for this image, BKUP_MASK_EXTRACT_CNT_xxx
+  */
+void bootLzma_try_clear(u32 cnt_mask)
+{
+	BKUP_Clear(BKUP_REG0, cnt_mask);
 }
 
 /* output buffer need 16KB, Lzma_StaticProbs need 16256 Byte */

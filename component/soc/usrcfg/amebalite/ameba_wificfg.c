@@ -12,7 +12,7 @@ struct wifi_user_conf wifi_user_config __attribute__((aligned(64)));
 
 _WEAK void wifi_set_user_config(void)
 {
-	int skb_num_np_rsvd = 2; /* 2 for mgnt trx */
+	int skb_num_rsvd = 2; /* 2 for mgnt trx */
 	_memset(&wifi_user_config, 0, sizeof(struct wifi_user_conf));
 
 	/* below items for user config, for details, see wifi_user_conf in ameba_wificfg_common.h */
@@ -25,22 +25,22 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.no_beacon_disconnect_time = 9; /* unit 2s, default 18s */
 
 #if defined(CONFIG_WHC_INTF_SPI)
-	skb_num_np_rsvd = 3; /* 2 for mgnt trx + 1 for spi rx_dma_buffer */
-	wifi_user_config.skb_num_np = 10;  /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 0;
+	skb_num_rsvd = 3; /* 2 for mgnt trx + 1 for spi rx_dma_buffer */
+	wifi_user_config.skb_num_common = 10;  /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 0;
 	wifi_user_config.rx_ampdu_num = 1;
 #else
 #if defined(CONFIG_WIFI_TP_HIGH) || defined(CONFIG_WIFI_TP_MAX) /* WiFi performance level in menuconfig */
-	wifi_user_config.skb_num_np = 10; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 8;
+	wifi_user_config.skb_num_common = 10; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 8;
 	wifi_user_config.rx_ampdu_num = 8;
 #else
-	wifi_user_config.skb_num_np = 6; /* skb_num_np should >= rx_ampdu_num + skb_num_np_rsvd */
-	wifi_user_config.skb_num_ap = 8; /*adjust to 8 for ping 10k*/
+	wifi_user_config.skb_num_common = 6; /* skb_num_common should >= rx_ampdu_num + skb_num_rsvd */
+	wifi_user_config.skb_num_txdata = 8; /*adjust to 8 for ping 10k*/
 	wifi_user_config.rx_ampdu_num = 4;
 #endif
 #ifdef CONFIG_WHC_NONE
-	wifi_user_config.skb_num_ap = 0;
+	wifi_user_config.skb_num_txdata = 0;
 #endif
 #endif
 	wifi_user_config.tx_ampdu_num = 20; /* 0/1: equivalent to wifi_user_config.ampdu_tx_enable = 0, Otherwise: max aggregation number, up to 0x3F*/
@@ -107,10 +107,10 @@ _WEAK void wifi_set_user_config(void)
 	wifi_user_config.cfg80211 = 0;
 #endif
 
-	/* ensure skb_num_np >= rx_ampdu_num + skb_num_np_rsvd */
-	if (wifi_user_config.skb_num_np < wifi_user_config.rx_ampdu_num + skb_num_np_rsvd) {
-		wifi_user_config.skb_num_np = wifi_user_config.rx_ampdu_num + skb_num_np_rsvd;
-		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_np to %d\n", wifi_user_config.skb_num_np);
+	/* ensure skb_num_common >= rx_ampdu_num + skb_num_rsvd */
+	if (wifi_user_config.skb_num_common < wifi_user_config.rx_ampdu_num + skb_num_rsvd) {
+		wifi_user_config.skb_num_common = wifi_user_config.rx_ampdu_num + skb_num_rsvd;
+		RTK_LOGW(TAG_WLAN_DRV, "change skb_num_common to %d\n", wifi_user_config.skb_num_common);
 	}
 
 	if (wifi_user_config.ap_sta_num > 25) {

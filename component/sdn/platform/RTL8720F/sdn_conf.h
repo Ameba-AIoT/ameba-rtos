@@ -35,9 +35,17 @@
 
 #define BT_LL_FEATURE_BT50_LE_CHNL_SEL_ALGO_2                       1
 
-#define BT_LL_FEATURE_BT50_LE_PA_ADV                                0
+//1: full ext adv. 0: ext adv HCI commands only support legacy adv PDUs (multiple sets), ADV_EXT_IND and AUX packets are not sent (code not compiled)
+#define EXT_ADV_PDU_SUPPORT                                         1
 
-#define BT_LL_FEATURE_BT50_LE_PA_SYNC                               0
+//PA is pointed to by AUX_ADV_IND sent by ext adv, not available when EXT_ADV_PDU_SUPPORT is 0
+#define BT_LL_FEATURE_BT50_LE_PA_ADV                                (0 && EXT_ADV_PDU_SUPPORT)
+
+//Vendor ext scan: ADV_EXT_IND is dropped, AUX packets on secondary channel are not received (code not compiled)
+#define EXT_SCAN_VENDOR                                             0
+
+//PA sync is set up from AUX_ADV_IND received by ext scan, not available when EXT_SCAN_VENDOR is 1
+#define BT_LL_FEATURE_BT50_LE_PA_SYNC                               (0 && !EXT_SCAN_VENDOR)
 
 //BT 5.1
 #define BT_LL_FEATURE_BT51_PAST                                     0
@@ -51,6 +59,9 @@
 #define BT_LL_FEATURE_BT54_LE_PAWR                                  0
 #define BT_LL_FEATURE_BT54_LE_PAWR_ADV                              (BT_LL_FEATURE_BT54_LE_PAWR && BT_LL_FEATURE_BT50_LE_PA_ADV)
 #define BT_LL_FEATURE_BT54_LE_PAWR_SCAN                             (BT_LL_FEATURE_BT54_LE_PAWR && BT_LL_FEATURE_BT50_LE_PA_SYNC)
+
+//BT 6.0
+#define BT_LL_FEATURE_BT60_LE_CS                                    0
 
 //BLE Role
 #define BT_LL_LE_CENTRAL                                            1

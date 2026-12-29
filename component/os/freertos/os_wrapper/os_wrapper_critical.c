@@ -31,20 +31,10 @@ int rtos_critical_is_in_interrupt(void)
 {
 #ifdef CONFIG_ARM_CORE_CA32
 	return (__get_mode() != CPSR_M_USR) && (__get_mode() != CPSR_M_SYS);
-#else
-#if defined(__ICCARM__)
-	return (__get_PSR() & 0x1FF) != 0;
-#elif defined(__GNUC__)
-
-#ifdef CONFIG_ARM_CORE_CM4
-	return (__get_xPSR() & 0x1FF) != 0;
 #elif defined(CONFIG_RSICV_CORE_KR4)
-	return CPU_InInterrupt() != 0;
+	return xPortCpuIsInInterrupt() != 0;
 #else
 	return __get_IPSR() != 0;
-#endif
-
-#endif
 #endif
 }
 

@@ -706,6 +706,10 @@ int ota_storage_update_manifest(ota_hdr_manager_t *hdr_mgr, u8 slot_idx, u8 hdr_
 		return OTA_ERR;
 	}
 
+#if defined(CONFIG_COMPRESS_OTA_IMG) && (CONFIG_COMPRESS_OTA_IMG == 1)
+	ota_clear_extract_cnt(hdr_mgr->FileImgHdr[hdr_idx].ImgID);
+#endif
+
 #if defined(CONFIG_OTA_SWITCH_BY_VALID_HEADER) && (CONFIG_OTA_SWITCH_BY_VALID_HEADER == 1)
 	if (strncmp("OTA", (const char *)hdr_mgr->FileImgHdr[hdr_idx].Signature, 3) != 0) {
 		return OTA_ERR;

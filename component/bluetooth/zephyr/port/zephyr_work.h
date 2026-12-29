@@ -187,12 +187,11 @@ struct k_work_queue_config {
 
 #define K_WORK_DELAYABLE_DEFINE(work, work_handler) \
 	struct k_work_delayable work \
-	  = Z_WORK_DELAYABLE_INITIALIZER(work_handler)
+		= Z_WORK_DELAYABLE_INITIALIZER(work_handler)
 
 extern struct k_work_q k_sys_work_q;
 
-static inline struct k_work_delayable *
-k_work_delayable_from_work(struct k_work *work)
+static inline struct k_work_delayable *k_work_delayable_from_work(struct k_work *work)
 {
 	return CONTAINER_OF(work, struct k_work_delayable, work);
 }
@@ -214,7 +213,7 @@ int k_work_schedule_for_queue(struct k_work_q *queue, struct k_work_delayable *d
 int k_work_reschedule_for_queue(struct k_work_q *queue, struct k_work_delayable *dwork, k_timeout_t delay);
 int k_work_submit_to_queue(struct k_work_q *queue, struct k_work *work);
 void k_work_init_delayable(struct k_work_delayable *dwork,k_work_handler_t handler);
-struct k_work_delayable * k_work_delayable_from_work(struct k_work *work);
+struct k_work_delayable *k_work_delayable_from_work(struct k_work *work);
 int k_work_cancel_delayable(struct k_work_delayable *dwork);
 bool k_work_cancel_delayable_sync(struct k_work_delayable *dwork, struct k_work_sync *sync);
 int k_work_delayable_busy_get(const struct k_work_delayable *dwork);
@@ -223,7 +222,7 @@ int k_work_reschedule(struct k_work_delayable *dwork,k_timeout_t delay);
 k_ticks_t k_work_delayable_remaining_get(const struct k_work_delayable *dwork);
 int k_work_cancel(struct k_work *work);
 void k_work_queue_init(struct k_work_q *queue);
-void k_work_queue_start(struct k_work_q *queue, size_t stack, size_t stack_size,  int prio,  const struct k_work_queue_config *cfg);
+void k_work_queue_start(struct k_work_q *queue, size_t stack, size_t stack_size, int prio, const struct k_work_queue_config *cfg);
 void k_work_queue_delete(struct k_work_q *queue);
 void k_work_reset(struct k_work *work);
 void k_work_delayable_reset(struct k_work_delayable *dwork);

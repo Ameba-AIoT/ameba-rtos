@@ -26,14 +26,14 @@
 
 #if defined (CONFIG_AMEBAPRO3)
 
-#define PINMUX_FUNCTION_SPIM	PINMUX_FUNCTION_SPIM1
+#define PINMUX_FUNCTION_SPIM	PINMUX_FUNCTION_SPIM0
 #define PINMUX_FUNCTION_SPIS	PINMUX_FUNCTION_SPIS0
 #define APBPeriph_SPIS 			APBPeriph_SPIS0
 #define APBPeriph_SPIS_CLOCK 	APBPeriph_SPIS0_CLOCK
 #define SPI_SLAVE_INDEX			2
-#define APBPeriph_SPIM 			APBPeriph_SPIM1
-#define APBPeriph_SPIM_CLOCK 	APBPeriph_SPIM1_CLOCK
-#define SPI_MASTER_INDEX		1
+#define APBPeriph_SPIM 			APBPeriph_SPIM0
+#define APBPeriph_SPIM_CLOCK 	APBPeriph_SPIM0_CLOCK
+#define SPI_MASTER_INDEX		0
 
 #else
 
@@ -110,6 +110,13 @@ static u32 spi_interrupt(void *Adaptor)
 			SSI_INTConfig(spi_obj->spi_dev, (SPI_BIT_RXFIM | SPI_BIT_RXOIM | SPI_BIT_RXUIM), DISABLE);
 			TrDone = 1;
 		}
+	}
+
+	/* Slave: CS deasserted with a partial frame (e.g. CS glitch) -> reset SSI to realign bit counter,
+	 * after draining RX FIFO because resetting SSI flushes it */
+	if ((spi_obj->Role == SSI_SLAVE) && (InterruptStatus & SPI_BIT_MSTIS_FAEIS)) {
+		SSI_Cmd(spi_obj->spi_dev, DISABLE);
+		SSI_Cmd(spi_obj->spi_dev, ENABLE);
 	}
 
 	if (InterruptStatus & SPI_BIT_TXEIS) {
@@ -339,16 +346,17 @@ void spi_multislave_task(void)
 	GPIO_InitStructM1.GPIO_Pin = SPI_GPIO_CS0;
 	GPIO_InitStructM1.GPIO_Mode = GPIO_Mode_OUT;
 	GPIO_InitStructM1.GPIO_PuPd = GPIO_PuPd_NOPULL;
-	GPIO_Init(&GPIO_InitStructM1);
+	/* preset output high before GPIO_Init switches it to output, otherwise CS glitches low and slave latches a stray bit */
 	GPIO_WriteBit(SPI_GPIO_CS0, 1);
+	GPIO_Init(&GPIO_InitStructM1);
 
 	/* init gpio as CS1, default output high */
 	GPIO_InitTypeDef GPIO_InitStructM2;
 	GPIO_InitStructM2.GPIO_Pin = SPI_GPIO_CS1;
 	GPIO_InitStructM2.GPIO_Mode = GPIO_Mode_OUT;
 	GPIO_InitStructM2.GPIO_PuPd = GPIO_PuPd_NOPULL;
-	GPIO_Init(&GPIO_InitStructM2);
 	GPIO_WriteBit(SPI_GPIO_CS1, 1);
+	GPIO_Init(&GPIO_InitStructM2);
 
 	/* SPI1 as Master */
 	spi_master.Index = SPI_MASTER_INDEX;
@@ -436,6 +444,9 @@ void spi_multislave_task(void)
 	} else {
 		PAD_PullCtrl((u32)SPI_SCLK, GPIO_PuPd_UP);
 	}
+
+	/* frame alignment error interrupt stays on, so a partial frame is recovered as soon as CS goes high */
+	SSI_INTConfig(spi_slave.spi_dev, SPI_BIT_MSTIM_FAEIM, ENABLE);
 
 	int Counter, i;
 	int cs_low_pass = 0, cs_low_fail = 0, cs_deselected = 0;

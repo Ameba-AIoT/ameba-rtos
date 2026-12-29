@@ -44,6 +44,7 @@ def parse_args():
     parser.add_argument('--post-build-dir', help='Post Build dir')
     parser.add_argument('--log-level', choices=['DEBUG', 'INFO', 'WARNING'], default='WARNING', help='Logging level')
     parser.add_argument('--extern-dir', help='External Project Directory')
+    parser.add_argument('--kconfig', help='Project .config file')
 
     subparsers = parser.add_subparsers(dest='operation', help='Available operations', required=True)
 

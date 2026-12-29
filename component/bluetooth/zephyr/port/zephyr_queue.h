@@ -45,11 +45,9 @@ struct k_fifo {
 	._queue = Z_QUEUE_INITIALIZER(obj._queue) \
 	}
 
-
 #define K_FIFO_DEFINE(name) \
 	STRUCT_SECTION_ITERABLE_ALTERNATE(k_queue, k_fifo, name) = \
 		Z_FIFO_INITIALIZER(name)
-
 
 #define k_lifo_put(lifo, data) \
 	({ \
@@ -70,15 +68,14 @@ struct k_fifo {
 	({ \
 	k_queue_peek_head(&(fifo)->_queue); \
 	})
-	
-#define k_fifo_is_empty(fifo) \
-		k_queue_is_empty(&(fifo)->_queue)
 
-	
+#define k_fifo_is_empty(fifo) \
+	k_queue_is_empty(&(fifo)->_queue)
+
 #define k_lifo_get(lifo, timeout) \
-		({ \
-		k_queue_get(&(lifo)->_queue, timeout); \
-		})
+	({ \
+	k_queue_get(&(lifo)->_queue, timeout); \
+	})
 
 #define k_fifo_put(fifo, data) \
 	({ \

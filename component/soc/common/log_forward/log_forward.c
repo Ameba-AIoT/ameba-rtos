@@ -177,7 +177,7 @@ static void log_fwd_submit(const char *data, u32 len)
  * are busy (rare: more concurrent half-lines than slots). */
 static log_line_t *line_get(void)
 {
-	if (CPU_InInterrupt()) {
+	if (rtos_critical_is_in_interrupt()) {
 		return &g_line[LOG_FWD_ISR_SLOT];
 	}
 

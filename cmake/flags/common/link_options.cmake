@@ -26,26 +26,35 @@ else()
 endif()
 
 # if no SHELL: -Wl,-wrap,memchr and -Wl,-wrap,memcmp may be merged as -Wl,-wrap,memchr,memcmp
-# wrap function are defined in strwrap.c
-set(
-    LINK_OPTIONS_ROM_WRAP
-    "SHELL:-Wl,-wrap,memchr"
-    "SHELL:-Wl,-wrap,memcmp"
-    "SHELL:-Wl,-wrap,memcpy"
-    "SHELL:-Wl,-wrap,memmove"
-    "SHELL:-Wl,-wrap,memset"
-    "SHELL:-Wl,-wrap,rand"
-    "SHELL:-Wl,-wrap,strcmp"
-    "SHELL:-Wl,-wrap,stricmp"
-    "SHELL:-Wl,-wrap,strlen"
-    "SHELL:-Wl,-wrap,strtoul"
-    "SHELL:-Wl,-wrap,strupr"
-    "SHELL:-Wl,-wrap,strcpy"
-    "SHELL:-Wl,-wrap,strncpy"
-    "SHELL:-Wl,-wrap,strtol"
-    # "SHELL:-Wl,-wrap,sprintf" # only allowed for ROM code
-    # "SHELL:-Wl,-wrap,printf"
-)
+if(CONFIG_RLE1509)
+    # The ROM contains the upstream picolibc string functions under their libc names, so they need no wrap.
+    # rand stays wrapped: the ROM has no symbol named rand, and without the wrap rand() links libc's software PRNG instead of the TRNG.
+    set(
+        LINK_OPTIONS_ROM_WRAP
+        "SHELL:-Wl,-wrap,rand"
+    )
+else()
+    # wrap function are defined in strwrap.c
+    set(
+        LINK_OPTIONS_ROM_WRAP
+        "SHELL:-Wl,-wrap,memchr"
+        "SHELL:-Wl,-wrap,memcmp"
+        "SHELL:-Wl,-wrap,memcpy"
+        "SHELL:-Wl,-wrap,memmove"
+        "SHELL:-Wl,-wrap,memset"
+        "SHELL:-Wl,-wrap,rand"
+        "SHELL:-Wl,-wrap,strcmp"
+        "SHELL:-Wl,-wrap,stricmp"
+        "SHELL:-Wl,-wrap,strlen"
+        "SHELL:-Wl,-wrap,strtoul"
+        "SHELL:-Wl,-wrap,strupr"
+        "SHELL:-Wl,-wrap,strcpy"
+        "SHELL:-Wl,-wrap,strncpy"
+        "SHELL:-Wl,-wrap,strtol"
+        # "SHELL:-Wl,-wrap,sprintf" # only allowed for ROM code
+        # "SHELL:-Wl,-wrap,printf"
+    )
+endif()
 ameba_list_append(c_GLOBAL_COMMON_LINK_OPTIONS ${LINK_OPTIONS_ROM_WRAP})
 
 # wrap function are defined in gcc_wrap.c

@@ -243,7 +243,7 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
                         sec_en_bits=None,
                         remote_server=None, remote_port=None, remote_password=None,
                         cancel_event=None, active_handlers=None, active_handlers_lock=None,
-                        flash_reg_op=None, flash_sr_force=False):
+                        flash_reg_op=None, flash_sr_force=False, verify=False):
     logger = create_logger(serial_port, log_level=log_level, file=log_f)
 
     try:
@@ -380,6 +380,27 @@ def flash_process_entry(profile_info, serial_port, serial_baudrate, image_dir, s
         ret = ameba.post_process()
         if ret != ErrType.OK:
             logger.error("Post process fail")
+            sys_exit(logger, False, ret)
+    elif verify:
+        # Verify only: no flash type switch nor OTP write (prepare() instead of the flash size
+        # check of the download), and no reset afterwards, as for read-wifimac
+        ret = ameba.prepare()
+        if ret != ErrType.OK:
+            logger.error("Prepare for verify fail")
+            sys_exit(logger, False, ret)
+
+        ret = ameba.verify_images()
+        if ret != ErrType.OK:
+            sys_exit(logger, False, ret)
+
+        if not ameba.is_all_ram:
+            ret = ameba.post_verify_images()
+            if ret != ErrType.OK:
+                sys_exit(logger, False, ret)
+
+        ret = ameba.verify_images_by_hash()
+        if ret != ErrType.OK:
+            logger.error("Verify image fail")
             sys_exit(logger, False, ret)
     elif read_wifimac:
         # read wifi mac
@@ -568,6 +589,9 @@ def main(argc, argv):
                         help='append the default log to the specified file when the process exits')
     parser.add_argument('--partition-table', help="layout info, list")
     parser.add_argument('--read-wifimac', action='store_true', help="read wifi mac")
+    parser.add_argument('--verify', action='store_true',
+                        help='verify the images in flash against the image files with the SHA-256 calculated by '
+                             'the flashloader (CmdSetVersion >= 2.3), no download; the images are given as for -d')
     parser.add_argument('--combine', action='store_true', help='combine images according to profile layout')
     parser.add_argument('--padding', type=parse_padding_byte, metavar='BYTE',
                         help='hex byte used to fill layout gaps with --combine (default: FF)')
@@ -649,6 +673,7 @@ def main(argc, argv):
     mem_t = args.memory_type
     partition_table = decoder_partition_string(args.partition_table)
     read_wifimac = args.read_wifimac
+    verify = args.verify
     combine = args.combine
     padding = args.padding if args.padding is not None else 0xFF
     output_binary = args.output
@@ -757,7 +782,7 @@ def main(argc, argv):
 
     if combine:
         # Same operations as the exclusive_ops check below, which --combine does not reach
-        if download or erase or chip_erase or read_wifimac or key_prog or sec_en_bits or flash_reg_op:
+        if download or verify or erase or chip_erase or read_wifimac or key_prog or sec_en_bits or flash_reg_op:
             logger.error("--combine cannot be used with flash operations")
             sys.exit(1)
         if image_dir is None:
@@ -832,14 +857,14 @@ def main(argc, argv):
     # --rsip-en / --sboot-en may run standalone OR follow key-prog/download in the
     # same floader session, which is what lets a device-unique key be programmed and
     # its feature enabled without a bootable firmware in between.
-    exclusive_ops = [erase, chip_erase, read_wifimac, flash_reg_op]
+    exclusive_ops = [erase, chip_erase, read_wifimac, flash_reg_op, verify]
     if download and chip_erase:
         # Combined chip-erase + download: chip-erase is part of the download flow,
         # so don't count it as a separate exclusive operation.
-        exclusive_ops = [erase, read_wifimac, flash_reg_op]
+        exclusive_ops = [erase, read_wifimac, flash_reg_op, verify]
     op_count = sum(1 for op in exclusive_ops if op) + (1 if (download or key_prog or sec_en_bits) else 0)
     if op_count != 1:
-        logger.error("Exactly one of {download[+key-prog][+chip-erase][+rsip-en/sboot-en], erase, chip-erase, "
+        logger.error("Exactly one of {download[+key-prog][+chip-erase][+rsip-en/sboot-en], verify, erase, chip-erase, "
                      "read-wifimac, read-flash-status, write-flash-status, key-prog[+rsip-en/sboot-en], "
                      "rsip-en/sboot-en} should be set")
         sys.exit(1)
@@ -919,10 +944,11 @@ def main(argc, argv):
 
     memory_info = None
     images_info = None
-    if download:
-        # download
-        logger.info(f"Boot guard burn: {'disabled' if settings.dis_boot_guard_burn else 'enabled'}")
-        log_auto_flash_type_detect()
+    if download or verify:
+        # download, or verify the downloaded images: the same image arguments
+        if download:
+            logger.info(f"Boot guard burn: {'disabled' if settings.dis_boot_guard_burn else 'enabled'}")
+            log_auto_flash_type_detect()
         if (image is None) and (image_dir is None) and (partition_table is None):
             logger.error('Invalid arguments, no image or image_dir input')
             parser.print_usage()
@@ -937,7 +963,7 @@ def main(argc, argv):
             download_img_info.description = os.path.basename(image)
 
             if start_addr is None:
-                logger.error(f"Start address is required for single image download")
+                logger.error(f"Start address is required for single image {'download' if download else 'verify'}")
                 sys.exit(1)
 
             try:
@@ -1054,7 +1080,7 @@ def main(argc, argv):
             memory_info.end_address = end_address
             memory_info.size_in_kbyte = size if size is not None else divide_then_round_up(end_address - start_address, 1024)
 
-    if (not read_wifimac) and (not key_prog) and (not sec_en_bits) and (not flash_reg_op):
+    if (not read_wifimac) and (not verify) and (not key_prog) and (not sec_en_bits) and (not flash_reg_op):
         if chip_erase:
             logger.info(f"Chip erase: {chip_erase}")
             if memory_type == MemoryInfo.PARTITION_TYPE_RAM:
@@ -1110,7 +1136,8 @@ def main(argc, argv):
                 profile_info, sp, serial_baudrate, image_dir, settings, deepcopy(images_info), chip_erase,
                 memory_type, memory_info, download, log_level, log_f, read_wifimac,
                 key_prog_specs, sec_en_bits, remote_server, remote_port, remote_password,
-                cancel_event, active_handlers, active_handlers_lock, flash_reg_op, args.force_flash_status)
+                cancel_event, active_handlers, active_handlers_lock, flash_reg_op, args.force_flash_status,
+                verify)
             port_logger = logging.getLogger(str(sp))
             if watchdog is not None:
                 watchdog.attach_logger(port_logger, sp)

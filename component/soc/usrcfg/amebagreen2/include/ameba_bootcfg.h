@@ -11,21 +11,12 @@
 extern "C" {
 #endif
 
-/**
-* @brif  Firmware select hook.
-*	If users need to implement own OTA select method, implement the function and assign the address
-*	to this function pointer.
-* @param  None
-* @retval 0: both firmwares are invalid, select none, 1: boot from OTA1, 2: boot from OTA2
-*/
-extern FuncPtr OTASelectHook;
-
 /* Certificate is suggested to use SEC_PKKEY_PK1_0 */
 extern u32 Cert_PKHash_OTP_ADDR;
 
 
-// PLL is fixed to 960M, Vol_Type is fixed to 0.9V
-// CPU_CKD range is [3, 5], PSRAMC_CKD range is [3, 4]
+// Fields: USBPLL_CLK, SYSPLL_CLK, Vol_Type (CORE_VOL_0P9 / CORE_VOL_1P0),
+// CPU_CKD = CLKDIV(n) | IS_USB_PLL or IS_SYS_PLL, n checked by IS_CPU_CLK_DIV_RANGE(). See ameba_bootcfg.c
 extern SocClk_Info_TypeDef SocClk_Info[];
 
 /**

@@ -461,7 +461,7 @@ _LONG_CALL_ void set_psram_resume(void);
 							(PSPHY_GET_CFG_CAL_ERR_ALREADY(x))||\
 							(PSPHY_GET_CFG_CAL_ERR_ALMOST(x))
 
-extern u8 APM_WR_INIT_LATENCY_SPEC[6];
+extern const u8 APM_WR_INIT_LATENCY_SPEC[6];
 
 extern PSRAMINFO_TypeDef PsramInfo;
 

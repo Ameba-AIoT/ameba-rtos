@@ -392,20 +392,24 @@ s32 wifi_get_phy_stats(u8 wlan_idx, u8 *mac_addr, union rtw_phy_stats *phy_stats
 	return ret;
 }
 
-s32 wifi_get_wireless_mode(u8 *wmode)
-{
-	int ret = 0;
-	whc_host_api_message_send(WHC_API_WIFI_GET_WIRELESS_MODE, NULL, 0, (u8 *)wmode, sizeof(u8));
-	return ret;
-}
-
-s32 wifi_set_wireless_mode(u32 wmode)
+s32 wifi_get_wireless_mode(u8 wlan_idx, u8 *wmode)
 {
 	int ret = 0;
 	u32 param_buf[1];
 
-	param_buf[0] = (u32)wmode;
-	whc_host_api_message_send(WHC_API_WIFI_SET_WIRELESS_MODE, (u8 *)param_buf, 4, (u8 *)&ret, sizeof(ret));
+	param_buf[0] = (u32)wlan_idx;
+	whc_host_api_message_send(WHC_API_WIFI_GET_WIRELESS_MODE, (u8 *)param_buf, 4, (u8 *)wmode, sizeof(u8));
+	return ret;
+}
+
+s32 wifi_set_wireless_mode(u8 wlan_idx, u32 wmode)
+{
+	int ret = 0;
+	u32 param_buf[2];
+
+	param_buf[0] = (u32)wlan_idx;
+	param_buf[1] = (u32)wmode;
+	whc_host_api_message_send(WHC_API_WIFI_SET_WIRELESS_MODE, (u8 *)param_buf, 8, (u8 *)&ret, sizeof(ret));
 	return ret;
 }
 
