@@ -25,7 +25,7 @@
 #define UVC_INIT_THREAD_PRIORITY                 5
 
 // Thread stack sizes
-#define UVC_INIT_THREAD_STACK_SIZE               (256 * 4)
+#define UVC_INIT_THREAD_STACK_SIZE               1024U
 
 #define USBD_UVC_FRAME_INTERVAL_MS               (1000U / USBD_UVC_VIDEO_FPS)
 

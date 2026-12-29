@@ -51,15 +51,16 @@
 #define USBH_VENDOR_ISOC_TEST_BUF_SIZE             1024
 
 // Thread priorities
-#define USBH_VENDOR_INIT_THREAD_PRIORITY                  1U
-#define USBH_VENDOR_MAIN_TASK_PRIORITY                    3U
-#define USBH_VENDOR_HOTPLUG_THREAD_PRIORITY               6U
-#define USBH_VENDOR_TEST_THREAD_PRIORITY                  5U
+#define USBH_VENDOR_INIT_THREAD_PRIORITY           1U
+#define USBH_VENDOR_MAIN_TASK_PRIORITY             3U
+#define USBH_VENDOR_HOTPLUG_THREAD_PRIORITY        6U
+#define USBH_VENDOR_TEST_THREAD_PRIORITY           5U
 // Thread stack sizes
-#define USBH_VENDOR_INIT_THREAD_STACK_SIZE                  (1024U * 2)
-#define USBH_VENDOR_MAIN_TASK_STACK_SIZE                    1024U
-#define USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE               (1024U * 2)
-#define USBH_VENDOR_TEST_THREAD_STACK_SIZE                  (1024U * 2)
+#define USBH_VENDOR_INIT_THREAD_STACK_SIZE         1024U
+#define USBH_VENDOR_MAIN_TASK_STACK_SIZE           1024U
+/* Only used with USBH_VENDOR_HOT_PLUG_TEST; includes the restart path. */
+#define USBH_VENDOR_HOTPLUG_THREAD_STACK_SIZE      1024U
+#define USBH_VENDOR_TEST_THREAD_STACK_SIZE         1024U
 
 /* Private types -------------------------------------------------------------*/
 

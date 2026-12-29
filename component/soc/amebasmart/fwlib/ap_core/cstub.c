@@ -11,6 +11,11 @@
 #include "cstub.h"
 
 #include <errno.h>
+#include "platform_autoconf.h"
+
+#ifdef CONFIG_TEST_NEWLIB_API
+extern int test_newlib_write_hook(char *ptr, int len);
+#endif
 
 #ifndef NULL
 #define NULL 0
@@ -123,6 +128,12 @@ CSTUB_WRITE(int fd, char *buf, int nbytes)
 {
 	int i;
 	(void)fd;
+#ifdef CONFIG_TEST_NEWLIB_API
+	int handled_len = test_newlib_write_hook(buf, nbytes);
+	if (handled_len >= 0) {
+		return handled_len;
+	}
+#endif
 	for (i = 0; i < nbytes; i++) {
 		outbyte(*(buf + i));
 	}

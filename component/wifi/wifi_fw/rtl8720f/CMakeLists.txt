@@ -20,7 +20,7 @@ if("${c_MCU_PROJECT_NAME}" STREQUAL "km55tz")
 endif()
 
 ameba_list_append(public_libraries
-    ${c_SDK_LIB_APP_DIR}/lib_${TARGET_LIB}.a
+    ${c_SDK_LIB_WIFI_MODE_DIR}/lib_${TARGET_LIB}.a
 )
 
 # Component public part, user config end
@@ -90,7 +90,7 @@ ameba_list_append(private_includes
 #WARNING: Select right API based on your component's release/not-release/standalone
 
 ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-ameba_add_external_app_library(${TARGET_LIB}
+ameba_add_external_module_library(${TARGET_LIB} ${c_SDK_LIB_WIFI_MODE_DIR}
     p_SOURCES
         ${private_sources}
     p_INCLUDES

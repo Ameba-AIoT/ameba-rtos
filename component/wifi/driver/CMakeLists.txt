@@ -177,11 +177,12 @@ else()
     set(LIB_NAME_WPA_MODE_SUFFIX _wpaoh)
 endif()
 
+# IPC NP and WHC DEV libs are told apart by their directory, see c_SDK_LIB_WIFI_MODE_DIR
 if(CONFIG_WHC_DEV)
     if(CONFIG_WHC_INTF_IPC)
-        set(release_target_name wifi_whc_np${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})
+        set(release_target_name wifi_whc${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})
     else()
-        set(release_target_name wifi_whc_dev${LIB_NAME_WPA_MODE_SUFFIX}${LIB_NAME_MP_SUFFIX})
+        set(release_target_name wifi_whc${LIB_NAME_WPA_MODE_SUFFIX}${LIB_NAME_MP_SUFFIX})
     endif()
 elseif(CONFIG_WHC_NONE)
     set(release_target_name wifi_single_core${LIB_NAME_WPA_OFFLOAD_SUFFIX}${LIB_NAME_MP_SUFFIX})
@@ -189,7 +190,7 @@ endif()
 
 if(CONFIG_WLAN AND (CONFIG_WHC_DEV OR CONFIG_WHC_NONE))
     ameba_list_append_if(CONFIG_WLAN public_libraries
-        ${c_SDK_LIB_APPLICATION_DIR}/lib_${release_target_name}.a
+        ${c_SDK_LIB_WIFI_MODE_DIR}/lib_${release_target_name}.a
     )
 endif()
 
@@ -287,7 +288,7 @@ ameba_list_append_if(CONFIG_MP_INCLUDED private_compile_options -Wno-unused-func
 #WARNING: Select right API based on your component's release/not-release/standalone
 if(CONFIG_WLAN AND (CONFIG_WHC_DEV OR CONFIG_WHC_NONE))
     ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-    ameba_add_external_app_library(${release_target_name}
+    ameba_add_external_module_library(${release_target_name} ${c_SDK_LIB_WIFI_MODE_DIR}
         p_SOURCES
             ${private_sources}
         p_INCLUDES

@@ -46,6 +46,7 @@
 #define CDC_ECM_INIT_THREAD_STACK_SIZE            1024U
 #define CDC_ECM_HOTPLUG_THREAD_STACK_SIZE         1024U
 #define CDC_ECM_LINK_STATE_THREAD_STACK_SIZE      1600U
+#define CDC_ECM_RX_TASK_STACK_SIZE                1280U
 
 // USB ECM Device IP Configuration
 #define CDC_ECM_IP_ADDR0                          192
@@ -121,8 +122,9 @@ static const usbd_cdc_ecm_config_t cdc_ecm_class_cfg = {
 	.bulk_out_addr = CDC_ECM_BULK_OUT_EP,
 	.intr_in_addr  = CDC_ECM_INTR_IN_EP,
 	.mac = dongle_mac,
-	/* Every remaining field is left 0 to take the class default: INTR IN interval,
-	 * TX queue depth and timeout, RX task stack size and priority. */
+	/* RX calls the network input synchronously; recheck the stack if its callback path changes. */
+	.rx_task_stack_size = CDC_ECM_RX_TASK_STACK_SIZE,
+	/* Use class defaults for the remaining fields. */
 };
 
 static const usbd_config_t ecm_cfg = {

@@ -24,6 +24,10 @@
 #define USBH_CDC_NCM_MAIN_THREAD_PRIORITY                      5
 #define USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY                   6
 #define USBH_CDC_NCM_ISR_PRIORITY                              INT_PRI_MIDDLE
+#define USBH_CDC_NCM_MAIN_TASK_STACK_SIZE                      1280U
+#define USBH_CDC_NCM_LINK_CHANGE_THREAD_STACK_SIZE             2048U
+#define USBH_CDC_NCM_HOTPLUG_THREAD_STACK_SIZE                 1536U
+#define USBH_CDC_NCM_INIT_THREAD_STACK_SIZE                    1536U
 
 #define USBH_CDC_NCM_USER_SET_DONGLE_MAC                       1
 
@@ -108,7 +112,7 @@ static const usbh_config_t ncm_cfg = {
 	.speed = USB_SPEED_HIGH,
 	.ext_intr_enable = 0, //USBH_SOF_INTR
 	.isr_priority = USBH_CDC_NCM_ISR_PRIORITY,
-	.main_task_stack_size = 1280U,
+	.main_task_stack_size = USBH_CDC_NCM_MAIN_TASK_STACK_SIZE,
 	.main_task_priority = USBH_CDC_NCM_MAIN_THREAD_PRIORITY,
 	.tick_source = USBH_SOF_TICK,
 	.hub_support = 1U,
@@ -643,7 +647,7 @@ static int ncm_start(void)
 
 	/* Waits for the device to be configured, opens the TX gate, then runs DHCP */
 	cdc_ncm_link_alive = 1U;
-	status = rtos_task_create(&task, "ncm_link_change_thread", ncm_link_change_thread, NULL, 1024U * 2, 3U);
+	status = rtos_task_create(&task, "ncm_link_change_thread", ncm_link_change_thread, NULL, USBH_CDC_NCM_LINK_CHANGE_THREAD_STACK_SIZE, 3U);
 	if (status != RTK_SUCCESS) {
 		cdc_ncm_link_alive = 0U;
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create monitor_link thread fail\n");
@@ -655,7 +659,7 @@ static int ncm_start(void)
 	/* Created last: it owns the stack once running, so nothing after it can fail. Counted
 	   before it runs, its own fatal teardown joins the others through this. */
 	cdc_ncm_workers = workers + 1U;
-	status = rtos_task_create(&task, "ncm_hotplug_thread", ncm_hotplug_thread, NULL, 1536U,
+	status = rtos_task_create(&task, "ncm_hotplug_thread", ncm_hotplug_thread, NULL, USBH_CDC_NCM_HOTPLUG_THREAD_STACK_SIZE,
 							  USBH_CDC_NCM_HOTPLUG_THREAD_PRIORITY);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create hotplug check task fail\n");
@@ -793,7 +797,7 @@ void example_usbh_cdc_ncm(void)
 
 	RTK_LOGS(TAG, RTK_LOG_INFO, "USBH CDC NCM demo start\n");
 
-	status = rtos_task_create(&task, "ncm_init_thread", ncm_init_thread, NULL, 1536U, 3U);
+	status = rtos_task_create(&task, "ncm_init_thread", ncm_init_thread, NULL, USBH_CDC_NCM_INIT_THREAD_STACK_SIZE, 3U);
 	if (status != RTK_SUCCESS) {
 		RTK_LOGS(TAG, RTK_LOG_ERROR, "Create init thread fail\n");
 	}

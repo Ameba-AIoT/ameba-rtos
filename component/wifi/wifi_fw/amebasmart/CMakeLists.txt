@@ -48,7 +48,7 @@ set(public_libraries)               #public libraries(files), NOTE: linked with 
 if("${c_MCU_PROJECT_NAME}" STREQUAL "lp")
     #WARNING: for lp, lib_wifi_fw.a is required even CONFIG_WLAN is unset
     ameba_list_append_if(CONFIG_WIFI_FW_EN public_libraries
-        ${c_SDK_LIB_APPLICATION_DIR}/lib_${TARGET_LIB}.a
+        ${c_SDK_LIB_WIFI_MODE_DIR}/lib_${TARGET_LIB}.a
     )
 endif()
 
@@ -86,7 +86,7 @@ ameba_list_append(private_sources ${CSRC})
 #WARNING: Select right API based on your component's release/not-release/standalone
 
 ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-ameba_add_external_app_library(${TARGET_LIB} #target name, will be part of output library name: lib_cmsis_dsp.a
+ameba_add_external_module_library(${TARGET_LIB} ${c_SDK_LIB_WIFI_MODE_DIR} #target name, will be part of output library name: lib_cmsis_dsp.a
     p_SOURCES
         ${private_sources}
     p_INCLUDES

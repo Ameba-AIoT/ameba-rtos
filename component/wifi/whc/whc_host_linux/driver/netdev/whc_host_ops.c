@@ -219,7 +219,6 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 				roam_info.resp_ie = mlme_priv->assoc_rsp_ie + WLAN_HDR_A3_LEN + 6;
 				roam_info.resp_ie_len = mlme_priv->assoc_rsp_ie_len -  WLAN_HDR_A3_LEN - 6;
 				cfg80211_roamed(global_idev.pndev[wlan_idx], &roam_info, GFP_ATOMIC);
-				global_idev.b_in_roaming = false;
 			} else
 #endif
 			{
@@ -259,6 +258,7 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 			whc_host_init_bcmc_stainfo(wlan_idx);
 #endif
 
+			global_idev.b_in_roaming = false;
 			netif_carrier_on(global_idev.pndev[wlan_idx]);
 			if (wlan_idx == WHC_STA_PORT) {
 #ifdef CONFIG_IEEE80211R
@@ -305,11 +305,14 @@ void whc_host_connect_indicate(unsigned int join_status, void *evt_info)
 			dev_dbg(global_idev.pwhc_dev, "WHC host indicate 4-way end \n");
 		}
 
-		if (rtw_join_status_last >= RTW_JOINSTATUS_ASSOCIATED) {
+		if (global_idev.b_in_roaming || rtw_join_status_last >= RTW_JOINSTATUS_ASSOCIATED) {
+			/* WHY(RSWLANDIOT-16503): a failed roam must be reported as a disconnection; connect_result(FAIL)
+			 * leaves cfg80211 connected to the old AP and every later connect gets -EALREADY. */
 			cfg80211_disconnected(global_idev.pndev[wlan_idx], 0, NULL, 0, 1, GFP_ATOMIC);
 		} else {
 			cfg80211_connect_result(global_idev.pndev[wlan_idx], NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
 		}
+		global_idev.b_in_roaming = false;
 		if (wlan_idx == WHC_STA_PORT) {
 #ifdef CONFIG_IEEE80211R
 			if (!netif_dormant(global_idev.pndev[wlan_idx])) {
@@ -329,10 +332,14 @@ void whc_host_disconnect_indicate(u16 reason, u8 locally_generated, u8 *bssid)
 {
 	u8 wlan_idx = 0; /* GC uses pndev[0] (port0), same as STA */
 	struct rtw_wpa_4way_status	rpt_4way = {0};
-
 #ifdef CONFIG_SUPPLICANT_SME
 	struct sme_priv_t *sme_priv = &global_idev.sme_priv;
+#endif
 
+	/* WHY(RSWLANDIOT-16503): clear before any early return so b_in_roaming never goes stale */
+	global_idev.b_in_roaming = false;
+
+#ifdef CONFIG_SUPPLICANT_SME
 	/* deauth from device driver */
 	if (sme_priv->deauth_from_wpas == 0) {
 		u8 deauth_buf[sizeof(struct rtw_ieee80211_hdr_3addr) + 2] = {0};
