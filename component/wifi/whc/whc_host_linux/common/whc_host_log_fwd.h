@@ -24,4 +24,7 @@ int  whc_host_log_forward_resume(void);
 /* Called by RX dispatcher when WHC_WIFI_TEST_LOG_ACK is received. */
 void whc_host_log_forward_ack(u8 op);
 
+/* Enabled, or a command is in progress. Does not sleep: for USB runtime suspend, which must not wait on g_lock. */
+bool whc_host_log_forward_is_busy(void);
+
 #endif /* __WHC_HOST_LOG_FWD_H__ */
