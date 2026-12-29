@@ -762,6 +762,7 @@ typedef struct {
                                                                   *   Time = N * 1.25 ms.
                                                                   *   Time Range: 5 ms to 4 s. */
 	rtk_bt_le_audio_iso_data_path_direction_t path_direction;    /*!< Audio path direction. */
+	uint32_t sdu_interval;                                       /*!< SDU interval of this path, in microseconds. */
 } rtk_bt_le_audio_iso_chann_t;
 
 /**

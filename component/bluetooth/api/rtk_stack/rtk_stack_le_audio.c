@@ -1043,6 +1043,7 @@ static rtk_bt_le_audio_iso_channel_info_t *bt_stack_le_audio_handle_data_path_se
 	p_iso_chann->iso_mode = p_data->iso_mode;
 	p_iso_chann->codec_data = p_data->codec_parsed_data;
 	p_iso_chann->presentation_delay = p_data->presentation_delay;
+	p_iso_chann->sdu_interval = p_data->sdu_interval;
 	p_iso_chann->pkt_seq_num = 0;
 	if (p_iso_chann->codec_data.audio_channel_allocation == AUDIO_LOCATION_MONO) {
 		chnl_cnt = 1;
@@ -1081,11 +1082,14 @@ static rtk_bt_le_audio_iso_channel_info_t *bt_stack_le_audio_bap_data_path_setup
 	{
 		if (false == bap_unicast_audio_get_session_qos(p_data->stream_session_handle, &session_qos)) {
 			BT_LOGE("%s fail: bap_unicast_audio_get_session_qos fail\r\n", __func__);
+			return NULL;
 		} else {
 			if (RTK_BLE_AUDIO_ISO_DATA_PATH_TX == p_data->path_direction) {
 				data.presentation_delay = session_qos.sink_presentation_delay;
+				data.sdu_interval = session_qos.sdu_interval_m_s;
 			} else {
 				data.presentation_delay = session_qos.source_presentation_delay;
+				data.sdu_interval = session_qos.sdu_interval_s_m;
 			}
 		}
 	}
@@ -1113,6 +1117,10 @@ static rtk_bt_le_audio_iso_channel_info_t *bt_stack_le_audio_ascs_data_path_setu
 	if (ascs_get_qos_cfg(p_data->conn_handle, p_data->ase_id, (T_ASE_QOS_CFG_STATE_DATA *)&cfg_data)) {
 		data.presentation_delay = cfg_data.presentation_delay[0] | cfg_data.presentation_delay[1] << 8 |
 								  cfg_data.presentation_delay[2] << 16;
+		data.sdu_interval = cfg_data.sdu_interval[0] | cfg_data.sdu_interval[1] << 8 | cfg_data.sdu_interval[2] << 16;
+	} else {
+		BT_LOGE("%s fail: ascs_get_qos_cfg fail\r\n", __func__);
+		return NULL;
 	}
 	p_iso_chann = bt_stack_le_audio_handle_data_path_setup(&data);
 	if (!p_iso_chann) {
@@ -1134,6 +1142,7 @@ static rtk_bt_le_audio_iso_channel_info_t *bt_stack_le_audio_broadcast_source_pa
 	data.idx = p_data->bis_idx;
 	data.path_direction = direction;
 	data.presentation_delay = bt_le_audio_priv_data.bsrc.prefer_qos.presentation_delay;
+	data.sdu_interval = bt_le_audio_priv_data.bsrc.prefer_qos.sdu_interval;
 	memcpy((void *)&data.codec_parsed_data, (void *)&bt_le_audio_priv_data.bsrc.codec_cfg, sizeof(rtk_bt_le_audio_cfg_codec_t));
 
 	for (uint8_t i = 0; i < RTK_BT_LE_AUDIO_BROADCAST_SOURCE_GROUP_NUM; i ++) {
@@ -1188,6 +1197,7 @@ static rtk_bt_le_audio_iso_channel_info_t *bt_stack_le_audio_big_setup_data_path
 			BT_LOGE("%s base_data_get_bis_codec_cfg fail\r\n", __func__);
 			return NULL;
 		}
+		data.sdu_interval = sync_info.big_info.sdu_interval;
 		if (sync_info.p_base_mapping) {
 			data.presentation_delay = sync_info.p_base_mapping->presentation_delay;
 			BT_LOGA("[LEA STACK] %s get base mapping presentation delay %d \r\n", __func__, data.presentation_delay);

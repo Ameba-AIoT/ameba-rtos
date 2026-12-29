@@ -10,7 +10,7 @@
 
 uint32_t sys_rand32_get(void)
 {
-    uint32_t val;
-    osif_rand(&val, 4);
-    return val;
+	uint32_t val;
+	osif_rand(&val, 4);
+	return val;
 }

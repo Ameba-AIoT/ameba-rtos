@@ -1,3 +1,4 @@
+import html
 import os
 import sys
 import time
@@ -69,6 +70,16 @@ class MPFlashToolMain(QMainWindow):
             self.status_bar.showMessage("No image selected")
         self._session_total = 0
         self._session_success = 0
+        # The running batch verifies the flash instead of downloading: not counted in the
+        # download statistics
+        self._verify_session = False
+        # Result of a verify: "Verify PASS" or "Verify FAIL", the SHA-256 of the image files and of
+        # the devices in its tooltip. A normal status bar widget, hidden while a temporary message
+        # is shown
+        self._verify_hashes = {}   # (row, port) -> verify_hash_results
+        self._verify_errors = {}   # (row, port) -> message of a failed port
+        self._verify_result_label = QLabel()
+        self.status_bar.addWidget(self._verify_result_label)
         self._session_statistics_label = QLabel()
         self.status_bar.addPermanentWidget(self._session_statistics_label)
         self._update_session_statistics_label()
@@ -214,25 +225,26 @@ class MPFlashToolMain(QMainWindow):
         self.detect_layout_button = QPushButton("Detect Layout")
         self.detect_layout_button.setVisible(False)
         self.download_button = QPushButton("Download")
+        # Verify the images in flash with the SHA-256 calculated by the flashloader, no download
+        self.verify_button = QPushButton("Verify")
 
-        left_btn = QHBoxLayout()
-        left_btn.addStretch()
-        left_btn.addWidget(self.scan_button)
-        left_btn.addStretch()
+        # One equal width column per button, the button centered in it: Scan | (Reorder Port
+        # Mapping) | Download | Verify. The Reorder Port Mapping column is hidden with its button
+        # outside the reorder mode, so that the visible buttons stay evenly spread.
+        def button_column(button):
+            column = QWidget()
+            column_layout = QHBoxLayout(column)
+            column_layout.setContentsMargins(0, 0, 0, 0)
+            column_layout.addStretch()
+            column_layout.addWidget(button)
+            column_layout.addStretch()
+            return column
 
-        center_btn = QHBoxLayout()
-        center_btn.addStretch()
-        center_btn.addWidget(self.detect_layout_button)
-        center_btn.addStretch()
-
-        right_btn = QHBoxLayout()
-        right_btn.addStretch()
-        right_btn.addWidget(self.download_button)
-        right_btn.addStretch()
-
-        bottom_layout.addLayout(left_btn)
-        bottom_layout.addLayout(center_btn)
-        bottom_layout.addLayout(right_btn)
+        self._detect_layout_column = button_column(self.detect_layout_button)
+        self._detect_layout_column.setVisible(False)
+        for column in (button_column(self.scan_button), self._detect_layout_column,
+                       button_column(self.download_button), button_column(self.verify_button)):
+            bottom_layout.addWidget(column, 1)
         main_layout.addLayout(bottom_layout)
 
         tab_layout = QVBoxLayout(tab_widget)
@@ -476,6 +488,7 @@ class MPFlashToolMain(QMainWindow):
         self.scan_button.clicked.connect(lambda: self.scan_and_populate_devices())
         self.detect_layout_button.clicked.connect(self._on_detect_layout_clicked)
         self.download_button.clicked.connect(self._on_download_button_clicked)
+        self.verify_button.clicked.connect(self._on_verify_button_clicked)
         self.continuous_download_checkbox.stateChanged.connect(
             lambda state: self._on_continuous_download_changed(state == Qt.CheckState.Checked.value)
         )
@@ -627,6 +640,7 @@ class MPFlashToolMain(QMainWindow):
         self.detect_layout_button.setEnabled(False)
         self.scan_button.setEnabled(False)
         self.download_button.setEnabled(False)
+        self.verify_button.setEnabled(False)
         self.status_bar.showMessage(
             (f"正在从 {id_address:#010x} 检测金板布局..."
              if self.lang_checkbox.isChecked() else
@@ -653,6 +667,7 @@ class MPFlashToolMain(QMainWindow):
     def _on_detect_layout_finished(self, detected, errors):
         self.scan_button.setEnabled(True)
         self.download_button.setEnabled(True)
+        self.verify_button.setEnabled(True)
         self.detect_layout_button.setEnabled(
             not self.factory_mode_checkbox.isChecked()
         )
@@ -736,7 +751,13 @@ class MPFlashToolMain(QMainWindow):
         else:
             self.start_download()
 
-    def start_download(self):
+    def _on_verify_button_clicked(self):
+        if self._jig_session is None and not self._running_workers:
+            self.start_download(verify=True)
+
+    def start_download(self, verify=False):
+        """Start a download on the checked ports, or with verify, verify the images in flash
+        instead (one run, never continuous)."""
         cn_mode = self.lang_checkbox.isChecked()
         if not getattr(self, "profile_info", None):
             QMessageBox.warning(self, "Missing Profile", "Please load a device profile first.")
@@ -763,7 +784,7 @@ class MPFlashToolMain(QMainWindow):
             QMessageBox.warning(self, "No Device", "Please select at least one device.")
             return
 
-        continuous = self.continuous_download_checkbox.isChecked()
+        continuous = (not verify) and self.continuous_download_checkbox.isChecked()
         if continuous and self.usb_download_checkbox.isChecked():
             QMessageBox.warning(
                 self,
@@ -790,7 +811,7 @@ class MPFlashToolMain(QMainWindow):
         if sync_errors:
             QMessageBox.warning(
                 self, "Invalid Layout",
-                "Please fix the following before downloading:\n\n"
+                f"Please fix the following before {'verifying' if verify else 'downloading'}:\n\n"
                 + "\n".join(sync_errors),
             )
             return
@@ -808,8 +829,14 @@ class MPFlashToolMain(QMainWindow):
                 debounce_s=self._jig_debounce_s,
             )
 
+        self._verify_session = verify
+        self._verify_hashes = {}
+        self._verify_errors = {}
+        self._verify_result_label.clear()
+        self._verify_result_label.setToolTip("")
         self.scan_button.setEnabled(False)
         self.detect_layout_button.setEnabled(False)
+        self.verify_button.setEnabled(False)
         if continuous:
             # The Download button turns into Stop for the continuous session;
             # everything a running session depends on is locked meanwhile.
@@ -855,6 +882,7 @@ class MPFlashToolMain(QMainWindow):
                 log_file=self._log_file,
                 log_level=settings.log_level,
                 jig_session=self._jig_session,
+                verify=verify,
                 parent=self,
             )
             pending_workers.append((row, worker))
@@ -868,6 +896,9 @@ class MPFlashToolMain(QMainWindow):
                 lambda ok, msg, r=row, w=worker: self._on_download_finished(
                     r, w, ok, msg
                 )
+            )
+            worker.verify_hashes.connect(
+                lambda results, r=row, p=port: self._verify_hashes.__setitem__((r, p), results)
             )
             worker.jig_pressed.connect(
                 lambda r=row, w=worker: self._on_jig_pressed(r, w)
@@ -1013,7 +1044,10 @@ class MPFlashToolMain(QMainWindow):
             return
 
         self._workers_pending_result.discard(worker)
-        self._record_download_result(success)
+        if not self._verify_session:
+            self._record_download_result(success)
+        elif not success:
+            self._record_verify_error(row, msg)
 
         if 0 <= row < len(self._port_rows):
             self._port_rows[row][3].set_done(success, msg)
@@ -1027,7 +1061,10 @@ class MPFlashToolMain(QMainWindow):
         if worker in self._workers_pending_result:
             message = "Worker exited without a download result"
             self._workers_pending_result.discard(worker)
-            self._record_download_result(False)
+            if not self._verify_session:
+                self._record_download_result(False)
+            else:
+                self._record_verify_error(row, message)
             if 0 <= row < len(self._port_rows):
                 self._port_rows[row][3].set_done(False, message)
                 self._stop_port_timer(row)
@@ -1054,19 +1091,79 @@ class MPFlashToolMain(QMainWindow):
                     "下载" if self.lang_checkbox.isChecked() else "Download"
                 )
             self.download_button.setEnabled(True)
+            self.verify_button.setEnabled(True)
             self.scan_button.setEnabled(True)
             self.detect_layout_button.setEnabled(
                 not self.factory_mode_checkbox.isChecked()
             )
-            if self._session_total:
+            if self._session_total and not self._verify_session:
                 self._append_statistics_to_download_log(
                     self._active_batch_log_file
                 )
             self._active_batch_log_file = None
-            self.status_bar.showMessage(
-                "下载完成。" if self.lang_checkbox.isChecked()
-                else "Download finished."
-            )
+            cn_mode = self.lang_checkbox.isChecked()
+            if self._verify_session:
+                self._show_verify_result(cn_mode)
+            else:
+                self.status_bar.showMessage("下载完成。" if cn_mode else "Download finished.")
+            self._verify_session = False
+
+    def _record_verify_error(self, row: int, message: str):
+        port = self._port_rows[row][0] if 0 <= row < len(self._port_rows) else ""
+        self._verify_errors[(row, port)] = message
+
+    def _show_verify_result(self, cn_mode):
+        """Show PASS or FAIL of the verify in the status bar, PASS only when all the ports passed.
+        The tooltip lists the SHA-256 of each image: Tool, of the image file, and Device,
+        calculated by the flashloader, per port unless all the ports got the same."""
+        pass_color, fail_color = "#2e7d32", "#c62828"
+        tool = {}
+        devices = []
+        # A mismatch is marked at its digest, the other failures are listed with their message
+        errors = dict(self._verify_errors)
+        for key, results in sorted(self._verify_hashes.items()):
+            for r in results:
+                tool.setdefault(r["name"], r["expected"])
+            if results:
+                devices.append((key[1], [(r["name"], r["digest"], r["ok"]) for r in results]))
+            if not all(r["ok"] for r in results):
+                errors.pop(key, None)
+
+        def section(title, digests):
+            rows = f"<tr><td colspan='2'><b>{html.escape(title)}</b></td></tr>"
+            for name, digest, ok in digests:
+                value = f"<span style='font-family:Consolas,monospace'>{digest}</span>"
+                if not ok:
+                    value = f"<span style='color:{fail_color}'>{value}&nbsp;&nbsp;{'不一致' if cn_mode else 'mismatch'}</span>"
+                rows += (f"<tr><td style='white-space:nowrap'>&nbsp;&nbsp;{html.escape(name)}:&nbsp;</td>"
+                         f"<td style='white-space:nowrap'>{value}</td></tr>")
+            return rows
+
+        tip = ""
+        if tool:
+            tip += "<tr><td colspan='2'><b>SHA-256</b></td></tr>"
+            tip += section("Tool:", [(name, digest, True) for name, digest in tool.items()])
+            if not errors and all(digests == devices[0][1] for _, digests in devices):
+                tip += section("Device:", devices[0][1])
+            else:
+                for port, digests in devices:
+                    tip += section(f"Device ({port}):", digests)
+        for (_, port), message in sorted(errors.items()):
+            message = html.escape(message).replace("\n", "<br>")
+            tip += f"<tr><td colspan='2' style='color:{fail_color}'>{html.escape(port)}: {message}</td></tr>"
+
+        if self._verify_errors:
+            text, color = "校验失败" if cn_mode else "Verify FAIL", fail_color
+        else:
+            text, color = "校验通过" if cn_mode else "Verify PASS", pass_color
+        # The info sign tells that there are details to hover on
+        text = f"<span style='color:{color}'><b>{text}</b></span>" + ("&nbsp;&nbsp;&#9432;" if tip else "")
+        # A temporary message hides the normal status bar widgets; clearMessage() does not show
+        # them again when the message is already empty
+        self.status_bar.clearMessage()
+        self._verify_result_label.setText(text)
+        self._verify_result_label.setToolTip(f"<table>{tip}</table>" if tip else "")
+        self._verify_result_label.show()
 
     def _record_download_result(self, success: bool):
         self._session_total += 1
@@ -1382,6 +1479,7 @@ class MPFlashToolMain(QMainWindow):
         self.scan_button.setText("扫描设备" if cn_mode else "Scan Devices")
         self.detect_layout_button.setText("端口映射排序" if cn_mode else "Reorder Port Mapping")
         self.download_button.setText("下载" if cn_mode else "Download")
+        self.verify_button.setText("校验" if cn_mode else "Verify")
 
         self._lbl_check.setText("选择：" if cn_mode else "Check :")
         self.all_label.setText("<a href='#'>全选</a>" if cn_mode else "<a href='#'>All</a>")
@@ -1688,6 +1786,7 @@ class MPFlashToolMain(QMainWindow):
             if str(port) and slot_id > 0:
                 self._port_slot_map[str(port)] = slot_id
         self.detect_layout_button.setVisible(bool(settings.reorder_mode))
+        self._detect_layout_column.setVisible(bool(settings.reorder_mode))
 
         factory_mode = bool(settings.factory_mode)
         self.factory_mode_checkbox.setChecked(factory_mode)

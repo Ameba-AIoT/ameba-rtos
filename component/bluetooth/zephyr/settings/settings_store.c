@@ -17,6 +17,8 @@
 #include <zephyr/settings/settings.h>
 #include "settings_priv.h"
 
+#if defined(CONFIG_BT_SETTINGS)
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(settings, CONFIG_SETTINGS_LOG_LEVEL);
 
@@ -191,3 +193,5 @@ void settings_store_init(void)
 {
 	sys_slist_init(&settings_load_srcs);
 }
+
+#endif /* CONFIG_BT_SETTINGS */

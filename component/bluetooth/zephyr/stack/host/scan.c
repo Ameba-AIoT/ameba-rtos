@@ -35,7 +35,9 @@ static sys_slist_t scan_cbs = SYS_SLIST_STATIC_INIT(&scan_cbs);
 static struct bt_le_scan_info_filter scan_info_filter = {0};
 static uint8_t scan_info_filter_data[BT_LE_SCAN_INFO_FILTER_MAX_LEN];
 #endif
+
 #if defined(CONFIG_BT_EXT_ADV)
+#if !ZEPHYR_RTK_PATCH /* Not reassemble adv in stack, remove ext_scan_buf to save ram size. */
 /* A buffer used to reassemble advertisement data from the controller. */
 NET_BUF_SIMPLE_DEFINE(ext_scan_buf, CONFIG_BT_EXT_SCAN_BUF_SIZE);
 
@@ -51,7 +53,6 @@ struct fragmented_advertiser {
 
 static struct fragmented_advertiser reassembling_advertiser;
 
-__attribute__((unused))
 static bool fragmented_advertisers_equal(const struct fragmented_advertiser *a,
 					 const bt_addr_le_t *addr, uint8_t sid)
 {
@@ -60,7 +61,6 @@ static bool fragmented_advertisers_equal(const struct fragmented_advertiser *a,
 }
 
 /* Sets the address and sid of the advertiser to be reassembled. */
-__attribute__((unused))
 static void init_reassembling_advertiser(const bt_addr_le_t *addr, uint8_t sid)
 {
 	bt_addr_le_copy(&reassembling_advertiser.addr, addr);
@@ -73,6 +73,7 @@ static void reset_reassembling_advertiser(void)
 	net_buf_simple_reset(&ext_scan_buf);
 	reassembling_advertiser.state = FRAG_ADV_INACTIVE;
 }
+#endif /* !ZEPHYR_RTK_PATCH */
 
 #if defined(CONFIG_BT_PER_ADV_SYNC)
 static struct bt_le_per_adv_sync *get_pending_per_adv_sync(void);
@@ -84,8 +85,10 @@ static sys_slist_t pa_sync_cbs = SYS_SLIST_STATIC_INIT(&pa_sync_cbs);
 void bt_scan_reset(void)
 {
 	scan_dev_found_cb = NULL;
+#if !ZEPHYR_RTK_PATCH
 #if defined(CONFIG_BT_EXT_ADV)
 	reset_reassembling_advertiser();
+#endif
 #endif
 }
 

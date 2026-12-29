@@ -70,7 +70,7 @@ static uint8_t hci_vendor_write(uint32_t addr, uint32_t value)
 	return hci_sa_send_cmd_sync(0xFC62, buf, 12, sizeof(buf_raw) - RESERVE_LEN);
 }
 
-static uint32_t _parse_section(uint8_t *section)
+static uint32_t _parse_section(uint8_t *section, bool *p_error)
 {
 	struct SECTION_NODE *node, *p, *n;
 	uint8_t ic_cut, key_id, ota_en;
@@ -102,6 +102,7 @@ static uint32_t _parse_section(uint8_t *section)
 	node = (struct SECTION_NODE *)osif_mem_alloc(RAM_TYPE_DATA_ON, sizeof(struct SECTION_NODE));
 	if (node == NULL) {
 		BT_LOGE("Section node allocate fail!\r\n");
+		*p_error = true;
 		return 0;
 	}
 	memset(node, 0, sizeof(struct SECTION_NODE));
@@ -135,6 +136,8 @@ static uint8_t hci_patch_parse(uint8_t *p_patch, uint32_t *p_opcode)
 	LE_TO_UINT32(version_time, p_patch + 12);
 	BT_LOGA("FW Version: %08d%06d\r\n", version_date, version_time);
 
+	INIT_LIST_HEAD(&section_head.list);
+
 	LE_TO_UINT32(section_num, p_patch + 20);
 	if (section_num == 0) {
 		BT_LOGE("Section num 0!\r\n");
@@ -142,11 +145,16 @@ static uint8_t hci_patch_parse(uint8_t *p_patch, uint32_t *p_opcode)
 	}
 
 	p_section = p_patch + 24;
-	INIT_LIST_HEAD(&section_head.list);
 	/* opcode(4) length(8) playload(length) */
 	for (i = 0; i < section_num; i++) {
+		bool error = false;
+
 		LE_TO_UINT32(opcode, p_section);
 		if (i == 0) {
+			if (opcode != OPCODE_PATCH_IMAGE && opcode != OPCODE_PATCH_IMAGE_KR4) {
+				BT_LOGE("Unknown opcode 0x%x!\r\n", opcode);
+				return HCI_FAIL;
+			}
 			*p_opcode = opcode;
 			BT_LOGD("Section opcode %d!\r\n", opcode);
 		} else if (*p_opcode != opcode) {
@@ -154,14 +162,17 @@ static uint8_t hci_patch_parse(uint8_t *p_patch, uint32_t *p_opcode)
 			return HCI_FAIL;
 		}
 
-		fw_len += _parse_section(p_section + 12);
+		fw_len += _parse_section(p_section + 12, &error);
+		if (error) {
+			return HCI_FAIL;
+		}
 		LE_TO_UINT32(payload_len, p_section + 4);
 		p_section += (12 + payload_len);
 	}
 
 	if (fw_len == 0) {
 		BT_LOGE("Available patch not found!\r\n");
-		return HCI_IGNORE;
+		return HCI_FAIL;
 	}
 	BT_LOGA("FW Length: %d\r\n", fw_len);
 
@@ -211,7 +222,7 @@ static uint8_t _write_regs(struct SECTION_NODE *node)
 	return HCI_SUCCESS;
 }
 
-static void _write_reg_for_security_verify(void)
+static uint8_t _write_reg_for_security_verify(void)
 {
 	struct SECTION_NODE *node, *n, *security_node = NULL;
 	uint32_t addr, value, temp;
@@ -234,8 +245,12 @@ static void _write_reg_for_security_verify(void)
 		LE_TO_UINT32(temp, REG_VALUE_POSITION(security_node->payload, SECURITY_HEADER_BUF_REMAIN_SIZE));
 		value -= temp;
 
-		hci_vendor_write(addr, value);
+		if (HCI_SUCCESS != hci_vendor_write(addr, value)) {
+			return HCI_FAIL;
+		}
 	}
+
+	return HCI_SUCCESS;
 }
 
 uint8_t hci_patch_download_v3(uint8_t *p_patch)
@@ -289,7 +304,9 @@ uint8_t hci_patch_download_v3(uint8_t *p_patch)
 
 	/* Last step: trigger controller to verify */
 	if (opcode == OPCODE_PATCH_IMAGE) {
-		_write_reg_for_security_verify();
+		if (HCI_SUCCESS != _write_reg_for_security_verify()) {
+			goto dl_patch_done;
+		}
 		cmd[3] = 1;
 		cmd[4] = 0x80;
 		ret = hci_sa_send_cmd_sync(0xFC20, cmd + 1, 4, sizeof(cmd) - 1);

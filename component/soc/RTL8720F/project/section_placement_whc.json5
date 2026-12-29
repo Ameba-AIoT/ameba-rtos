@@ -61,6 +61,7 @@
   { func: "_my_free",                                   section: ".sram.only.text",   core: "km55tz" },
   { func: "alloc_skb",                                  section: ".sram.only.text",   core: "km55tz" },
   { func: "cancel_timer_ex",                            section: ".sram.only.text",   core: "km55tz" },
+  { func: "_dev_alloc_skb",                             section: ".sram.only.text",   core: "km55tz" },
   { func: "dev_alloc_skb",                              section: ".sram.only.text",   core: "km55tz" },
   { func: "mod_timer",                                  section: ".sram.only.text",   core: "km55tz" },
   { func: "rtw_check_sta_associated_to_ap",             section: ".sram.only.text",   core: "km55tz" },

@@ -425,10 +425,26 @@ u8 BOOT_Extract_SlotSelect(void)
 }
 
 #ifdef CONFIG_COMPRESS_OTA_IMG
+/* Package that was decompressed in this boot, 0: none. Its CompressFlag is kept until the extracted IMG2 passes verification. */
+static u32 ExtractClearAddr;
+static u32 ExtractCntMask; /* try counter of that package in BKUP_REG0 */
+static u8 ExtractOverrideIdx;
+
+/* The package is not needed any more, its try counter goes with it */
+static void BOOT_OTA_ClearCompressFlag(u32 ExtractAddr, u32 cnt_mask)
+{
+	u8 EmpSig[8] = {0};
+
+	FLASH_TxData(ExtractAddr - SPI_FLASH_BASE, sizeof(EmpSig), EmpSig);
+	DCache_Invalidate(ExtractAddr, sizeof(EmpSig));
+	bootLzma_try_clear(cnt_mask);
+}
+
 /**
   * @brief  Shared extract: if one of the two slots holds a COMPRESSED image
   *         (manifest Pattern == CompressFlag), decompress it into the other
-  *         (override) slot and clear its CompressFlag so it is not re-extracted.
+  *         (override) slot. On success the package is recorded in ExtractClearAddr, the
+  *         caller clears its CompressFlag after the extracted image passes verification.
   *         Assumes OTA_Region[IMG_CERT][0/1] already point at the two slot starts
   *         and BOOT_Extract_SlotSelect() has populated Manifest[]/Ver[].
   * @param  ota1_layout_id  layout region id of slot A: IMG_APP_OTA1 (mcu/AP) or
@@ -445,11 +461,12 @@ static void BOOT_OTA_ExtractSlot(u32 ota1_layout_id, u8 *lzma_scratch)
 	u32 OverrideAddr = OTA_Region[IMG_CERT][OverrideIdx];
 	u32 OverrideStart, OverrideEnd;
 
-	u8 EmpSig[8] = {0};
-
 	Manifest_TypeDef *pManifest = &Manifest[ExtractIdx];
 	SubImgInfo_TypeDef SubImgInfo[1];
 	FIH_DECLARE(fih_rc, FIH_FAILURE);
+
+	/* BOOT_OTA_LoadNP() runs again on a plfm1 reset with .bss as it was left */
+	ExtractClearAddr = 0;
 
 	/* No need to Extract IMG */
 	if (ValidIMGNum == NONEVALIDIMG) {
@@ -457,8 +474,16 @@ static void BOOT_OTA_ExtractSlot(u32 ota1_layout_id, u8 *lzma_scratch)
 	}
 
 	if (Ver[ExtractIdx] >= Ver[OverrideIdx]) {
-		/* 1. secure Boot Check */
 		u32 extract_manifest_size = SBOOT_GetManifestSize(pManifest);
+		u32 cnt_mask = (ota1_layout_id == IMG_APP_OTA1) ? BKUP_MASK_EXTRACT_CNT_APP : BKUP_MASK_EXTRACT_CNT_NP;
+
+		/* Counted before the package is read, a reset during extraction counts too. After 8 tries it is skipped but
+		 * CompressFlag stays: the count is lost at power off and the package gets another 8 tries. */
+		if (bootLzma_try(cnt_mask) == FALSE) {
+			return;
+		}
+
+		/* 1. secure Boot Check */
 		SubImgInfo[0].Addr = ExtractAddr + extract_manifest_size;
 		SubImgInfo[0].Len = pManifest->ImgSize;
 
@@ -473,12 +498,21 @@ static void BOOT_OTA_ExtractSlot(u32 ota1_layout_id, u8 *lzma_scratch)
 			assert_param(OverrideStart == OverrideAddr);
 
 			bootLzma_buffer_set(lzma_scratch);
-			bootLzma_main_function(SubImgInfo[0].Addr, OverrideStart, OverrideEnd);
+			/* If decompression fails, CompressFlag stays and the next boot extracts again.
+			 * An image that does not fit in the slot never will, its flag is cleared below. */
+			u8 result = bootLzma_main_function(SubImgInfo[0].Addr, OverrideStart, OverrideEnd);
+			if (result == TRUE) {
+				ExtractClearAddr = ExtractAddr;
+				ExtractOverrideIdx = OverrideIdx;
+				ExtractCntMask = cnt_mask;
+				return;
+			} else if (result != BOOTLZMA_TOO_BIG) {
+				return;
+			}
 		}
 
-		/* 3. Invalid CompressFlag even sboot check fail. */
-		FLASH_TxData(ExtractAddr - SPI_FLASH_BASE, sizeof(EmpSig), EmpSig);
-		DCache_Invalidate(ExtractAddr, sizeof(EmpSig));
+		/* 3. Invalid CompressFlag if sboot check fail or the image does not fit, this package can never be extracted. */
+		BOOT_OTA_ClearCompressFlag(ExtractAddr, cnt_mask);
 	}
 }
 
@@ -521,7 +555,7 @@ u8 BOOT_OTA_IMG(void)
 #ifdef CONFIG_COMPRESS_OTA_IMG
 	/* 1. OTA2 is made up of manifest & an newer compressed OTA1 IMG.
 	 * 2. Extract OTA2 to override OTA1 After OTA2 secure boot check pass.
-	 * 3. Special pattern in manifest indicate extract is needed, clear pattern to 0 after extract.
+	 * 3. Special pattern in manifest indicate extract is needed, clear pattern to 0 after the extracted IMG2 is verified.
 	 */
 	BOOT_OTA_Extract();
 #endif
@@ -572,6 +606,14 @@ u8 BOOT_OTA_IMG(void)
 	if (FIH_EQ(ValidIMGNum, i)) {
 		goto Fail;
 	}
+
+#ifdef CONFIG_COMPRESS_OTA_IMG
+	/* step4.1: the extracted IMG2 is verified, the package is not needed any more.
+	 * ExtractClearAddr must be checked: ExtractOverrideIdx is also 0 when nothing was extracted. */
+	if ((ExtractClearAddr != 0) && (ImgIndex == ExtractOverrideIdx)) {
+		BOOT_OTA_ClearCompressFlag(ExtractClearAddr, ExtractCntMask);
+	}
+#endif
 
 	version = (u32)(Ver[ImgIndex] & 0xFFFFFFFF);
 	RTK_LOGI(TAG, "IMG2 BOOT from OTA %d, Version: %x.%x \n", ImgIndex + 1, ((version >> 16) & 0xFFFF), (version & 0xFFFF));
@@ -627,8 +669,8 @@ int BOOT_OTA_LoadNP(void)
 
 #ifdef CONFIG_COMPRESS_OTA_IMG
 	/* step0: if an iot OTA committed a COMPRESSED image to one NP slot, decompress
-	 * it into the other NP slot (and clear its CompressFlag) before the version
-	 * select/load below. No-op when neither slot carries the CompressFlag. */
+	 * it into the other NP slot before the version select/load below. No-op when
+	 * neither slot carries the CompressFlag. */
 	BOOT_OTA_ExtractNP();
 #endif
 
@@ -758,6 +800,13 @@ int BOOT_OTA_LoadNP(void)
 	if (FIH_EQ(ValidIMGNum, i)) {
 		goto Fail;
 	}
+
+#ifdef CONFIG_COMPRESS_OTA_IMG
+	/* the extracted NP image is verified, the package is not needed any more */
+	if ((ExtractClearAddr != 0) && (ImgIndex == ExtractOverrideIdx)) {
+		BOOT_OTA_ClearCompressFlag(ExtractClearAddr, ExtractCntMask);
+	}
+#endif
 
 	/* Record the active iot slot for the running iot_app (read by ota_get_cur_index
 	 * on km55ns). This runs in the km55tz bootloader, where the MPU is DISABLED (verified

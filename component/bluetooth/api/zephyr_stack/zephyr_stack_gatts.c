@@ -36,7 +36,7 @@ typedef struct {
 } zephyr_gatts_received_req_t;
 
 #define RECV_REQ_FLAG_DONE          BIT(0)
-#define RECV_REQ_FLAG_SUCCESS      BIT(1)
+#define RECV_REQ_FLAG_SUCCESS       BIT(1)
 #define RECV_REQ_FLAG_WAITING       BIT(2)
 
 #define GATT_REQ_TYPE_READ    1
@@ -214,6 +214,7 @@ static ssize_t bt_stack_gatts_common_write_cb(struct bt_conn *conn, zephyr_gatts
 {
 	rtk_bt_gatts_write_ind_t *p_ind = NULL;
 	rtk_bt_evt_t *p_evt = NULL;
+	rtk_bt_gatts_write_type_t type = RTK_BT_GATTS_WRITE_REQ;
 	void *sem = wait_rsp_sem[bt_conn_index(conn)];
 	ssize_t ret = -1;
 
@@ -222,8 +223,15 @@ static ssize_t bt_stack_gatts_common_write_cb(struct bt_conn *conn, zephyr_gatts
 		goto end;
 	}
 
+	if (!flag) {
+		type = RTK_BT_GATTS_WRITE_REQ;
+	} else if (flag & BT_GATT_WRITE_FLAG_CMD) {
+		type = RTK_BT_GATTS_WRITE_NO_RESP;
+	} else if (flag & BT_GATT_WRITE_FLAG_EXECUTE) {
+		type = RTK_BT_GATTS_WRITE_LONG;
+	}
 	p_ind = (rtk_bt_gatts_write_ind_t *)p_evt->data;
-	p_ind->type = (flag & BT_GATT_WRITE_FLAG_CMD) ? RTK_BT_GATTS_WRITE_NO_RESP : RTK_BT_GATTS_WRITE_REQ;
+	p_ind->type = type;
 	p_ind->app_id = app_id;
 	p_ind->conn_handle = conn->handle;
 	p_ind->index = index;
@@ -238,7 +246,7 @@ static ssize_t bt_stack_gatts_common_write_cb(struct bt_conn *conn, zephyr_gatts
 	req->flags |= RECV_REQ_FLAG_WAITING;
 
 	if (RTK_BT_OK == rtk_bt_evt_indicate(p_evt, NULL)) {
-		if (p_ind->type == RTK_BT_GATTS_WRITE_REQ) {
+		if (type == RTK_BT_GATTS_WRITE_REQ || type == RTK_BT_GATTS_WRITE_LONG) {
 			int cnt = 0;
 			while (rtk_bt_is_enable() && !(req->flags & RECV_REQ_FLAG_DONE) && cnt++ < BT_TIMEOUT_WAIT_RSP_CNT) {
 				osif_sem_take(sem, BT_TIMEOUT_WAIT_RSP_SLOT);

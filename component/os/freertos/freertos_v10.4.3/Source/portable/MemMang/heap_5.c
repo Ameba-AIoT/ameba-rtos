@@ -1107,6 +1107,7 @@ void vPortGetHeapStats(HeapStats_t *pxHeapStats)
 }
 
 #if ( defined CONFIG_HEAP_PROTECTOR )
+#include "os_wrapper_critical.h"
 extern HeapRegion_t xHeapRegions[];
 uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 {
@@ -1114,7 +1115,7 @@ uint32_t ulPortCheckHeapIntegrity(int COMPREHENSIVE_CHECK)
 	uint8_t *pucAlignedHeap;
 	size_t xAddress, xEndAddress;
 	size_t xTotalRegionSize, xCurBlockSize;
-	BaseType_t xIsISR = CPU_InInterrupt();
+	BaseType_t xIsISR = rtos_critical_is_in_interrupt();
 	UBaseType_t uxSavedInterruptStatus = 0;
 
 	/* Count from the first heap region */

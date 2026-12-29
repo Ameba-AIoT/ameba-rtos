@@ -75,11 +75,11 @@ int k_thread_name_set(k_tid_t thread, const char *str)
 }
 
 k_tid_t k_thread_create(struct k_thread *new_thread,
-				  size_t stack,
-				  size_t stack_size,
-				  k_thread_entry_t entry,
-				  void *p1, void *p2, void *p3,
-				  int prio, uint32_t options, k_timeout_t delay)
+						size_t stack,
+						size_t stack_size,
+						k_thread_entry_t entry,
+						void *p1, void *p2, void *p3,
+						int prio, uint32_t options, k_timeout_t delay)
 {
 	(void)stack;
 	(void)delay;

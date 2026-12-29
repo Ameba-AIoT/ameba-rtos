@@ -39,6 +39,8 @@
 #include "l2cap_internal.h"
 #include "smp.h"
 
+#if defined(CONFIG_BT_SMP)
+
 #if defined(CONFIG_BT_CLASSIC)
 #include "classic/l2cap_br_interface.h"
 #endif
@@ -316,8 +318,9 @@ static bool sc_oobd_present;
 static bool legacy_oobd_present;
 static bool sc_supported;
 #if ZEPHYR_RTK_PATCH
-static bool mitm_flag;
+static bool mitm_flag = false;
 static bool pairable = true;
+static bool sc_pair_only = false;
 static uint8_t min_enc_key_size_required = 0;
 static struct bt_le_oob_sc_data smp_local_sc_oob = {0};
 static struct bt_le_oob_sc_data smp_remote_sc_oob = {0};
@@ -2692,6 +2695,11 @@ void bt_set_pairable(bool enable)
 	pairable = enable;
 }
 
+void bt_set_sc_pair_only(bool enable)
+{
+	sc_pair_only = enable;
+}
+
 void bt_set_min_enc_key_size_required(uint8_t size)
 {
 	if (size < BT_SMP_MIN_ENC_KEY_SIZE || size > BT_SMP_MAX_ENC_KEY_SIZE) {
@@ -2701,13 +2709,12 @@ void bt_set_min_enc_key_size_required(uint8_t size)
 
 	min_enc_key_size_required = size;
 }
-#endif
 
-/* Add function for legacy oob, zephyr_patch */
 void bt_set_sc_support(bool enable)
 {
 	sc_supported = enable;
 }
+#endif
 
 void bt_le_oob_set_sc_flag(bool enable)
 {
@@ -3106,6 +3113,11 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 #if defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
 		return BT_SMP_ERR_AUTH_REQUIREMENTS;
 #else
+#if ZEPHYR_RTK_PATCH
+		if (sc_supported && sc_pair_only) {
+			return BT_SMP_ERR_AUTH_REQUIREMENTS;
+		}
+#endif
 		if (IS_ENABLED(CONFIG_BT_SMP_APP_PAIRING_ACCEPT)) {
 			err = smp_pairing_accept_query(smp, req);
 			if (err) {
@@ -3344,6 +3356,11 @@ static uint8_t smp_pairing_rsp(struct bt_smp *smp, struct net_buf *buf)
 #if defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
 		return BT_SMP_ERR_AUTH_REQUIREMENTS;
 #else
+#if ZEPHYR_RTK_PATCH
+		if (sc_supported && sc_pair_only) {
+			return BT_SMP_ERR_AUTH_REQUIREMENTS;
+		}
+#endif
 		if (IS_ENABLED(CONFIG_BT_SMP_APP_PAIRING_ACCEPT)) {
 			err = smp_pairing_accept_query(smp, rsp);
 			if (err) {
@@ -4215,6 +4232,12 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 	    !(auth & BT_SMP_AUTH_SC)) {
 		return BT_SMP_ERR_AUTH_REQUIREMENTS;
 	}
+
+#if ZEPHYR_RTK_PATCH
+	if (sc_supported && sc_pair_only && !(auth & BT_SMP_AUTH_SC)) {
+		return BT_SMP_ERR_AUTH_REQUIREMENTS;
+	}
+#endif
 
 	if (IS_ENABLED(CONFIG_BT_BONDING_REQUIRED) &&
 	    !(latch_bondable(smp) && (auth & BT_SMP_AUTH_BONDING))) {
@@ -6242,7 +6265,10 @@ int bt_smp_init(void)
 #if ZEPHYR_RTK_PATCH
 	smp_recv_keys = RECV_KEYS_DEFAULT;
 	smp_send_keys = SEND_KEYS_DEFAULT;
+	mitm_flag = false;
 	pairable = true;
+	sc_pair_only = false;
+	min_enc_key_size_required = 0;
 #endif
 
 	return smp_self_test();
@@ -6262,3 +6288,5 @@ bool bt_conn_is_in_pairing(struct bt_conn *conn)
 	return atomic_test_bit(smp->flags, SMP_FLAG_PAIRING);
 }
 #endif
+
+#endif /* CONFIG_BT_SMP */

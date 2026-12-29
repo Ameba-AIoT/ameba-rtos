@@ -1,0 +1,11 @@
+menu "CONFIG Security"
+    rsource "../../../soc/common/image3/Kconfig.trustzone"
+
+    config HUK_EPOCH
+        int "HUK derive epoch"
+        range 0 255
+        default 1
+        help
+            The boot ROM derives a key from the HUK and this epoch when OTP enables HUK derivation.
+            A new epoch gives a new key: data encrypted with the old key cannot be decrypted.
+endmenu

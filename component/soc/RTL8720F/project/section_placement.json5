@@ -54,6 +54,7 @@
   { func: "_my_free",                                   section: ".sram.only.text",   core: "km55ns" },
   { func: "alloc_skb",                                  section: ".sram.only.text",   core: "km55ns" },
   { func: "cancel_timer_ex",                            section: ".sram.only.text",   core: "km55ns" },
+  { func: "_dev_alloc_skb",                             section: ".sram.only.text",   core: "km55ns" },
   { func: "dev_alloc_skb",                              section: ".sram.only.text",   core: "km55ns" },
   { func: "mod_timer",                                  section: ".sram.only.text",   core: "km55ns" },
   { func: "rtw_check_sta_associated_to_ap",             section: ".sram.only.text",   core: "km55ns" },
@@ -119,13 +120,11 @@
 
   // wlan.os (km55ns)
   { func: "PendSV_Handler",                             section: ".flash.only.text",      core: "km55ns" },
-  { func: "get_buf_from_poll",                          section: ".flash.only.text",      core: "km55ns" },
   { func: "pmu_set_sysactive_time",                     section: ".flash.only.text",      core: "km55ns" },
   { func: "prvInsertBlockIntoFreeList",                 section: ".flash.only.text",      core: "km55ns" },
   { func: "pvPortMalloc",                               section: ".flash.only.text",      core: "km55ns" },
   { func: "pvPortMallocBaseCore",                       section: ".flash.only.text",      core: "km55ns" },
   { func: "pvTaskIncrementMutexHeldCount",              section: ".flash.only.text",      core: "km55ns" },
-  { func: "release_buf_to_poll",                        section: ".flash.only.text",      core: "km55ns" },
   { func: "rtos_critical_enter",                        section: ".flash.only.text",      core: "km55ns" },
   { func: "rtos_critical_exit",                         section: ".flash.only.text",      core: "km55ns" },
   { func: "rtos_critical_is_in_interrupt",              section: ".flash.only.text",      core: "km55ns" },

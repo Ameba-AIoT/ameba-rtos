@@ -35,6 +35,7 @@ extern "C"  {
 #define LOCATION_NAVIGATION_SRV_ID          21
 #define IPSS_SRV_ID                         22
 #define OBJECT_TRANSFER_SRV_ID              23
+#define RAS_SRV_ID                          24
 
 #define TRANSFER_MODULE_SRV_ID_BASE         0x80
 

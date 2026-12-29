@@ -6,3 +6,11 @@ choice
     config TLSF_HEAP
         bool "tlsf heap"
 endchoice
+
+config TLSF_USE_ROM
+    bool "Use ROM TLSF"
+    depends on TLSF_HEAP && SUPPORT_ROM_TLSF && !HEAP_TRACE && !HEAP_PROTECTOR
+    default y
+    help
+        Use the TLSF core in ROM instead of building tlsf.c into the image.
+        The ROM core has no heap debug option, so with HEAP_TRACE or HEAP_PROTECTOR the RAM core is always used.

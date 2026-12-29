@@ -324,6 +324,7 @@ extern void vTaskSwitchContext(void);
 
 /* Critical section management. */
 #define portCRITICAL_NESTING_IN_TCB 1
+extern BaseType_t xPortCpuIsInInterrupt(void);
 extern void vTaskEnterCritical(void);
 extern void vTaskExitCritical(void);
 

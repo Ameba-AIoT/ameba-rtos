@@ -219,7 +219,7 @@ typedef struct {
  */
 typedef struct {
 	uint8_t csis_size;    /*!< Coordinated Set Size characteristic value.
-                           *   Range: 0x01 to 0xFF. */
+                           *   Range: 0x02 to 0xFF. */
 } rtk_bt_le_audio_csis_update_size_param_t;
 
 #endif

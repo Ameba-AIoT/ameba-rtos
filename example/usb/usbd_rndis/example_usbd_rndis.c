@@ -44,6 +44,7 @@
 #define RNDIS_INIT_THREAD_STACK_SIZE            1024U
 #define RNDIS_HOTPLUG_THREAD_STACK_SIZE         1024U
 #define RNDIS_LINK_STATE_THREAD_STACK_SIZE      1600U
+#define RNDIS_RX_TASK_STACK_SIZE                1280U
 
 // USB RNDIS Device IP Configuration
 #define RNDIS_IP_ADDR0                          192
@@ -117,8 +118,9 @@ static const usbd_rndis_config_t rndis_class_cfg = {
 	.bulk_out_addr = RNDIS_BULK_OUT_EP,
 	.intr_in_addr  = RNDIS_INTR_IN_EP,
 	.mac = dongle_mac,
-	/* Every remaining field is left 0 to take the class default: INTR IN interval,
-	 * TX queue depth and timeout, RX task stack size and priority. */
+	/* RX calls the network input synchronously; recheck the stack if its callback path changes. */
+	.rx_task_stack_size = RNDIS_RX_TASK_STACK_SIZE,
+	/* Use class defaults for the remaining fields. */
 };
 
 static const usbd_config_t rndis_cfg = {

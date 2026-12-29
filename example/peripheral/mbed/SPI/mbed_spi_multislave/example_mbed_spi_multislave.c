@@ -134,6 +134,9 @@ static void spi_master_write_stream_with_cs(spi_t *spi_obj, char *tx_buffer, u32
 	}
 	RTK_LOGI(TAG, "SPI Master Write Done!!\n");
 
+	/* the last data may still be in the TX FIFO */
+	while (spi_busy(spi_obj));
+
 	/* deassert CS */
 	gpio_write(cs_pin, 1);
 }

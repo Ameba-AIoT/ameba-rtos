@@ -2793,6 +2793,9 @@ static struct bt_att_req *gatt_req_alloc(bt_att_func_t func, void *params,
 					 uint8_t op,
 					 size_t len)
 {
+	ARG_UNUSED(encode);
+	ARG_UNUSED(op);
+	ARG_UNUSED(len);
 	struct bt_att_req *req;
 
 	/* Allocate new request */
@@ -3435,6 +3438,7 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 			}
 		}
 #else
+		ARG_UNUSED(conn);
 		return BT_ATT_ERR_AUTHENTICATION;
 #endif /* CONFIG_BT_SMP */
 	}
@@ -3823,6 +3827,9 @@ static struct gatt_sub *gatt_sub_add_by_addr(uint8_t id,
 static bool check_subscribe_security_level(struct bt_conn *conn,
 					   const struct bt_gatt_subscribe_params *params)
 {
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
 #if defined(CONFIG_BT_SMP)
 	return conn->sec_level >= params->min_security;
 #endif
@@ -6231,7 +6238,7 @@ static int ccc_set(const char *name, size_t len_rd, settings_read_cb read_cb,
 
 		bt_gatt_foreach_attr(0x0001, 0xffff, ccc_load, &load);
 
-		LOG_DBG("Restored CCC for id:%" PRIu8 " addr:%s", load.addr_with_id.id,
+		LOG_DBG("Restored CCC for id:%u addr:%s", (unsigned int)load.addr_with_id.id,
 			bt_addr_le_str(load.addr_with_id.addr));
 	}
 

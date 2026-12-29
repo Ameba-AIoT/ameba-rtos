@@ -272,7 +272,7 @@ void rtk_log_write(rtk_log_level_t level, const char *tag, const char letter, co
 		}
 #ifdef CONFIG_ARM_CORE_CA32
 		u32 irq_masked = __get_CPSR() & CPSR_I_Msk;
-		u32 in_isr = CPU_InInterrupt();
+		u32 in_isr = rtos_critical_is_in_interrupt();
 		/* Only lock when the scheduler is running: taking a mutex while it is
 		 * suspended asserts/hangs (FreeRTOS "SUSPENDED && ticks!=0"). Under
 		 * suspend we print unlocked and accept possible interleaving. Snapshot
@@ -306,7 +306,7 @@ void rtk_log_write_nano(rtk_log_level_t level, const char *tag, const char lette
 		}
 #ifdef CONFIG_ARM_CORE_CA32
 		u32 irq_masked = __get_CPSR() & CPSR_I_Msk;
-		u32 in_isr = CPU_InInterrupt();
+		u32 in_isr = rtos_critical_is_in_interrupt();
 		/* Only lock when the scheduler is running: taking a mutex while it is
 		 * suspended asserts/hangs (FreeRTOS "SUSPENDED && ticks!=0"). Under
 		 * suspend we print unlocked and accept possible interleaving. Snapshot

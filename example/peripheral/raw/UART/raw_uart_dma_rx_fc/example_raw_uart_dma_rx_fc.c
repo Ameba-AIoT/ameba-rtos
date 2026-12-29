@@ -12,9 +12,6 @@
 
 #define UART_DEV	UART0_DEV
 #define UART_BAUD	38400
-#if defined (CONFIG_AMEBAPRO3)
-#define DMA_RX_BURST_SIZE	16 // RX_BURST_SIZE >= RX GDMA_SrcMsize
-#endif
 /* note that timeout(second) = RX_TO_BIT / baudrate. The recommended value is 64~65535. */
 #define RX_TO_BIT	6000
 
@@ -32,12 +29,12 @@ volatile u32 tx_busy = 0;
 volatile u32 rx_done = 0;
 volatile u32 wait_rx = 0;
 
-#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBADPLUS) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_RTL8720F) || defined (CONFIG_AMEBAPRO3)
+#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBADPLUS) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_RTL8720F)
 const u8 UART_TX_FID[MAX_UART_INDEX] = {
 	PINMUX_FUNCTION_UART0_TXD,
 	PINMUX_FUNCTION_UART1_TXD,
 	PINMUX_FUNCTION_UART2_TXD,
-#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_AMEBAPRO3)
+#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBAGREEN2)
 	PINMUX_FUNCTION_UART3_TXD
 #endif
 };
@@ -46,7 +43,7 @@ const u8 UART_RX_FID[MAX_UART_INDEX] = {
 	PINMUX_FUNCTION_UART0_RXD,
 	PINMUX_FUNCTION_UART1_RXD,
 	PINMUX_FUNCTION_UART2_RXD,
-#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_AMEBAPRO3)
+#if defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBAGREEN2)
 	PINMUX_FUNCTION_UART3_RXD
 #endif
 };
@@ -71,11 +68,7 @@ void dma_free(void)
 	GDMA_Cmd(GDMA_InitStruct.GDMA_Index, GDMA_InitStruct.GDMA_ChNum, DISABLE);
 	GDMA_ClearINT(GDMA_InitStruct.GDMA_Index, GDMA_InitStruct.GDMA_ChNum);
 	GDMA_ChnlFree(GDMA_InitStruct.GDMA_Index, GDMA_InitStruct.GDMA_ChNum);
-#if defined (CONFIG_AMEBAPRO3)
-	UART_INTConfig(UART_DEV, RUART_BIT_ERBI | RUART_BIT_ELSI, DISABLE);
-#else
 	UART_INTConfig(UART_DEV, RUART_BIT_ERBI | RUART_BIT_ELSI | RUART_BIT_ETOI, DISABLE);
-#endif
 	UART_TXDMACmd(UART_DEV, DISABLE);
 	UART_RXDMACmd(UART_DEV, DISABLE);
 }
@@ -124,9 +117,6 @@ bool uart_dma_recv_flow_controller(char *pstr)
 	bool ret = TRUE;
 	wait_rx = 1;
 
-#if defined (CONFIG_AMEBAPRO3)
-	UART_RXDMAConfig(UART_DEV, DMA_RX_BURST_SIZE);
-#endif
 	UART_RXDMACmd(UART_DEV, ENABLE);
 
 	/* RxCount = 0, set UART as dma flow controller */
@@ -156,7 +146,7 @@ void uart_stream_rx_dma_flow_ctrl_demo(void)
 	/* Configure UART0 TX and RX pin */
 	Pinmux_Config(UART_TX, PINMUX_FUNCTION_UART);
 	Pinmux_Config(UART_RX, PINMUX_FUNCTION_UART);
-#elif defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBADPLUS) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_RTL8720F) || defined (CONFIG_AMEBAPRO3)
+#elif defined (CONFIG_AMEBALITE) || defined (CONFIG_AMEBADPLUS) || defined (CONFIG_AMEBAGREEN2) || defined (CONFIG_RTL8720F)
 	/* Configure UART0 TX and RX pin */
 	Pinmux_Config(UART_TX, UART_TX_FID[uart_idx]);
 	Pinmux_Config(UART_RX, UART_RX_FID[uart_idx]);

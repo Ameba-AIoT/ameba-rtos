@@ -446,9 +446,13 @@ void vStartFirstTask( void ) /* __attribute__ (( naked )) PRIVILEGED_FUNCTION */
 {
 	__asm volatile
 	(
+#if defined(CONFIG_TRUSTZONE) && defined(CONFIG_ARM_CORE_CM4_KM4TZ)
+	"	ldr r0, xMSPNSConst\n" /* The NS ROM vector table is immutable. */
+#else
 	"	ldr r0, xVTORConst								\n" /* Use the NVIC offset register to locate the stack. */
 	"	ldr r0, [r0]									\n" /* Read the VTOR register which gives the address of vector table. */
 	"	ldr r0, [r0]									\n" /* The first entry in vector table is stack pointer. */
+#endif
 	"	msr msp, r0										\n" /* Set the MSP back to the start of the stack. */
 	"	cpsie i											\n" /* Globally enable interrupts. */
 	"	cpsie f											\n"
@@ -458,7 +462,11 @@ void vStartFirstTask( void ) /* __attribute__ (( naked )) PRIVILEGED_FUNCTION */
 	"	nop												\n"
 	"													\n"
 	"   .align 4										\n"
+#if defined(CONFIG_TRUSTZONE) && defined(CONFIG_ARM_CORE_CM4_KM4TZ)
+	"xMSPNSConst: .word __km4tz_msp_ram_ns__\n"
+#else
 	"xVTORConst: .word 0xe000ed08						\n"
+#endif
 	:: "i" ( portSVC_START_SCHEDULER ) : "memory"
 	);
 }

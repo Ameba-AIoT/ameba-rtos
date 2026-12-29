@@ -42,6 +42,7 @@
 
 /* PMU includes. */
 #include "ameba_pmu.h"
+#include "ameba_plic.h"
 #include "cmsis_gcc_riscv.h"
 
 #include "platform_autoconf.h"
@@ -224,6 +225,23 @@ void vPortEndScheduler(void)
 {
 	/* Not implemented. */
 	for (;;);
+}
+
+BaseType_t xPortCpuIsInInterrupt(void)
+{
+	/* Timer interrupt and ecall exception switch SP to the ISR stack before
+	 * calling any C code, but neither routes through PLIC, so
+	 * plic_get_active_irq_id() returns 0 for both.  Detect them by checking
+	 * whether the current SP falls inside the ISR stack region. */
+	uint32_t sp;
+
+	__asm__ volatile("mv %0, sp" : "=r"(sp));
+
+	if (sp >= (uint32_t)xISRStack && sp < xISRStackTop) {
+		return pdTRUE;
+	}
+
+	return plic_get_active_irq_id() != 0;
 }
 
 

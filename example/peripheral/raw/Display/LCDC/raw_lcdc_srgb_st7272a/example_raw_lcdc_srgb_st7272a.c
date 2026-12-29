@@ -36,6 +36,13 @@ static struct LCDC_IRQInfoDef {
 	u32 IrqPriority;
 } gLcdcIrqInfo;
 
+/* LCD data pins use the lowest drive strength, the control signals keep the default */
+static void lcdc_data_pin_config(u8 pin, u32 func)
+{
+	Pinmux_Config(pin, func);
+	PAD_DrvStrength(pin, PAD_DRV_ABILITITY_LOW);
+}
+
 /* config pinmux and control blen pad */
 static void lcdc_pinmux_config(void)
 {
@@ -59,14 +66,14 @@ static void lcdc_pinmux_config(void)
 
 	GPIO_WriteBit(LCD_BLEN_SRGB, 1);
 
-	Pinmux_Config(_PA_6, PINMUX_FUNCTION_LCD_D0);   /*D0 - B0*/
-	Pinmux_Config(_PA_8, PINMUX_FUNCTION_LCD_D1);   /*D1*/
-	Pinmux_Config(_PA_7, PINMUX_FUNCTION_LCD_D2);   /*D2*/
-	Pinmux_Config(_PA_10, PINMUX_FUNCTION_LCD_D3);  /*D3*/
-	Pinmux_Config(_PA_11, PINMUX_FUNCTION_LCD_D4);  /*D4*/
-	Pinmux_Config(_PA_9, PINMUX_FUNCTION_LCD_D5);   /*D5*/
-	Pinmux_Config(_PA_17, PINMUX_FUNCTION_LCD_D6);  /*D6*/
-	Pinmux_Config(_PA_16, PINMUX_FUNCTION_LCD_D7);  /*D7 - B7 */
+	lcdc_data_pin_config(_PA_6, PINMUX_FUNCTION_LCD_D0);   /*D0 - B0*/
+	lcdc_data_pin_config(_PA_8, PINMUX_FUNCTION_LCD_D1);   /*D1*/
+	lcdc_data_pin_config(_PA_7, PINMUX_FUNCTION_LCD_D2);   /*D2*/
+	lcdc_data_pin_config(_PA_10, PINMUX_FUNCTION_LCD_D3);  /*D3*/
+	lcdc_data_pin_config(_PA_11, PINMUX_FUNCTION_LCD_D4);  /*D4*/
+	lcdc_data_pin_config(_PA_9, PINMUX_FUNCTION_LCD_D5);   /*D5*/
+	lcdc_data_pin_config(_PA_17, PINMUX_FUNCTION_LCD_D6);  /*D6*/
+	lcdc_data_pin_config(_PA_16, PINMUX_FUNCTION_LCD_D7);  /*D7 - B7 */
 
 	Pinmux_Config(_PB_21, PINMUX_FUNCTION_LCD_RGB_HSYNC);   /* HSYNC*/
 	Pinmux_Config(_PB_17, PINMUX_FUNCTION_LCD_RGB_VSYNC);   /* VSYNC*/

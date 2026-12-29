@@ -60,6 +60,7 @@ ameba_list_append(private_sources
     stack/host/adv.c
     stack/host/l2cap.c
     stack/host/smp.c
+    stack/host/smp_null.c
     stack/host/att.c
     stack/host/gatt.c
     stack/host/ecc.c
@@ -72,6 +73,12 @@ ameba_list_append(private_sources
     stack/host/direction.c
     stack/host/dtm.c
 )
+
+if (CONFIG_BT_HAS_CS)
+    ameba_list_append(private_sources
+        stack/host/cs.c
+    )
+endif()
 
 if (CONFIG_BT_MESH_PROVISIONER_SUPPORT OR CONFIG_BT_MESH_DEVICE_SUPPORT)
     ameba_list_append(private_sources

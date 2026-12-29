@@ -116,7 +116,7 @@
  * @brief Semaphore Register
  * @{
  **/
-#define IPC_MASK_SEMx_DATA               ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  Used to indicate who owns this semaphore . */
+#define IPC_MASK_SEMx_DATA               ((u32)0xFFFFFFFF << 0)          /*!<R 0x0  It is used to indicate whether this semaphore is occupied. 0: Not occupied; 1: Occupied. */
 #define IPC_SEMx_DATA(x)                 (((u32)((x) & 0xFFFFFFFF) << 0))
 #define IPC_GET_SEMx_DATA(x)             ((u32)(((x >> 0) & 0xFFFFFFFF)))
 /** @} */

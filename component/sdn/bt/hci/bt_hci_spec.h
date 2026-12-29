@@ -1612,7 +1612,6 @@ struct bt_hci_cp_le_set_privacy_mode {
 } __attribute__((packed));
 
 #define BT_HCI_OP_LE_SET_DEFAULT_SUBRATE        BT_OP(BT_OGF_LE, 0x007d) /* 0x207d */
-
 struct bt_hci_cp_le_set_default_subrate {
 	uint16_t subrate_factor_min;
 	uint16_t subrate_factor_max;
@@ -2894,5 +2893,192 @@ struct bt_hci_evt_le_cs_procedure_enable_complete {
 	uint16_t procedure_count;
 	uint16_t max_procedure_len;
 } __attribute__((packed));
+
+#define BT_HCI_LE_CS_TEST_CONN_HANDLE 0x0FFF
+
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_COMPLETE 0x0
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_PARTIAL  0x1
+#define BT_HCI_LE_CS_PROCEDURE_DONE_STATUS_ABORTED  0xF
+
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_COMPLETE 0x0
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_PARTIAL  0x1
+#define BT_HCI_LE_CS_SUBEVENT_DONE_STATUS_ABORTED  0xF
+
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_NO_ABORT                     0x0
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_LOCAL_HOST_OR_REMOTE_REQUEST 0x1
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_TOO_FEW_CHANNELS             0x2
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_CHMAP_INSTANT_PASSED         0x3
+#define BT_HCI_LE_CS_PROCEDURE_ABORT_REASON_UNSPECIFIED                  0xF
+
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_NO_ABORT                     0x0
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_LOCAL_HOST_OR_REMOTE_REQUEST 0x1
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_NO_CS_SYNC_RECEIVED          0x2
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_SCHED_CONFLICT               0x3
+#define BT_HCI_LE_CS_SUBEVENT_ABORT_REASON_UNSPECIFIED                  0xF
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_IGNORED 0x00
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_1       0x01
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_2       0x02
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_3       0x03
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_N_AP_4       0x04
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_FREQ_COMPENSATION_NOT_AVAILABLE 0xC000
+
+#define BT_HCI_LE_CS_SUBEVENT_RESULT_PCT_NOT_AVAILABLE 0xFFFFFFFF
+
+#define BT_HCI_LE_CS_REF_POWER_LEVEL_UNAVAILABLE 0x7F
+
+#define BT_HCI_LE_CS_PCT_I_MASK 0x000FFF
+#define BT_HCI_LE_CS_PCT_Q_MASK 0xFFF000
+
+#define BT_HCI_LE_CS_TONE_QUALITY_HIGH        0x0
+#define BT_HCI_LE_CS_TONE_QUALITY_MED         0x1
+#define BT_HCI_LE_CS_TONE_QUALITY_LOW         0x2
+#define BT_HCI_LE_CS_TONE_QUALITY_UNAVAILABLE 0x3
+
+#define BT_HCI_LE_CS_NOT_TONE_EXT_SLOT              0x0
+#define BT_HCI_LE_CS_TONE_EXT_SLOT_EXT_NOT_EXPECTED 0x1
+#define BT_HCI_LE_CS_TONE_EXT_SLOT_EXT_EXPECTED     0x2
+
+#define BT_HCI_LE_CS_TIME_DIFFERENCE_NOT_AVAILABLE ((int16_t)0x8000)
+
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_EXT_UNLIKELY  0x00
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_VERY_UNLIKELY 0x01
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_UNLIKELY      0x02
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_POSSIBLE      0x03
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_LIKELY        0x04
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_VERY_LIKELY   0x05
+#define BT_HCI_LE_CS_PACKET_NADM_ATTACK_EXT_LIKELY    0x06
+#define BT_HCI_LE_CS_PACKET_NADM_UNKNOWN              0xFF
+
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_SUCCESSFUL	      0x0
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_BIT_ERRORS_FOUND 0x1
+#define BT_HCI_LE_CS_PACKET_QUALITY_AA_CHECK_AA_NOT_FOUND     0x2
+
+#define BT_HCI_LE_CS_PACKET_RSSI_NOT_AVAILABLE 0x7F
+
+struct bt_hci_le_cs_step_data_mode_0_initiator {
+	uint8_t  packet_quality_aa_check: 4;
+	uint8_t  packet_quality_bit_errors: 4;
+	uint8_t  packet_rssi;
+	uint8_t  packet_antenna;
+	uint16_t measured_freq_offset;
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_0_reflector {
+	uint8_t packet_quality_aa_check: 4;
+	uint8_t packet_quality_bit_errors: 4;
+	uint8_t packet_rssi;
+	uint8_t packet_antenna;
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_1 {
+	uint8_t packet_quality_aa_check: 4;
+	uint8_t packet_quality_bit_errors: 4;
+	uint8_t packet_nadm;
+	uint8_t packet_rssi;
+	union {
+		int16_t toa_tod_initiator;
+		int16_t tod_toa_reflector;
+	} __attribute__((packed));
+	uint8_t packet_antenna;
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_1_ss_rtt {
+	uint8_t packet_quality_aa_check: 4;
+	uint8_t packet_quality_bit_errors: 4;
+	uint8_t packet_nadm;
+	uint8_t packet_rssi;
+	union {
+		int16_t toa_tod_initiator;
+		int16_t tod_toa_reflector;
+	} __attribute__((packed));
+	uint8_t packet_antenna;
+	uint8_t packet_pct1[4];
+	uint8_t packet_pct2[4];
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_tone_info {
+	uint8_t phase_correction_term[3];
+	uint8_t quality_indicator: 4;
+	uint8_t extension_indicator: 4;
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_2 {
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_step_data_tone_info tone_info[];
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_3 {
+	uint8_t packet_quality_aa_check: 4;
+	uint8_t packet_quality_bit_errors: 4;
+	uint8_t packet_nadm;
+	uint8_t packet_rssi;
+	union {
+		int16_t toa_tod_initiator;
+		int16_t tod_toa_reflector;
+	} __attribute__((packed));
+	uint8_t packet_antenna;
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_step_data_tone_info tone_info[];
+} __attribute__((packed));
+
+struct bt_hci_le_cs_step_data_mode_3_ss_rtt {
+	uint8_t packet_quality_aa_check: 4;
+	uint8_t packet_quality_bit_errors: 4;
+	uint8_t packet_nadm;
+	uint8_t packet_rssi;
+	union {
+		int16_t toa_tod_initiator;
+		int16_t tod_toa_reflector;
+	} __attribute__((packed));
+	uint8_t packet_antenna;
+	uint8_t packet_pct1[4];
+	uint8_t packet_pct2[4];
+	uint8_t antenna_permutation_index;
+	struct bt_hci_le_cs_step_data_tone_info tone_info[];
+} __attribute__((packed));
+
+struct bt_hci_evt_le_cs_subevent_result_step {
+	uint8_t step_mode;
+	uint8_t step_channel;
+	uint8_t step_data_length;
+	uint8_t step_data[];
+} __attribute__((packed));
+
+#define BT_HCI_EVT_LE_CS_SUBEVENT_RESULT 0x31
+
+struct bt_hci_evt_le_cs_subevent_result {
+	uint8_t subevent;
+	uint16_t conn_handle;
+	uint8_t  config_id;
+	uint16_t start_acl_conn_event_counter;
+	uint16_t procedure_counter;
+	uint16_t frequency_compensation;
+	uint8_t  reference_power_level;
+	uint8_t  procedure_done_status;
+	uint8_t  subevent_done_status;
+	uint8_t  procedure_abort_reason: 4;
+	uint8_t  subevent_abort_reason: 4;
+	uint8_t  num_antenna_paths;
+	uint8_t  num_steps_reported;
+	uint8_t  steps[];
+} __attribute__((packed));
+
+#define BT_HCI_EVT_LE_CS_SUBEVENT_RESULT_CONTINUE 0x32
+
+struct bt_hci_evt_le_cs_subevent_result_continue {
+	uint8_t subevent;
+	uint16_t conn_handle;
+	uint8_t  config_id;
+	uint8_t  procedure_done_status;
+	uint8_t  subevent_done_status;
+	uint8_t  procedure_abort_reason: 4;
+	uint8_t  subevent_abort_reason: 4;
+	uint8_t  num_antenna_paths;
+	uint8_t  num_steps_reported;
+	uint8_t  steps[];
+} __attribute__((packed));
+
 
 #endif

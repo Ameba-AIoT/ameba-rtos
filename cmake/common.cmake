@@ -301,6 +301,15 @@ macro(ameba_mcu_project_create name mcu_type)
     ameba_set(c_SDK_LIB_APPLICATION_DIR ${c_MCU_SDK_DIR}/lib/application)
     ameba_set(c_SDK_LIB_APP_DIR         ${c_MCU_SDK_DIR}/lib/application)
     ameba_set(c_SDK_LIB_SOC_DIR         ${c_MCU_SDK_DIR}/lib/soc)
+    # For libs with the same name but different content for IPC NP (iot mode) and WHC DEV over SDIO/SPI/USB/UART
+    # (card mode), which may be built into one core's lib/application
+    if(CONFIG_WHC_DEV AND CONFIG_WHC_INTF_IPC)
+        ameba_set(c_SDK_LIB_WIFI_MODE_DIR ${c_SDK_LIB_APPLICATION_DIR}/wifi_iot_mode)
+    elseif(CONFIG_WHC_DEV)
+        ameba_set(c_SDK_LIB_WIFI_MODE_DIR ${c_SDK_LIB_APPLICATION_DIR}/wifi_card_mode)
+    else()
+        ameba_set(c_SDK_LIB_WIFI_MODE_DIR ${c_SDK_LIB_APPLICATION_DIR})
+    endif()
 
     ameba_set(c_SDK_ROM_SYMBOL_GEN_SCRIPT       ${c_SDK_IMAGE_UTILITY_DIR}/export_rom_symbol.py)
     ameba_set(c_SDK_ROM_SYMBOL_NS_GEN_SCRIPT    ${c_SDK_IMAGE_UTILITY_DIR}/export_rom_symbol_ns.py)

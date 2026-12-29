@@ -363,6 +363,7 @@ static int whc_host_connect_ops(struct wiphy *wiphy, struct net_device *ndev, st
 	struct rtw_owe_param_t owe_info;
 	struct cfg80211_external_auth_params *auth_ext_para = &global_idev.mlme_priv.auth_ext_para;
 	u8 is_mp = 0;
+	bool was_roaming = false;
 
 	whc_host_dev_driver_is_mp(&is_mp);
 	if (is_mp == 1) {
@@ -591,10 +592,21 @@ static int whc_host_connect_ops(struct wiphy *wiphy, struct net_device *ndev, st
 	}
 #endif
 	global_idev.mlme_priv.b_in_linking = true;
+	was_roaming = global_idev.b_in_roaming;
 	ret = whc_host_connect(connect_param, 0);
 	if (ret < 0) {
 		/* KM4 connect failed */
-		cfg80211_connect_result(ndev, NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
+		if (was_roaming) {
+			/* WHY(RSWLANDIOT-16503): whc_host_connect() already calls whc_host_connect_indicate(FAIL) when
+			 * the join fails, which reports the disconnect and clears b_in_roaming; only the -EBUSY
+			 * pre-check early return still needs cfg80211_disconnected() here. */
+			if (global_idev.b_in_roaming) {
+				cfg80211_disconnected(ndev, 0, NULL, 0, 1, GFP_ATOMIC);
+			}
+		} else {
+			cfg80211_connect_result(ndev, NULL, NULL, 0, NULL, 0, WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_ATOMIC);
+		}
+		global_idev.b_in_roaming = false;
 	}
 
 exit:

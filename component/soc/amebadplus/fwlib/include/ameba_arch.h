@@ -22,7 +22,6 @@ u32 Systick_State(void);
 
 
 void CPU_ClkSrcSet(u32 Source);
-u32 CPU_InInterrupt(void);
 
 void irq_enable_restore(u32 PrevStatus);
 u32 irq_disable_save(void);

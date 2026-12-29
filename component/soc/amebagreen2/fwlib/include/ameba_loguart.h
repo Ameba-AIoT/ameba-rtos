@@ -398,7 +398,7 @@
 #define LOGUART_TP1_EN(x)           ((u32)(((x) & 0x00000001) << 27))
 #define LOGUART_BIT_AGG_EN          ((u32)0x00000001 << 26)           /*!< R/W 0x0  Tx AGG function enable*/
 #define LOGUART_AGG_EN(x)           ((u32)(((x) & 0x00000001) << 26))
-#define LOGUART_MASK_AGG_TO         ((u32)0x00003FFF << 12)           /*!< R/W 0xBB8  AGG timeout Unit is one baudrate period of loguart Tx, default is 1ms if Tx baudrate is 3Mbps. Data should be sent from log FIFO to tx_fifo if idle time > AGG timeout, even if there is just only one byte in log FIFO of the path.*/
+#define LOGUART_MASK_AGG_TO         ((u32)0x00003FFF << 12)           /*!< R/W 0xBB8  AGG timeout Data should be sent from log FIFO to tx_fifo if idle time > AGG timeout, even if there is just only one byte in log FIFO of the path. when agg_en=0: Unit is 25ns. when agg_en=1: Unit is one baudrate period of loguart Tx, default is 1ms if Tx baudrate is 3Mbps.*/
 #define LOGUART_AGG_TO(x)           (((u32)((x) & 0x00003FFF) << 12))
 #define LOGUART_GET_AGG_TO(x)       ((u32)(((x >> 12) & 0x00003FFF)))
 #define LOGUART_MASK_AGG_TH         ((u32)0x0000000F << 8)            /*!< R/W 0x7  AGG threshold  4'0000: 1 4'0111: 8 Numbers above 4'0111 are reserved.*/

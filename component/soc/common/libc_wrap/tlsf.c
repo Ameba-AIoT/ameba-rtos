@@ -55,6 +55,13 @@
 
 #include "tlsf.h"
 
+#ifdef CONFIG_BUILD_ROM
+/* ROM core: no OS and no heap debug options, the RAM core is used when one is enabled */
+#undef CONFIG_HEAP_TRACE
+#undef CONFIG_HEAP_PROTECTOR
+#define tlsf_assert(expr)	assert_param(expr)
+#endif
+
 #ifndef CONFIG_HEAP_PROTECTOR
 #define CONFIG_HEAP_PROTECTOR 0
 #endif
@@ -675,7 +682,8 @@ static void *align_ptr(const void *ptr, size_t align)
 static size_t adjust_request_size(size_t size, size_t align, size_t max_block_size)
 {
 	size_t adjust = 0;
-	if (size) {
+	/* Check before align_up, a size near SIZE_MAX would wrap to a small one */
+	if (size && size < max_block_size) {
 		const size_t aligned = align_up(size, align);
 
 		/* aligned size must not exceed per-instance max or we'll go out of bounds on sl_bitmap */
@@ -1452,6 +1460,11 @@ void *tlsf_realloc(tlsf_t tlsf, void *ptr, size_t size)
 		const size_t adjust = adjust_request_size(size, ALIGN_SIZE, control->max_block_size);
 
 		tlsf_assert(!block_is_free(block) && "block already marked as free");
+
+		/* Too large: fail and leave the block untouched, 0 would trim it below */
+		if (adjust == 0) {
+			return NULL;
+		}
 
 		/*
 		** If the next block is used, or when combined with the current

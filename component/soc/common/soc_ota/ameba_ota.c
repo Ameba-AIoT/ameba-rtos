@@ -22,6 +22,11 @@ u8 ota_get_cur_index(u8 img_id)
 	u32 PhyAddr;
 	u32 AddrStart;
 
+	/* img_id indexes OTA_IMG_REMAP[] and IMG_ADDR[] below */
+	if (img_id >= OTA_IMGID_MAX) {
+		return OTA_INDEX_1;
+	}
+
 #if defined(CONFIG_AMEBASMART)
 	if (img_id == OTA_IMGID_BOOT) {
 		// Compatiable Nand and Nor Flash
@@ -99,6 +104,27 @@ u8 ota_get_cur_index(u8 img_id)
 	}
 
 	return OTA_INDEX_1;
+}
+
+/**
+  * @brief  give a new compressed package a fresh set of extraction tries, the count of the previous one may be left over
+  * @param  img_id: OTA_IMGID_xxx of the image just committed
+  * @retval  none
+  */
+void ota_clear_extract_cnt(u8 img_id)
+{
+#if defined(BKUP_MASK_EXTRACT_CNT_APP)
+	if (img_id == OTA_IMGID_APP) {
+		BKUP_Clear(BKUP_REG0, BKUP_MASK_EXTRACT_CNT_APP);
+	}
+#ifdef CONFIG_IOT_MCU_COMBINED
+	if (img_id == OTA_IMGID_NP) {
+		BKUP_Clear(BKUP_REG0, BKUP_MASK_EXTRACT_CNT_NP);
+	}
+#endif
+#else
+	UNUSED(img_id);
+#endif
 }
 
 /**

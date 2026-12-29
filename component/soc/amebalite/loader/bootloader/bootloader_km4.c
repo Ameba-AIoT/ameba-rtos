@@ -350,7 +350,7 @@ u32 BOOT_ChipInfo_PSRAMType(void)
 	ChipInfo_InitPsramInfoFromMemInfo(&meminfo, &PsramInfo);
 
 	u32 Psram_clk_Max = PsramInfo.Psram_Clk_Limit;
-	SocClk_Info_TypeDef *pSocClk_Info;
+	const SocClk_Info_TypeDef *pSocClk_Info;
 	u32 PsramSetClk = 0;
 	u32 ret;
 
@@ -393,7 +393,7 @@ u32 BOOT_ChipInfo_PSRAMType(void)
 	}
 }
 
-void BOOT_SOC_ClkChk(SocClk_Info_TypeDef *pSocClk_Info)
+void BOOT_SOC_ClkChk(const SocClk_Info_TypeDef *pSocClk_Info)
 {
 	u32 CpuClk, PsramClk;
 
@@ -440,7 +440,7 @@ void BOOT_SocClk_Update(void)
 	u32 Temp;
 	u32 PllMClk, PllDClk, PllClk;
 	u32 HbusDiV, EcdsaDiv, CpuDiv, SramDiv;
-	SocClk_Info_TypeDef *pSocClk_Info;
+	const SocClk_Info_TypeDef *pSocClk_Info;
 	RRAM_TypeDef *rram = RRAM_DEV;
 
 	u32 Boot_Clk_Config_Level = BOOT_ChipInfo_PSRAMType();

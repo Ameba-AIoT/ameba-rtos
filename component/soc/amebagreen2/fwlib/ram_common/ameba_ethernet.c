@@ -402,6 +402,33 @@ u8 *Ethernet_GetTXPktInfo(ETH_InitTypeDef *ETH_InitStruct)
 	return buf;
 }
 
+#if ETH_CSUM_OFFLOAD
+/* Whether the frame holds an IPv4 fragment: the MF flag is set or the fragment offset is not 0.
+ * The frame may carry VLAN tags. */
+static bool ethernet_tx_is_ipv4_fragment(const u8 *frame, u32 size)
+{
+	u32 off = ETH_HEADER_LEN;
+	u16 type;
+
+	if (size < off) {
+		return false;
+	}
+
+	type = ((u16)frame[off - 2] << 8) | frame[off - 1];
+
+	while ((type == 0x8100 || type == 0x88A8) && size >= off + ETH_VLAN_TAG_LEN) {
+		off += ETH_VLAN_TAG_LEN;
+		type = ((u16)frame[off - 2] << 8) | frame[off - 1];
+	}
+
+	if (type != 0x0800 || size < off + 20) {
+		return false;
+	}
+
+	return ((((u16)frame[off + 6] << 8) | frame[off + 7]) & 0x3FFF) != 0;
+}
+#endif
+
 /**
  *  @brief  Update the TX descriptor with metadata and trigger packet transmission.
  *
@@ -436,8 +463,13 @@ void Ethernet_UpdateTXDESCAndSend(ETH_InitTypeDef *ETH_InitStruct, ETH_PktMetaDe
 	cmd_sts = FEMAC_TX_DSC_BIT_CRC |
 			  FEMAC_TX_DSC_BIT_FS | FEMAC_TX_DSC_BIT_LS | FEMAC_TX_DSC_VAL_SIZE(size);
 #if ETH_CSUM_OFFLOAD
-	/* Let the MAC fill in the IP/L4 checksums; the stack skips them for this netif. */
-	cmd_sts |= FEMAC_TX_DSC_BIT_IPCS | FEMAC_TX_DSC_BIT_L4CS;
+	/* Let the MAC fill in the IP/L4 checksums; the stack skips them for this netif. The L4
+	 * checksum of a datagram that is split in IP fragments is already in the first fragment, and
+	 * the MAC cannot compute it from one frame: it would overwrite it with a wrong one. */
+	cmd_sts |= FEMAC_TX_DSC_BIT_IPCS;
+	if (!ethernet_tx_is_ipv4_fragment((const u8 *)ETH_InitStruct->ETH_TxDesc[tx_idx].addr, size)) {
+		cmd_sts |= FEMAC_TX_DSC_BIT_L4CS;
+	}
 #endif
 
 	/* 4. Prepare Ext Config (DW2) based on Meta Data */
@@ -1120,6 +1152,17 @@ int Ethernet_Init(ETH_InitTypeDef *ETH_InitStruct)
 		 */
 		ETHx->ETH_RCR = BIT_APM | BIT_AB | BIT_AM;
 		break;
+	}
+
+	/* AM alone does not let multicast frames in: the hash of the frame has to be set in the
+	 * multicast hash table too, which is 0 after reset. ETH_MAR0 holds MAR0 to MAR3 and ETH_MAR4
+	 * holds MAR4 to MAR7, together the 64 bit table. When multicast is wanted every hash is set. */
+	if (ETHx->ETH_RCR & BIT_AM) {
+		ETHx->ETH_MAR0 = 0xFFFFFFFF;
+		ETHx->ETH_MAR4 = 0xFFFFFFFF;
+	} else {
+		ETHx->ETH_MAR0 = 0;
+		ETHx->ETH_MAR4 = 0;
 	}
 
 	if (ETH_InitStruct->MacConfig.Bits.RxJumbo == ETH_RX_JUMBO_ENABLE) {

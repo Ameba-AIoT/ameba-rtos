@@ -130,7 +130,6 @@ typedef struct {
 	void *p_codec_entity;
 	rtk_bt_le_audio_iso_data_path_direction_t path_direction;
 	uint32_t pkt_seq_num;
-	uint32_t time_stamp;
 	rtk_bt_le_audio_cfg_codec_t codec_t;
 	short *p_encode_data;
 	uint32_t last_decode_offset;
@@ -989,7 +988,7 @@ static uint8_t bt_le_audio_pac_source_codec[] = {
 	(uint8_t)((RTK_BT_LE_SAMPLING_FREQUENCY_8K | RTK_BT_LE_SAMPLING_FREQUENCY_16K | RTK_BT_LE_SAMPLING_FREQUENCY_24K | RTK_BT_LE_SAMPLING_FREQUENCY_32K | RTK_BT_LE_SAMPLING_FREQUENCY_44_1K | RTK_BT_LE_SAMPLING_FREQUENCY_48K) >> 8),
 	0x02,
 	RTK_BT_LE_CODEC_CAP_TYPE_SUPPORTED_FRAME_DURATIONS,
-	RTK_BT_LE_FRAME_DURATION_PREFER_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_PREFER_7_5_MS_BIT | RTK_BT_LE_FRAME_DURATION_7_5_MS_BIT,
+	RTK_BT_LE_FRAME_DURATION_PREFER_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_7_5_MS_BIT,
 	0x02,
 	RTK_BT_LE_CODEC_CAP_TYPE_AUDIO_CHANNEL_COUNTS,
 	RTK_BT_LE_AUDIO_CHANNEL_COUNTS_1 | RTK_BT_LE_AUDIO_CHANNEL_COUNTS_2,
@@ -1001,13 +1000,13 @@ static uint8_t bt_le_audio_pac_source_codec[] = {
 	//Metadata
 	0x03,
 	RTK_BT_LE_METADATA_TYPE_PREFERRED_AUDIO_CONTEXTS,
-	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_CONVERSATIONAL),
-	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_CONVERSATIONAL >> 8)
+	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_MEDIA),
+	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_MEDIA >> 8)
 };
 /* sink pac */
 static uint8_t bt_le_audio_pac_sink_codec[] = {
 	//Number_of_PAC_records
-	2,
+	1,
 	//PAC Record
 	RTK_BT_LE_LC3_CODEC_ID, 0, 0, 0, 0,//Codec_ID
 	//Codec_Specific_Capabilities_Length
@@ -1019,7 +1018,7 @@ static uint8_t bt_le_audio_pac_sink_codec[] = {
 	(uint8_t)((RTK_BT_LE_SAMPLING_FREQUENCY_8K | RTK_BT_LE_SAMPLING_FREQUENCY_16K | RTK_BT_LE_SAMPLING_FREQUENCY_24K | RTK_BT_LE_SAMPLING_FREQUENCY_32K | RTK_BT_LE_SAMPLING_FREQUENCY_44_1K | RTK_BT_LE_SAMPLING_FREQUENCY_48K) >> 8),
 	0x02,
 	RTK_BT_LE_CODEC_CAP_TYPE_SUPPORTED_FRAME_DURATIONS,
-	RTK_BT_LE_FRAME_DURATION_PREFER_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_PREFER_7_5_MS_BIT | RTK_BT_LE_FRAME_DURATION_7_5_MS_BIT,
+	RTK_BT_LE_FRAME_DURATION_PREFER_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_7_5_MS_BIT,
 	0x02,
 	RTK_BT_LE_CODEC_CAP_TYPE_AUDIO_CHANNEL_COUNTS,
 	RTK_BT_LE_AUDIO_CHANNEL_COUNTS_1 | RTK_BT_LE_AUDIO_CHANNEL_COUNTS_2,
@@ -1035,35 +1034,7 @@ static uint8_t bt_le_audio_pac_sink_codec[] = {
 	0x03,
 	RTK_BT_LE_METADATA_TYPE_PREFERRED_AUDIO_CONTEXTS,
 	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_MEDIA),
-	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_MEDIA >> 8), //must fit dongle
-	//PAC Record
-	RTK_BT_LE_LC3_CODEC_ID, 0, 0, 0, 0,//Codec_ID
-	//Codec_Specific_Capabilities_Length
-	19,
-	//Codec_Specific_Capabilities
-	0x03,
-	RTK_BT_LE_CODEC_CAP_TYPE_SUPPORTED_SAMPLING_FREQUENCIES,
-	(uint8_t)(RTK_BT_LE_SAMPLING_FREQUENCY_8K | RTK_BT_LE_SAMPLING_FREQUENCY_16K | RTK_BT_LE_SAMPLING_FREQUENCY_24K | RTK_BT_LE_SAMPLING_FREQUENCY_32K | RTK_BT_LE_SAMPLING_FREQUENCY_44_1K | RTK_BT_LE_SAMPLING_FREQUENCY_48K),
-	(uint8_t)((RTK_BT_LE_SAMPLING_FREQUENCY_8K | RTK_BT_LE_SAMPLING_FREQUENCY_16K | RTK_BT_LE_SAMPLING_FREQUENCY_24K | RTK_BT_LE_SAMPLING_FREQUENCY_32K | RTK_BT_LE_SAMPLING_FREQUENCY_44_1K | RTK_BT_LE_SAMPLING_FREQUENCY_48K) >> 8),
-	0x02,
-	RTK_BT_LE_CODEC_CAP_TYPE_SUPPORTED_FRAME_DURATIONS,
-	RTK_BT_LE_FRAME_DURATION_PREFER_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_10_MS_BIT | RTK_BT_LE_FRAME_DURATION_PREFER_7_5_MS_BIT | RTK_BT_LE_FRAME_DURATION_7_5_MS_BIT,
-	0x02,
-	RTK_BT_LE_CODEC_CAP_TYPE_AUDIO_CHANNEL_COUNTS,
-	RTK_BT_LE_AUDIO_CHANNEL_COUNTS_1 | RTK_BT_LE_AUDIO_CHANNEL_COUNTS_2,
-	0x05,
-	RTK_BT_LE_CODEC_CAP_TYPE_SUPPORTED_OCTETS_PER_CODEC_FRAME,
-	0x1A, 0x00, 0x9B, 0x00, //0x1A(26):8_1; 0x9B(155):48_6;
-	0x02,
-	RTK_BT_LE_CODEC_CAP_TYPE_MAX_SUPPORTED_FRAMES_PER_SDU,
-	0x02,
-	//Metadata_Length
-	0x04,
-	//Metadata
-	0x03,
-	RTK_BT_LE_METADATA_TYPE_PREFERRED_AUDIO_CONTEXTS,
-	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_CONVERSATIONAL),
-	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_CONVERSATIONAL >> 8)
+	(uint8_t)(RTK_BT_LE_AUDIO_CONTEXT_MEDIA >> 8) //must fit dongle
 };
 
 /* ---------------------------- LE Audio scan list manage ---------------------------- */
@@ -1191,7 +1162,11 @@ static bool app_bt_le_audio_adv_filter_service_data(uint16_t report_data_len, ui
 		if (length < 1) {
 			return false;
 		}
-		if ((length > 0x01) && ((pos + length) <= report_data_len)) {
+		/* AD structure exceeds the report, stop parsing */
+		if ((pos + length) > report_data_len) {
+			break;
+		}
+		if (length > 0x01) {
 			/* Copy the AD Data to buffer. */
 			p_buffer = p_report_data + pos + 1;
 			/* AD Type, one octet. */
@@ -1199,6 +1174,10 @@ static bool app_bt_le_audio_adv_filter_service_data(uint16_t report_data_len, ui
 			switch (type) {
 			case RTK_BT_LE_GAP_ADTYPE_SERVICE_DATA:
 			case RTK_BT_LE_GAP_ADTYPE_16BIT_MORE: {
+				/* AD type(1) + UUID(2) at least */
+				if (length < 3) {
+					break;
+				}
 				uint16_t srv_uuid = ((uint16_t)(*p_buffer) << 0) + ((uint16_t)(*(p_buffer + 1)) << 8);
 				p_buffer += 2;
 				if (srv_uuid == uuid) {
@@ -1244,10 +1223,14 @@ static uint16_t app_bt_le_audio_bass_scan_report_handle(rtk_bt_le_ext_scan_res_i
 												&p_service_data,
 												&service_data_len,
 												&scan_dev_info)) {
+		/* additional service data may follow Broadcast_ID (BAP 3.7.2.1), only Broadcast_ID is needed here */
+		if (service_data_len < RTK_BT_LE_AUDIO_BROADCAST_ID_LEN) {
+			return RTK_BT_ERR_MISMATCH;
+		}
 		scan_dev_info.scan_type = APP_BT_LE_AUDIO_BASS_SCAN_TYPE;
 		scan_dev_info.bass_scan_info_t.adv_sid = scan_res_ind->adv_sid;
 		memcpy(&scan_dev_info.scan_res_ind, scan_res_ind, sizeof(rtk_bt_le_ext_scan_res_ind_t));
-		memcpy(scan_dev_info.bass_scan_info_t.broadcast_id, p_service_data, service_data_len);
+		memcpy(scan_dev_info.bass_scan_info_t.broadcast_id, p_service_data, RTK_BT_LE_AUDIO_BROADCAST_ID_LEN);
 		p_scan_dev_info = app_bt_le_audio_scan_dev_list_find(scan_res_ind->addr, APP_BT_LE_AUDIO_BASS_SCAN_TYPE);
 		if (!p_scan_dev_info) {
 			p_scan_dev_info = app_bt_le_audio_scan_dev_list_add(&scan_dev_info, APP_BT_LE_AUDIO_BASS_SCAN_TYPE);
@@ -1330,6 +1313,11 @@ static uint16_t app_bt_le_audio_scan_report_handle(rtk_bt_le_ext_scan_res_ind_t 
 
 	if (!scan_res_ind) {
 		BT_LOGE("[APP] %s input scan_res_ind is NULL \r\n", __func__);
+		return ret;
+	}
+	/* fragments are not reassembled, so drop the incomplete report */
+	if (scan_res_ind->data_status != RTK_BT_LE_EXT_ADV_DATA_STATUS_COMPLETE) {
+		BT_LOGD("[APP] %s drop incomplete report, data_status 0x%x\r\n", __func__, scan_res_ind->data_status);
 		return ret;
 	}
 	switch (scan_type) {
@@ -2645,6 +2633,10 @@ static uint32_t app_bt_le_audio_translate_le_chnl_to_audio_chnl(uint32_t audio_c
 static uint8_t app_bt_le_audio_get_lea_chnl_num(uint32_t audio_channel_allocation)
 {
 	uint8_t channels = 0;
+	/* Audio_Channel_Allocation is omitted for a single mono channel (BAP 4.3.2) */
+	if (audio_channel_allocation == 0) {
+		return 1;
+	}
 	//count_bits_1
 	while (audio_channel_allocation) {
 		channels ++ ;
@@ -2760,6 +2752,10 @@ static uint16_t app_bt_le_audio_add_data_path(uint16_t iso_conn_handle, void *p_
 			app_le_audio_data_path[i].p_iso_chann = p_iso_chann;
 			app_le_audio_data_path[i].path_direction = path_direction;
 			app_le_audio_data_path[i].codec_t = codec_t;
+			/* absence of Codec_Frame_Blocks_Per_SDU is equivalent to 0x01 (BAP 4.3.2) */
+			if (!(codec_t.type_exist & RTK_BT_LE_CODEC_CFG_TYPE_BLOCKS_PER_SDU_EXIST)) {
+				app_le_audio_data_path[i].codec_t.codec_frame_blocks_per_sdu = 1;
+			}
 			/* codec track or record add */
 			app_le_audio_data_path[i].p_codec_entity = app_bt_le_audio_lc3_codec_entity_add(&app_le_audio_data_path[i].codec_t);
 			if (!app_le_audio_data_path[i].p_codec_entity) {
@@ -2909,18 +2905,11 @@ static void app_bt_pbp_bsrc_send_timer_handler(void *arg)
 {
 	(void)arg;
 	bool pbp_tx_flag = false;
-	uint32_t sample_rate = 0;
-	uint32_t frame_duration_us = 0;
-	uint16_t frame_num = 0;
 	pbp_tx_flag = pbp_broadcast_dequeue_flag && a2dp_play_flag;
 	if (app_bt_pbp_bsrc_encode_task.run) {
 		for (uint16_t i = 0; i < APP_LE_AUDIO_DEMO_DATA_PATH_NUM; i ++) {
 			if (app_le_audio_data_path[i].used && (app_le_audio_data_path[i].path_direction == RTK_BLE_AUDIO_ISO_DATA_PATH_TX)) {
-				sample_rate = app_bt_le_audio_translate_lea_samp_fre_to_audio_samp_rate(app_le_audio_data_path[i].codec_t.sample_frequency);
-				frame_duration_us = (app_le_audio_data_path[i].codec_t.frame_duration == RTK_BT_LE_FRAME_DURATION_CFG_10_MS) ? 10000 : 7500;
-				frame_num = app_le_audio_data_path[i].codec_t.codec_frame_blocks_per_sdu;
 				app_le_audio_data_path[i].pkt_seq_num ++;
-				app_le_audio_data_path[i].time_stamp += sample_rate * frame_duration_us * frame_num / 1000 / 1000;
 				/* a2dp pause*/
 				if (a2dp_play_flag == false) {
 					app_le_audio_data_path[i].sdu_sync_flag = false;
@@ -3302,14 +3291,12 @@ static void app_bt_pbp_bsrc_encode_task_entry(void *ctx)
 					send_info.data_len = app_le_audio_data_path[i].p_enc_codec_buffer_t->frame_size;
 					send_info.iso_conn_handle = app_le_audio_data_path[i].iso_conn_handle;
 					send_info.pkt_seq_num = app_le_audio_data_path[i].pkt_seq_num;
-					send_info.ts_flag = true;
-					if (send_info.ts_flag) {
-						send_info.time_stamp = app_le_audio_data_path[i].time_stamp;
-					}
+					/* Time_Stamp must be based on the Controller clock which is not available here, so leave it out */
+					send_info.ts_flag = false;
 					ret = rtk_bt_le_audio_iso_data_send(&send_info);
 					if (ret == RTK_BT_OK) {
-						BT_LOGD("[APP] %s ok, iso_conn_handle 0x%x, seq_num %d, available heap %d sys_time %d time_stamp 0x%x\r\n", __func__, app_le_audio_data_path[i].iso_conn_handle,
-								app_le_audio_data_path[i].pkt_seq_num, osif_mem_peek(RAM_TYPE_DATA_ON), (int)osif_sys_time_get(), send_info.time_stamp);
+						BT_LOGD("[APP] %s ok, iso_conn_handle 0x%x, seq_num %d, available heap %d sys_time %d\r\n", __func__, app_le_audio_data_path[i].iso_conn_handle,
+								app_le_audio_data_path[i].pkt_seq_num, osif_mem_peek(RAM_TYPE_DATA_ON), (int)osif_sys_time_get());
 						BT_DUMPD("", app_le_audio_data_path[i].p_enc_codec_buffer_t->pbuffer, app_le_audio_data_path[i].p_enc_codec_buffer_t->frame_size);
 					} else {
 						BT_LOGE("[APP] %s failed, iso_conn_handle 0x%x, seq_num %d, ret 0x%x\r\n", __func__, app_le_audio_data_path[i].iso_conn_handle,
@@ -3345,6 +3332,10 @@ static void app_bt_pbp_bsrc_encode_task_entry(void *ctx)
 static void app_bt_le_audio_send_timer_update(uint32_t time_interval_us)
 {
 	BT_LOGA("[APP] %s: time_interval_us=%d\r\n", __func__, (int)time_interval_us);
+	if (!time_interval_us) {
+		BT_LOGE("[APP] %s: invalid time interval\r\n", __func__);
+		return;
+	}
 	g_pbp_bsrc_send_timer_interval_us = time_interval_us;
 #if defined(RTK_BLE_AUDIO_USE_HW_GTIMER) && RTK_BLE_AUDIO_USE_HW_GTIMER
 	if (g_lea_pbp_bsrc_send_timer.handler) {
@@ -3727,7 +3718,7 @@ static rtk_bt_evt_cb_ret_t app_bt_bap_callback(uint8_t evt_code, void *data, uin
 			if (RTK_BT_LE_AUDIO_BROADCAST_SOURCE_BIS_NUM == app_bt_le_audio_data_path_statistics(RTK_BLE_AUDIO_ISO_DATA_PATH_TX)) {
 				/* wait for all BIS data path init, encode task start*/
 				app_bt_le_audio_encode_data_control(true);
-				app_bt_le_audio_send_timer_update((param->codec_t.frame_duration == RTK_BT_LE_FRAME_DURATION_CFG_10_MS) ? 10000 : 7500);
+				app_bt_le_audio_send_timer_update(param->iso_chann_t.sdu_interval);
 			}
 		}
 		break;

@@ -37,6 +37,7 @@ extern "C" {
 
 u8 ota_get_cur_index(u8 img_id);
 u8 ota_check_bootloader_ota2(void);
+void ota_clear_extract_cnt(u8 img_id);
 #ifdef __cplusplus
 }
 #endif

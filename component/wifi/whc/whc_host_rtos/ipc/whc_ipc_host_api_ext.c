@@ -579,31 +579,33 @@ s32 wifi_get_phy_stats(u8 wlan_idx, u8 *mac_addr, union rtw_phy_stats *phy_stats
 	return ret;
 }
 
-s32 wifi_get_wireless_mode(u8 *wmode)
+s32 wifi_get_wireless_mode(u8 wlan_idx, u8 *wmode)
 {
 	int ret = 0;
-	u32 param_buf[1];
+	u32 param_buf[2];
 	u8 *wmode_temp = (u8 *)rtos_mem_zmalloc(sizeof(u8));
 	if (wmode_temp == NULL) {
 		return -1;
 	}
-	param_buf[0] = (u32)wmode_temp;
+	param_buf[0] = (u32)wlan_idx;
+	param_buf[1] = (u32)wmode_temp;
 	DCache_CleanInvalidate((u32)wmode_temp, sizeof(u8));
 
-	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_GET_WIRELESS_MODE, param_buf, 1);
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_GET_WIRELESS_MODE, param_buf, 2);
 	DCache_Invalidate((u32)wmode_temp, sizeof(u8));
 	*wmode = *wmode_temp;
 	rtos_mem_free(wmode_temp);
 	return ret;
 }
 
-s32 wifi_set_wireless_mode(u32 wmode)
+s32 wifi_set_wireless_mode(u8 wlan_idx, u32 wmode)
 {
 	int ret = 0;
-	u32 param_buf[1];
+	u32 param_buf[2];
 
-	param_buf[0] = (u32)wmode;
-	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_WIRELESS_MODE, param_buf, 1);
+	param_buf[0] = (u32)wlan_idx;
+	param_buf[1] = (u32)wmode;
+	ret = whc_ipc_host_api_message_send(WHC_API_WIFI_SET_WIRELESS_MODE, param_buf, 2);
 	return ret;
 }
 

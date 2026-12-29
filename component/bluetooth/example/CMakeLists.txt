@@ -35,6 +35,14 @@ ameba_add_subdirectory_if(CONFIG_BT_CENTRAL
     ble_central
 )
 
+ameba_add_subdirectory_if(CONFIG_BT_CS_CENTRAL
+    ble_cs_central
+)
+
+ameba_add_subdirectory_if(CONFIG_BT_CS_PERIPHERAL
+    ble_cs_peripheral
+)
+
 ameba_add_subdirectory_if(CONFIG_BT_ISO_TEST
     ble_iso
 )

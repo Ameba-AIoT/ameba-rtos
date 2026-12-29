@@ -98,7 +98,7 @@ static inline struct sk_buff *whc_ipc_host_find_one_free_skb(int *skb_index)
 			return skb;
 		}
 
-		*skb_index = (*skb_index + 1) % wifi_user_config.skb_num_ap;
+		*skb_index = (*skb_index + 1) % wifi_user_config.skb_num_txdata;
 	} while (*skb_index != start_idx);
 
 	return NULL;
@@ -136,7 +136,7 @@ retry:
 	skb->no_free = 1;
 	ATOMIC_SET(&skb->ref, 1);
 
-	used_skb_num = (used_skb_num + 1) % wifi_user_config.skb_num_ap;
+	used_skb_num = (used_skb_num + 1) % wifi_user_config.skb_num_txdata;
 
 	net_pkt_read((struct net_pkt *)pkt_addr, skb->tail, len);
 	skb_put(skb, len);

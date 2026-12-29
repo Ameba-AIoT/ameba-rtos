@@ -101,7 +101,7 @@ u32 SDIOH_WaitTxDone(u32 timeout_us)
   */
 void SDIOH_PreDMATrans(void)
 {
-	if ((CPU_InInterrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
+	if ((rtos_critical_is_in_interrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
 		wait_for_sema = 1;
 		SDIOH_INTConfig(SDIOH_DMA_CTL_INT_EN, ENABLE);
 	}
@@ -121,7 +121,7 @@ u32 SDIOH_WaitDMADone(u32 timeout_us)
 	/* If scheduling has already started, wait for sema to obtain the DMA done signal. */
 	if (wait_for_sema == 1) {
 		wait_for_sema = 0;
-		if ((CPU_InInterrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
+		if ((rtos_critical_is_in_interrupt() == 0) && (rtos_sched_get_state() == RTOS_SCHED_RUNNING) && (sd_sema_take_fn != NULL)) {
 			if (sd_sema_take_fn(MAX(timeout_us / 1000, SD_SEMA_MAX_DELAY)) != RTK_SUCCESS) {
 				SDIOH_INTConfig(SDIOH_DMA_CTL_INT_EN, DISABLE);
 				RTK_LOGS(TAG, RTK_LOG_ERROR, " SD Get Semaphore Timeout\r\n");

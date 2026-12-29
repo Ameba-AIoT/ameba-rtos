@@ -49,7 +49,7 @@
 #if defined (CONFIG_AMEBADPLUS)
 #define WIFI_WHC_USB_BULKOUT_3      0xFF /*invalid*/
 #define WIFI_WHC_USB_BULKOUT_EP_NUM 2
-#elif defined(CONFIG_AMEBAGREEN2)
+#elif defined(CONFIG_AMEBAGREEN2) || defined(CONFIG_RLE1509)
 #define WIFI_WHC_USB_BULKOUT_3      USBD_WHC_WIFI_EP_BULK_OUT_3
 #define WIFI_WHC_USB_BULKOUT_EP_NUM 3
 #endif

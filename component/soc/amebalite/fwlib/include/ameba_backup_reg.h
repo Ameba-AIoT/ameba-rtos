@@ -82,7 +82,7 @@ typedef struct {
 /** @defgroup BKUP_REG_Idx_definitions
   * @{
   */
-#define BKUP_REG0				((u32)0x00000000)	/*!< Bit[10,9] is used by system */
+#define BKUP_REG0				((u32)0x00000000)	/*!< Bit[19-16,10,9] is used by system */
 #define BKUP_REG1				((u32)0x00000001)	/*!< all bits can be used by user */
 #define BKUP_REG2				((u32)0x00000002)	/*!< all bits can be used by user */
 #define BKUP_REG3				((u32)0x00000003)	/*!< all bits can be used by user */
@@ -123,6 +123,8 @@ _LONG_CALL_ void BKUP_Clear(u32 DwordIdx, u32 BitMask);
 #define BKUP_BIT_UARTBURN_BOOT				BIT(9)	/*!<  this is SW set bit before reboot, for uart download */
 
 #define BKUP_MASK_UARTBURN_BOOT				0
+
+#define BKUP_MASK_EXTRACT_CNT_APP			((u32)0x0000000F << 16)   /*!<R/W 0  [19:16] extraction tries of the compressed APP package */
 /** @} */
 /** @} */
 

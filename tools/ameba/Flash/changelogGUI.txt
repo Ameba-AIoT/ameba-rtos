@@ -161,3 +161,4 @@ ChangeLog:
                   (4) Support selecting the device state to handshake first with Handshake in Settings.json
 20261221  v3.0.6  (1) Support continuous download with detecting the CTS signal
                   (2) Adjust the order of probing the device download mode
+20261224  v3.0.7  Support verifying the images in flash by SHA-256

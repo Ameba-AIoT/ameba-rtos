@@ -2,6 +2,7 @@ ccflags-$(CONFIG_AMEBADPLUS)           += -DCONFIG_AMEBADPLUS
 ccflags-$(CONFIG_AMEBAGREEN2)          += -DCONFIG_AMEBAGREEN2
 ccflags-$(CONFIG_AMEBALITE)            += -DCONFIG_AMEBALITE
 ccflags-$(CONFIG_AMEBAX)               += -DCONFIG_AMEBAX
+ccflags-$(CONFIG_RLE1509)              += -DCONFIG_RLE1509
 
 ccflags-$(CONFIG_NAN) += -DCONFIG_NAN
 ccflags-$(CONFIG_P2P) += -DCONFIG_P2P

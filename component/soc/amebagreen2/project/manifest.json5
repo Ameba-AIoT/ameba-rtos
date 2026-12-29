@@ -10,7 +10,7 @@
     img_id: 0,
     img_ver_major: 1,
     img_ver_minor: 1,
-    huk_epoch: 1,
+    /* huk_epoch is set in menuconfig -> CONFIG Security */
     /* rsip_key_group valid option: "rsip_xts_g0", "rsip_gcm_g0", "rsip_ctr_g0" */
     rsip_key_group: "rsip_xts_g0",
     rsip_iv: "0102030405060708",
@@ -29,7 +29,6 @@
     img_id: 1,
     img_ver_major: 1,
     img_ver_minor: 1,
-    huk_epoch: 1,
     /* rsip_key_group valid option: "rsip_xts_g0", "rsip_xts_g1", "rsip_ctr_g0", "rsip_ctr_g1" */
     rsip_key_group: "rsip_xts_g1",
     rsip_iv: "213253647586a7b8",

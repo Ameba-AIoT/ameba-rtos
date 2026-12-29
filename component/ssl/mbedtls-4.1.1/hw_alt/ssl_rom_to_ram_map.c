@@ -17,6 +17,7 @@
 
 #include <section_config.h>
 #include "ssl_rom_to_ram_map.h"
+#include "memproc.h"
 
 /* only compile it in rom */
 #ifdef CONFIG_BUILD_ROM
@@ -25,8 +26,6 @@ ssl_rom_to_ram_map_t ssl_function_map;
 #else
 ssl_rom_to_ram_map_t ssl_function_map;
 #endif
-
-extern void _memset(void *m, int c, size_t n);
 
 void mbedtls_platform_zeroize(void *buf, size_t len)
 {

@@ -1,93 +1,39 @@
 #Note: Previously defined variables cannot be used directly in this file
 #unless passed through -D
 cmake_minimum_required(VERSION 3.20.0)
-include(${c_CMAKE_FILES_DIR}/axf2bin.cmake)
-include(${c_CMAKE_FILES_DIR}/utility.cmake)
-include(${c_CMAKE_FILES_DIR}/global_define.cmake)
-import_kconfig("CONFIG" ${c_MCU_KCONFIG_FILE})
-ameba_reset_global_define() #NOTE: Some variables like c_MP need to update after import kconfig
+include(${c_CMAKE_FILES_DIR}/image_postbuild.cmake)
 set(t_USER_CUSTOM_LOG_PREFIX "HP_IMG2_POSTBUILD")
 
-ameba_execute_process(
-    COMMAND ${CMAKE_OBJCOPY} -j .sram_image2.text.data -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin
-)
+set(img ${c_SDK_IMAGE_TARGET_DIR})
+set(axf ${img}/target_pure_img2.axf)
+set(map ${img}/target_img2.map)
 
-file(READ ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map content)
-string(REPLACE "\n" ";" lines ${content})
-foreach(_line ${lines})
-    string(REGEX MATCH "^.*__exidx_end" result ${_line})
-    if(result)
-        break()
-    endif()
-endforeach()
-string(REPLACE " " ";" match_line "${result}")
-list(GET match_line 0 ARMExAddr)
-
-if(0x${ARMExAddr} GREATER 0x60000000)
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .psram_image2.text.data -j .ARM.extab -j .ARM.exidx -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/psram_2.bin
-        COMMAND ${CMAKE_OBJCOPY} -j .xip_image2.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    )
+# 1. Extract the sections from the axf
+# The C++ unwind tables are in flash or DRAM, CONFIG_IMG2_FLASH selects the linker script
+if(CONFIG_IMG2_FLASH)
+    set(xip_unwind .ARM.extab .ARM.exidx)
 else()
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .psram_image2.text.data -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/psram_2.bin
-        COMMAND ${CMAKE_OBJCOPY} -j .xip_image2.text -j .ARM.extab -j .ARM.exidx -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    )
+    set(psram_unwind .ARM.extab .ARM.exidx)
 endif()
-
-
+ameba_axf2bin_extract(${img}/sram_2.bin     ${axf} .sram_image2.text.data)
+ameba_axf2bin_extract(${img}/psram_2.bin    ${axf} .psram_image2.text.data ${psram_unwind})
+ameba_axf2bin_extract(${img}/xip_image2.bin ${axf} .xip_image2.text ${xip_unwind})
 if(CONFIG_BT)
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .bluetooth_trace.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/APP.trace
-    )
+    ameba_axf2bin_extract(${img}/APP.trace ${axf} .bluetooth_trace.text)
 endif()
-
 if(CONFIG_BT_COEXIST AND CONFIG_COEXIST_DEV)
-    ameba_execute_process(
-        COMMAND ${CMAKE_OBJCOPY} -j .coex_trace.text -Obinary ${c_SDK_IMAGE_TARGET_DIR}/target_pure_img2.axf ${c_SDK_IMAGE_TARGET_DIR}/COEX.trace
-    )
+    ameba_axf2bin_extract(${img}/COEX.trace ${axf} .coex_trace.text)
 endif()
 
-message( "========== Image manipulating start ==========")
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/psram_2.bin 32)
-ameba_axf2bin_pad(${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin 32)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/sram_2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/sram_2.bin
-    __sram_image2_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/psram_2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/psram_2.bin
-    __psram_image2_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
-ameba_axf2bin_prepend_head(
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin
-    ${c_SDK_IMAGE_TARGET_DIR}/xip_image2.bin
-    __flash_text_start__
-    ${c_SDK_IMAGE_TARGET_DIR}/target_img2.map
-)
+# 2. Align, then add the image header. The symbol gives the load address.
+ameba_axf2bin_pad(${img}/sram_2.bin 32)
+ameba_axf2bin_pad(${img}/psram_2.bin 32)
+ameba_axf2bin_pad(${img}/xip_image2.bin 32)
+ameba_axf2bin_prepend_head(${img}/sram_2_prepend.bin     ${img}/sram_2.bin     __sram_image2_start__  ${map})
+ameba_axf2bin_prepend_head(${img}/psram_2_prepend.bin    ${img}/psram_2.bin    __psram_image2_start__ ${map})
+ameba_axf2bin_prepend_head(${img}/xip_image2_prepend.bin ${img}/xip_image2.bin __flash_text_start__   ${map})
 
-ameba_execute_process(
-    COMMAND ${CMAKE_COMMAND} -E cat ${c_SDK_IMAGE_TARGET_DIR}/xip_image2_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/sram_2_prepend.bin ${c_SDK_IMAGE_TARGET_DIR}/psram_2_prepend.bin
-    OUTPUT_FILE ${c_SDK_IMAGE_TARGET_DIR}/km4_image2_all.bin
-)
+# 3. Join them into image2
+ameba_file_concat(${img}/km4_image2_all.bin ${img}/xip_image2_prepend.bin ${img}/sram_2_prepend.bin ${img}/psram_2_prepend.bin)
 
-if((NOT CONFIG_AMEBA_RLS) AND (NOT DEFINED ENV{AMEBA_SKIP_IMAGE_ANALYZE}))
-    message("========== Image analyze start ==========")
-    ameba_execute_process(p_SHOW_OUTPUT
-        COMMAND ${CODE_ANALYZE_PYTHON} ${ANALYZE_MP_IMG} ${DAILY_BUILD} ${CODE_ANALYZE_RETRY}
-        WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}
-    )
-    # The static analyze (stack/task parsing) only understands GNU objdump output, skip it for llvm-objdump
-    if(NOT CONFIG_TOOLCHAIN_LLVM)
-        ameba_execute_process(p_SHOW_OUTPUT
-            COMMAND ${STATIC_ANALYZE_PYTHON} ${DAILY_BUILD} ${c_MCU_PROJECT_DIR}
-            WORKING_DIRECTORY ${c_SDK_IMAGE_TARGET_DIR}/../
-        )
-    endif()
-    message("========== Image analyze end ==========")
-endif()
+ameba_image_analyze()

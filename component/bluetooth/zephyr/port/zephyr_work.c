@@ -14,8 +14,7 @@
 static struct k_spinlock lock;
 struct k_work_q k_sys_work_q;
 
-static K_KERNEL_STACK_DEFINE(sys_work_q_stack,
-			     CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE);
+static K_KERNEL_STACK_DEFINE(sys_work_q_stack, CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE);
 
 void k_work_sys_work_queue_start(void) {
 	k_work_queue_start(&k_sys_work_q, sys_work_q_stack,
@@ -28,26 +27,22 @@ void k_work_sys_work_queue_delete(void) {
 	k_work_queue_delete(&k_sys_work_q);
 }
 
-static inline void flag_clear(uint32_t *flagp,
-			      uint32_t bit)
+static inline void flag_clear(uint32_t *flagp, uint32_t bit)
 {
 	*flagp &= ~BIT(bit);
 }
 
-static inline void flag_set(uint32_t *flagp,
-			    uint32_t bit)
+static inline void flag_set(uint32_t *flagp, uint32_t bit)
 {
 	*flagp |= BIT(bit);
 }
 
-static inline bool flag_test(const uint32_t *flagp,
-			     uint32_t bit)
+static inline bool flag_test(const uint32_t *flagp, uint32_t bit)
 {
 	return (*flagp & BIT(bit)) != 0U;
 }
 
-static inline bool flag_test_and_clear(uint32_t *flagp,
-				       int bit)
+static inline bool flag_test_and_clear(uint32_t *flagp, int bit)
 {
 	bool ret = flag_test(flagp, bit);
 
@@ -56,8 +51,7 @@ static inline bool flag_test_and_clear(uint32_t *flagp,
 	return ret;
 }
 
-static inline void flags_set(uint32_t *flagp,
-			     uint32_t flags)
+static inline void flags_set(uint32_t *flagp, uint32_t flags)
 {
 	*flagp = flags;
 }
@@ -67,8 +61,7 @@ static inline uint32_t flags_get(const uint32_t *flagp)
 	return *flagp;
 }
 
-void k_work_init(struct k_work *work,
-		  k_work_handler_t handler)
+void k_work_init(struct k_work *work, k_work_handler_t handler)
 {
 	__ASSERT_NO_MSG(work != NULL);
 	__ASSERT_NO_MSG(handler != NULL);
@@ -76,8 +69,7 @@ void k_work_init(struct k_work *work,
 	*work = (struct k_work)Z_WORK_INITIALIZER(handler);
 }
 
-int k_work_submit_to_queue(struct k_work_q *queue,
-			    struct k_work *work)
+int k_work_submit_to_queue(struct k_work_q *queue, struct k_work *work)
 {
 	k_spinlock_key_t key;
 	bool sent;
@@ -216,13 +208,12 @@ int k_work_schedule_for_queue(struct k_work_q *queue,
 	return 0;
 }
 
-int k_work_schedule(struct k_work_delayable *dwork,k_timeout_t delay)
+int k_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay)
 {
 	return k_work_schedule_for_queue(&k_sys_work_q, dwork, delay);
 }
 
-void k_work_init_delayable(struct k_work_delayable *dwork,
-			    k_work_handler_t handler)
+void k_work_init_delayable(struct k_work_delayable *dwork, k_work_handler_t handler)
 {
 	__ASSERT_NO_MSG(dwork != NULL);
 	__ASSERT_NO_MSG(handler != NULL);
@@ -242,8 +233,7 @@ int k_work_delayable_busy_get(const struct k_work_delayable *dwork)
 	return ret;
 }
 
-bool k_work_delayable_is_pending(
-	const struct k_work_delayable *dwork)
+bool k_work_delayable_is_pending(const struct k_work_delayable *dwork)
 {
 	return k_work_delayable_busy_get(dwork) != 0;
 }
@@ -278,8 +268,7 @@ int k_work_reschedule_for_queue(struct k_work_q *queue,
 	return schedule_for_queue(queue, dwork, delay);
 }
 
-int k_work_reschedule(struct k_work_delayable *dwork,
-				     k_timeout_t delay)
+int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
 {
 	return k_work_reschedule_for_queue(&k_sys_work_q, dwork, delay);
 }
@@ -303,7 +292,7 @@ int k_work_cancel_delayable(struct k_work_delayable *dwork)
 }
 
 bool k_work_cancel_delayable_sync(struct k_work_delayable *dwork,
-				  struct k_work_sync *sync)
+				  				  struct k_work_sync *sync)
 {
 	(void)sync;
 
