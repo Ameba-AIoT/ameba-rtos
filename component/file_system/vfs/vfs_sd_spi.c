@@ -417,7 +417,7 @@ SD_SPI_RESULT sd_spi_device_deinit(void)
 	xTxSemaphore = NULL;
 	xRxSemaphore = NULL;
 
-	rtos_mutex_delete(&device_lock);
+	rtos_mutex_delete(device_lock);
 	device_lock = NULL;
 
 	return SD_SPI_OK;

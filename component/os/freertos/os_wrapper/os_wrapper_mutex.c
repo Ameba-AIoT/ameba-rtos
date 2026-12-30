@@ -45,7 +45,10 @@ int rtos_mutex_delete_static(rtos_mutex_t p_handle)
 {
 #if(configSUPPORT_STATIC_ALLOCATION == 1)
 	int ret = rtos_mutex_delete(p_handle);
-	__reserved_release_mutex_to_poll(p_handle);
+
+	if (ret == RTK_SUCCESS) {
+		__reserved_release_mutex_to_poll(p_handle);
+	}
 	return ret;
 #else
 	return rtos_mutex_delete(p_handle);
@@ -104,8 +107,7 @@ int rtos_mutex_delete(rtos_mutex_t p_handle)
 		vSemaphoreDelete((QueueHandle_t)p_handle);
 		return RTK_SUCCESS;
 	} else {
-		vSemaphoreDelete((QueueHandle_t)p_handle);
-		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "[%s] %s <<< The mutex has not been released, but the mutex has been deleted. >>>\n", pcTaskGetTaskName(NULL), __FUNCTION__);
+		RTK_LOGS(NOTAG, RTK_LOG_ERROR, "[%s] %s <<< The mutex is still held, delete refused. >>>\n", pcTaskGetTaskName(NULL), __FUNCTION__);
 		return RTK_FAIL;
 	}
 }
