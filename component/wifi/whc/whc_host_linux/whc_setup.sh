@@ -36,6 +36,7 @@ mf_unset CONFIG_WHC_HCI_SDIO
 mf_unset CONFIG_WHC_HCI_SPI
 mf_unset CONFIG_WHC_HCI_USB
 mf_unset CONFIG_WHC_HCI_GSPI
+mf_unset CONFIG_WHC_USB_AUTOSUSPEND
 mf_unset CONFIG_NAN
 mf_unset CONFIG_P2P
 mf_unset CONFIG_MCC
@@ -47,7 +48,7 @@ mf_unset CONFIG_MP_FIRMWARE
 # Safely shift arguments, suppress errors, never fail
 shift 2>/dev/null || true
 
-# 3a. Enable extra features (nan, p2p, mcc, bt, rmesh)
+# 3a. Enable extra features (nan, p2p, mcc, bt, rmesh, autosuspend)
 for feat in "$@"; do
 	case "$feat" in
 		nan)   mf_set CONFIG_NAN ;;
@@ -64,6 +65,13 @@ for feat in "$@"; do
 			fi
 			;;
 		rmesh) mf_set CONFIG_RMESH ;;
+		autosuspend)
+			if [ "$INTF" == "usb" ]; then
+				mf_set CONFIG_WHC_USB_AUTOSUSPEND
+			else
+				echo "Warning: autosuspend is only supported for usb, ignored"
+			fi
+			;;
 	esac
 done
 

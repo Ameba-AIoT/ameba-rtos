@@ -180,6 +180,28 @@ dev_fail:
 
 }
 
+static void whc_host_p2p_ndev_unregister(struct wiphy *wiphy, struct net_device *ndev)
+{
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
+	/*
+	 * add_virtual_intf / del_virtual_intf already hold wiphy_lock(). If ndev is
+	 * IFF_UP, cfg80211_unregister_netdevice() triggers dev_close() -> NETDEV_DOWN
+	 * notifier which re-acquires wiphy_lock() and deadlocks. Close it first with
+	 * wiphy_lock() temporarily released while keeping ieee80211_ptr intact so
+	 * rdev->opencount is properly decremented.
+	 */
+	if (ndev->flags & IFF_UP) {
+		wiphy_unlock(wiphy);
+		dev_close(ndev);
+		wiphy_lock(wiphy);
+	}
+	cfg80211_unregister_netdevice(ndev);
+#else
+	(void)wiphy;
+	unregister_netdevice(ndev);
+#endif
+}
+
 int whc_host_p2p_iface_alloc(struct wiphy *wiphy, const char *name,
 							 struct wireless_dev **p2p_wdev, enum nl80211_iftype type)
 {
@@ -192,18 +214,17 @@ int whc_host_p2p_iface_alloc(struct wiphy *wiphy, const char *name,
 		wlan_idx = 1;
 		old_wdev = global_idev.pwdev_global[wlan_idx];
 	} else if (type == NL80211_IFTYPE_P2P_DEVICE) {
-		memset(&(global_idev.p2p_global), 0, sizeof(struct p2p_priv_t));
-		/*step0: unregister original softap netdev and wdev for later P2P GO usage*/
-		if (global_idev.pwdev_global[1]) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
-			cfg80211_unregister_netdevice(global_idev.pndev[1]);
-#else
-			unregister_netdevice(global_idev.pndev[1]);
-#endif
-			kfree((u8 *)global_idev.pwdev_global[1]);
-			global_idev.pwdev_global[1] = NULL;
-			/* remove wireless_dev in ndev. */
-			global_idev.pndev[1]->ieee80211_ptr = NULL;
+		/*
+		 * Reject creating P2P_DEVICE on the SoftAP-only interface (pndev[1], e.g. p2p-dev-wlan1):
+		 * unregistering pndev[1] below would destroy its own parent interface and race with wlan0.
+		 */
+		if (global_idev.pwdev_global[1] && global_idev.pndev[1] &&
+			global_idev.pwdev_global[1]->iftype == NL80211_IFTYPE_AP &&
+			strncmp(name, "p2p-dev-", 8) == 0 &&
+			strcmp(name + 8, global_idev.pndev[1]->name) == 0) {
+			dev_info(global_idev.pwhc_dev, "%s: reject P2P_DEVICE (%s) on SoftAP port (%s)\n",
+					 __func__, name, global_idev.pndev[1]->name);
+			return -EOPNOTSUPP;
 		}
 		old_wdev = global_idev.p2p_global.pd_pwdev;
 	}
@@ -230,6 +251,16 @@ int whc_host_p2p_iface_alloc(struct wiphy *wiphy, const char *name,
 			return ret;
 		}
 
+		memset(&(global_idev.p2p_global), 0, sizeof(struct p2p_priv_t));
+		/*step0: unregister original softap netdev and wdev for later P2P GO usage*/
+		if (global_idev.pwdev_global[1]) {
+			whc_host_p2p_ndev_unregister(wiphy, global_idev.pndev[1]);
+			kfree((u8 *)global_idev.pwdev_global[1]);
+			global_idev.pwdev_global[1] = NULL;
+			/* remove wireless_dev in ndev. */
+			global_idev.pndev[1]->ieee80211_ptr = NULL;
+		}
+
 		wdev->wiphy = wiphy;
 		wdev->iftype = NL80211_IFTYPE_P2P_DEVICE;
 		memcpy(wdev->address, global_idev.pndev[0]->dev_addr, ETH_ALEN);
@@ -253,11 +284,7 @@ void whc_host_p2p_iface_free(struct wiphy *wiphy, struct wireless_dev *wdev)
 		}
 
 		if (global_idev.pndev[1]) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
-			cfg80211_unregister_netdevice(global_idev.pndev[1]);
-#else
-			unregister_netdevice(global_idev.pndev[1]);
-#endif
+			whc_host_p2p_ndev_unregister(wiphy, global_idev.pndev[1]);
 			if (global_idev.pwdev_global[1]) { //wdev
 				kfree((u8 *)global_idev.pwdev_global[1]);
 				global_idev.pwdev_global[1] = NULL;
