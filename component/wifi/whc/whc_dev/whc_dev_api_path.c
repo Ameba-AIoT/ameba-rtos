@@ -53,6 +53,7 @@ const struct event_func_t whc_dev_api_handlers[] = {
 	{WHC_API_WIFI_GET_EDCCA_MODE, whc_event_wifi_get_edcca_mode},
 	{WHC_API_WIFI_GET_ANTENNA_INFO, whc_event_wifi_get_ant_info},
 	{WHC_API_WIFI_SET_ANTENNA_INFO, whc_event_wifi_set_ant_info},
+	{WHC_API_WIFI_SET_KEEPALIVE_EN, whc_event_wifi_set_keepalive_enable},
 #ifdef CONFIG_WIFI_NAN_ENABLE
 	{WHC_API_NAN_INIT,	whc_event_nan_init},
 	{WHC_API_NAN_DEINIT,		whc_event_nan_deinit},
@@ -1048,6 +1049,16 @@ void whc_event_wifi_set_ant_info(u32 api_id, u32 *param_buf)
 
 	ret = wifi_set_antdiv_info(antdiv_mode);
 
+	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
+}
+
+void whc_event_wifi_set_keepalive_enable(u32 api_id, u32 *param_buf)
+{
+	int ret;
+	u8 enable = (u8)param_buf[0];
+	u8 interval = (u8)param_buf[1];
+
+	ret = wifi_set_keepalive_enable(enable, interval);
 	whc_send_api_ret_value(api_id, (u8 *)&ret, sizeof(ret));
 }
 

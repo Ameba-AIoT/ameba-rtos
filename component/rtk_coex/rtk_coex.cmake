@@ -29,7 +29,7 @@ endif()
 ## Differentiated configuration based on SoC types
 
 ameba_list_append(public_libraries
-    ${c_SDK_LIB_APPLICATION_DIR}/lib_${target_name}.a
+    ${c_SDK_LIB_WIFI_MODE_DIR}/lib_${target_name}.a
 )
 
 # Component public part, user config end
@@ -159,7 +159,7 @@ endif()
 #WARNING: Select right API based on your component's release/not-release/standalone
 
 ###NOTE: For closed-source component, only build before release and libs are packaged into lib/application
-ameba_add_external_app_library(${target_name}
+ameba_add_external_module_library(${target_name} ${c_SDK_LIB_WIFI_MODE_DIR}
     p_SOURCES
         ${private_sources}
     p_INCLUDES
