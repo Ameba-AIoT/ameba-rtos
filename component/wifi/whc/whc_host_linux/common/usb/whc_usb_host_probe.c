@@ -210,6 +210,7 @@ static int whc_usb_host_probe(struct usb_interface *intf, const struct usb_devic
 
 	priv->usb_dev = usb;
 	priv->dev = &usb->dev;
+	priv->wifi_usbintf = intf;
 	priv->rx_process_func = whc_host_recv_dispatch;
 
 	usb_set_intfdata(intf, (void *)priv);
@@ -243,8 +244,17 @@ static int whc_usb_host_probe(struct usb_interface *intf, const struct usb_devic
 	}
 
 	device_wakeup_enable(&usb->dev);
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	/* device data (RX) while autosuspended reaches the host by remote wakeup only */
+	intf->needs_remote_wakeup = 1;
+#endif
 
 	rtw_netdev_probe(priv->dev);
+
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	/* power/control=auto; idle delay is power/autosuspend_delay_ms (USB core default 2s). Toggle by power/control. */
+	usb_enable_autosuspend(usb);
+#endif
 
 	status = true;
 
@@ -297,10 +307,27 @@ static void whc_usb_host_disconnect(struct usb_interface *intf)
 	usb_set_intfdata(intf, NULL);
 }
 
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+static int whc_usb_host_auto_suspend(struct whc_usb *priv)
+{
+	if (atomic_read(&priv->tx_inflight) || whc_host_log_forward_is_busy()) {
+		return -EBUSY;
+	}
+
+	whc_usb_host_rx_kill(&priv->rx_freeq);
+	return 0;
+}
+#endif
+
 static int whc_usb_host_suspend(struct usb_interface *intf, pm_message_t message)
 {
 	struct whc_usb *priv = &whc_usb_host_priv;
-	struct rtw_usbreq *req, *next;
+
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	if (PMSG_IS_AUTO(message)) {
+		return whc_usb_host_auto_suspend(priv);
+	}
+#endif
 
 	/* disable log fwd before killing RX URBs; otherwise device wakes host via usbd_wake_host() */
 	if (whc_host_log_forward_pause()) {
@@ -311,19 +338,10 @@ static int whc_usb_host_suspend(struct usb_interface *intf, pm_message_t message
 	global_idev.wowlan_state = 1;
 	netif_tx_stop_all_queues(global_idev.pndev[0]);
 	if (atomic_read(&priv->tx_inflight)) {
-		netif_tx_start_all_queues(global_idev.pndev[0]);
-		netif_tx_wake_all_queues(global_idev.pndev[0]);
 		goto FAIL;
 	}
 
-	req = NULL;
-	list_for_each_entry_safe(req, next, &priv->rx_freeq, list) {
-		if (!req->urb) {
-			break;
-		}
-
-		usb_kill_urb(req->urb);
-	}
+	whc_usb_host_rx_kill(&priv->rx_freeq);
 
 	return 0;
 
@@ -332,29 +350,20 @@ FAIL:
 	netif_tx_start_all_queues(global_idev.pndev[0]);
 	netif_tx_wake_all_queues(global_idev.pndev[0]);
 	global_idev.wowlan_state = 0;
-	return -1;
+	return -EBUSY;
 }
 
 static int whc_usb_host_resume(struct usb_interface *intf)
 {
 	struct whc_usb *priv = &whc_usb_host_priv;
-	struct rtw_usbreq *req = NULL, *next;
-	struct sk_buff	*skb;
-	int ret = 0;
 
-	list_for_each_entry_safe(req, next, &priv->rx_freeq, list) {
-		if (!req->urb) {
-			break;
-		}
+	/* a failed submit is logged by whc_usb_host_rx_submit() */
+	(void)whc_usb_host_rx_submit(priv, &priv->rx_freeq, priv->rx_pipe, GFP_NOIO);
+	usb_mark_last_busy(priv->usb_dev);
 
-		skb = req->skb;
-		usb_fill_bulk_urb(req->urb, priv->usb_dev, priv->rx_pipe,
-						  skb->data, RTW_USB_MAX_SKB_SIZE, whc_usb_host_rx_complete, req);
-
-		ret = usb_submit_urb(req->urb, GFP_ATOMIC);
-		if (ret) {
-			printk("resume submit urb fail\n");
-		}
+	/* runtime resume: netif and WoWLAN state were never touched by auto suspend */
+	if (!global_idev.wowlan_state) {
+		return 0;
 	}
 
 	netif_tx_start_all_queues(global_idev.pndev[0]);
@@ -374,6 +383,10 @@ static struct usb_driver whc_usb_host_driver = {
 	.id_table = whc_usb_ids,
 	.suspend = whc_usb_host_suspend,
 	.resume = whc_usb_host_resume,
+	.reset_resume = whc_usb_host_resume,
+#ifdef CONFIG_WHC_USB_AUTOSUSPEND
+	.supports_autosuspend = 1,
+#endif
 	.soft_unbind = 1,
 };
 
