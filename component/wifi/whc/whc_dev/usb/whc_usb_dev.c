@@ -45,6 +45,34 @@ static int whc_usb_dev_rx_done_cb(usbd_inic_ep_t *out_ep, u32 len)
 	return RTK_SUCCESS;
 }
 
+/* set rx_reconfig flag in isr, and alloc buf only in task  */
+static void whc_usb_dev_rx_reconfig(void)
+{
+	u8 i;
+
+	rtos_critical_enter(RTOS_CRITICAL_WIFI);
+	whc_usb_priv.irq_info.rx_reconfig = 0;
+	for (i = 0; i < WIFI_WHC_USB_BULKOUT_EP_NUM; i++) {
+		whc_usb_priv.irq_info.rxdone_epnum[i] = 0;
+		whc_usb_priv.irq_info.len[i] = 0;
+	}
+	whc_usb_priv.irq_info.intr_widx = 0;
+	whc_usb_priv.irq_info.task_ridx = 0;
+	whc_usb_priv.irq_info.wait_xmit_skb = 0;
+	rtos_critical_exit(RTOS_CRITICAL_WIFI);
+
+	for (i = 0; i < WIFI_WHC_USB_BULKOUT_EP_NUM; i++) {
+		if (!whc_usb_priv.rx_skb_addr[i]) {
+			whc_usb_priv.rx_skb_addr[i] = (u8 *)dev_alloc_skb(USB_BUFSZ, USB_SKB_RSVD_LEN);
+			if (!whc_usb_priv.rx_skb_addr[i]) {
+				RTK_LOGS(NOTAG, RTK_LOG_ERROR, "usb rx skb alloc fail\n");
+				continue;
+			}
+		}
+		usbd_inic_receive_data(EPIDX_TO_NUM(i), ((struct sk_buff *)whc_usb_priv.rx_skb_addr[i])->data, USB_BUFSZ, NULL);
+	}
+}
+
 static void whc_usb_dev_irq_task(void)
 {
 	struct sk_buff *new_skb = NULL;
@@ -56,6 +84,9 @@ static void whc_usb_dev_irq_task(void)
 	u8 ep_num = 0;
 	do {
 		rtos_sema_take(whc_usb_priv.usb_irq_sema, MUTEX_WAIT_TIMEOUT);
+		if (whc_usb_priv.irq_info.rx_reconfig) {
+			whc_usb_dev_rx_reconfig();
+		}
 		// tx callback
 		if (whc_usb_priv.irq_info.txdone != 0) {
 			whc_txbuf = (struct whc_txbuf_info_t *)whc_usb_priv.tx_buf;
@@ -102,6 +133,10 @@ static void whc_usb_dev_irq_task(void)
 			whc_usb_priv.irq_info.rxdone_epnum[whc_usb_priv.irq_info.task_ridx] = 0;
 			whc_usb_priv.irq_info.len[whc_usb_priv.irq_info.task_ridx] = 0;
 			whc_usb_priv.irq_info.task_ridx = (whc_usb_priv.irq_info.task_ridx + 1) % (WIFI_WHC_USB_BULKOUT_EP_NUM);
+			if (whc_usb_priv.irq_info.rx_reconfig) {
+				/* re-enumerated meanwhile: whc_usb_dev_rx_reconfig() re-arms with rx_skb_addr[], do not arm twice */
+				break;
+			}
 			usbd_inic_receive_data(ep_num, new_skb->data, USB_BUFSZ, NULL); //need config usb buffer after clear rxdone_epnum list
 		}
 
@@ -164,21 +199,9 @@ void whc_usb_dev_status_changed_cb(u8 old_status, u8 new_status)
 
 int whc_usb_dev_rxbuf_config_cb(void)
 {
-	struct sk_buff *skb_new = NULL;
-
-	skb_new = dev_alloc_skb(USB_BUFSZ, USB_SKB_RSVD_LEN);
-	whc_usb_priv.rx_skb_addr[EPNUM_TO_IDX(WIFI_WHC_USB_BULKOUT_1)] = (u8 *)skb_new;
-	usbd_inic_receive_data(WIFI_WHC_USB_BULKOUT_1, skb_new->data, USB_BUFSZ, NULL);
-
-	skb_new = dev_alloc_skb(USB_BUFSZ, USB_SKB_RSVD_LEN);
-	whc_usb_priv.rx_skb_addr[EPNUM_TO_IDX(WIFI_WHC_USB_BULKOUT_2)] = (u8 *)skb_new;
-	usbd_inic_receive_data(WIFI_WHC_USB_BULKOUT_2, skb_new->data, USB_BUFSZ, NULL);
-
-	if (WIFI_WHC_USB_BULKOUT_EP_NUM == 3) {
-		skb_new = dev_alloc_skb(USB_BUFSZ, USB_SKB_RSVD_LEN);
-		whc_usb_priv.rx_skb_addr[EPNUM_TO_IDX(WIFI_WHC_USB_BULKOUT_3)] = (u8 *)skb_new;
-		usbd_inic_receive_data(WIFI_WHC_USB_BULKOUT_3, skb_new->data, USB_BUFSZ, NULL);
-	}
+	/* the task arms the WiFi OUT EPs, refer to whc_usb_dev_rx_reconfig() */
+	whc_usb_priv.irq_info.rx_reconfig = 1;
+	rtos_sema_give(whc_usb_priv.usb_irq_sema);
 
 #if defined(CONFIG_BT) && defined(CONFIG_BT_INIC_USB)
 	bt_inic_set_config();
@@ -222,6 +245,9 @@ static int whc_usb_dev_deinit_cb(void)
 		whc_usb_priv.irq_info.txdone = 0;
 		rtos_sema_give(whc_usb_priv.usb_tx_sema);
 	}
+
+	/* a SET_CONFIGURATION right before deinit may have left it set */
+	whc_usb_priv.irq_info.rx_reconfig = 0;
 
 	// free rx skb
 	for (i = 0; i < WIFI_WHC_USB_BULKOUT_EP_NUM; i++) {
@@ -300,6 +326,11 @@ static void whc_usb_dev_device_init(void)
 {
 	int ret;
 
+	/* create before usbd_inic_init() connects to the bus: the first bus reset already gives usb_irq_sema in ISR */
+	rtos_mutex_create_static(&whc_usb_priv.tx_lock);
+	rtos_sema_create_static(&whc_usb_priv.usb_tx_sema, 1, 0xFFFFFFFF);
+	rtos_sema_create_static(&whc_usb_priv.usb_irq_sema, 0, 0xFFFFFFFF);
+
 	ret = usbd_init(&whc_usb_wifi_cfg);
 	if (ret != HAL_OK) {
 		RTK_LOGE(TAG_WLAN_INIC, "USBdevice init fail!\n");
@@ -314,10 +345,6 @@ static void whc_usb_dev_device_init(void)
 	usbd_cg_register();
 	SOCPS_SetAPWakeEvent(WAKE_SRC_USB, ENABLE);
 #endif
-
-	rtos_mutex_create_static(&whc_usb_priv.tx_lock);
-	rtos_sema_create_static(&whc_usb_priv.usb_tx_sema, 1, 0xFFFFFFFF);
-	rtos_sema_create_static(&whc_usb_priv.usb_irq_sema, 0, 0xFFFFFFFF);
 
 #if defined(CONFIG_USBD_WHC_HOTPLUG)
 	rtos_sema_create_static(&whc_usb_priv.usb_attach_status_sema, 0, 1);

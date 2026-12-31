@@ -42,6 +42,11 @@
      (ep_num) == WIFI_WHC_USB_BULKOUT_2 ? 1 : \
      (ep_num) == WIFI_WHC_USB_BULKOUT_3 ? 2 : -1)
 
+#define EPIDX_TO_NUM(ep_idx)\
+    ((ep_idx) == 0 ? WIFI_WHC_USB_BULKOUT_1 : \
+     (ep_idx) == 1 ? WIFI_WHC_USB_BULKOUT_2 : \
+     (ep_idx) == 2 ? WIFI_WHC_USB_BULKOUT_3 : 0xFFU) /* 0xFF: invalid ep */
+
 struct whc_usb_irq_info {
 	/* device->host */
 	u8 txdone;
@@ -51,6 +56,7 @@ struct whc_usb_irq_info {
 	u8 intr_widx; // idx of the rxdone_epnum list to write for usb interrupt
 	u8 task_ridx; // idx of the rxdone_epnum list to read for device task
 	u8 wait_xmit_skb;  // set 1 means when free skb, sema up device task to deal blocked usb rx data
+	u8 rx_reconfig;  // set by set_config (ISR): the task drops stale rx records and re-arms the OUT EPs
 };
 
 struct whc_usb_priv_t {
