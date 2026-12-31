@@ -106,3 +106,9 @@ ChangeLog:
 20261125  v3.0.2  (1) Fix the log view's horizontal scroll bar flickering on and off with no new log
                   (2) Resume auto-scroll when scrolling down at the end of a paused log
                   (3) Keep showing new log in a paused full log by removing older lines above the view
+20261229  v3.1.0  (1) Add RESET button to reset via DTR/RTS, support custom DTR/RTS reset timing
+                  (2) Fix log view display problem
+                  (3) Add SEND button, HEX, LOOP send, FILE send and INTERVAL (pause between lines)
+                  (4) Fix misaligned log columns and Copy problem
+                  (5) Support multi-line commands in the TX box
+                  (6) Add TX ON PROMPT to send multi-line commands one by one after the shell prompt
