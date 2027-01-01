@@ -60,7 +60,7 @@ static void dns_proxy_ctx_cleanup(void)
 	dns_proxy_tx_clear();
 
 	/* Destroy mutex */
-	rtos_mutex_delete(&g_dns_proxy_ctx.lock);
+	rtos_mutex_delete(g_dns_proxy_ctx.lock);
 
 	/* Reset context */
 	memset(&g_dns_proxy_ctx, 0, sizeof(dns_proxy_ctx_t));

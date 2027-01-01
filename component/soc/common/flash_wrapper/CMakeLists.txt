@@ -40,7 +40,7 @@ set(private_compile_options)         #private compile_options
 # Component private part, user config begin
 
 ameba_list_append(private_includes
-    ${c_COMPONENT_DIR}/soc/common/flash_download/imgtool_floader
+    ${c_COMPONENT_DIR}/soc/common/imgtool_floader
 )
 
 ameba_list_append(private_sources

@@ -36,7 +36,7 @@ function(ameba_soc_internal_library_hook name original_args out_handled)
     set(_internal_dir "${c_MCU_SDK_DIR}/lib/internal")
 
     # MP suffix derived from menuconfig, mirroring the external-lib convention
-    # (e.g. lib_wifi_whc_np -> lib_wifi_whc_np_mp / lib_wifi_whc_np_mp_shrink),
+    # (e.g. lib_wifi_whc -> lib_wifi_whc_mp / lib_wifi_whc_mp_shrink),
     # so each conf variant is stored/selected separately.
     set(_psc_mp_suffix "")
     if(CONFIG_MP_INCLUDED)
