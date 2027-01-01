@@ -88,15 +88,18 @@
 #define USBH_COMP_HID_UAC_INIT_THREAD_PRIORITY                  2       /* USB host init thread */
 #define USBH_COMP_HID_UAC_MAIN_THREAD_PRIORITY                  5       /* USB host main thread */
 #define USBH_COMP_HID_UAC_HOTPLUG_THREAD_PRIORITY               6       /* Hot-plug detection thread */
-#define USBH_COMP_HID_UAC_PLAYBACK_THREAD_PRIORITY                  4       /* Audio playback thread */
+#define USBH_COMP_HID_UAC_PLAYBACK_THREAD_PRIORITY              4       /* Audio playback thread */
 #define USBH_COMP_HID_UAC_KEY_THREAD_PRIORITY                   4       /* HID key actions */
 #define USBH_COMP_HID_UAC_RECORD_THREAD_PRIORITY                4       /* Audio record thread */
 /* Thread stack sizes */
 #define USBH_COMP_HID_UAC_INIT_THREAD_STACK_SIZE                  900U
 #define USBH_COMP_HID_UAC_MAIN_TASK_STACK_SIZE                    1024U
 #define USBH_COMP_HID_UAC_HOTPLUG_THREAD_STACK_SIZE               768U
-#define USBH_COMP_HID_UAC_PLAYBACK_THREAD_STACK_SIZE                  1024U
+#define USBH_COMP_HID_UAC_PLAYBACK_THREAD_STACK_SIZE              1024U
 #define USBH_COMP_HID_UAC_KEY_THREAD_STACK_SIZE                   1024U   /* Runs the volume/mute control requests of usbh_uac_set_xxx() */
+/* Local monitoring opens playback with the selected USB device rate, channels and bit depth.
+ * These set the PCM buffer size, not the task stack size. Recheck stack high-water marks
+ * when a new format changes the conversion path or the local audio backend. */
 #define USBH_COMP_HID_UAC_RECORD_THREAD_STACK_SIZE                2200U   /* Runs usbh_uac_set_format() and the local playback */
 
 /**

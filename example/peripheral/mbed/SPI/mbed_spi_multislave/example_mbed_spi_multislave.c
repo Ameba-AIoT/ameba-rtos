@@ -132,6 +132,8 @@ static void spi_master_write_stream_with_cs(spi_t *spi_obj, char *tx_buffer, u32
 		wait_ms(10);
 		i++;
 	}
+	/* wait until the last byte in TX FIFO has been shifted out before releasing CS */
+	while (spi_busy(spi_obj));
 	RTK_LOGI(TAG, "SPI Master Write Done!!\n");
 
 	/* deassert CS */
@@ -183,19 +185,20 @@ void spi_multislave_task(void)
 
 #if SPI_IS_AS_MASTER
 	gpio_init(&spi_cs0, SPI_GPIO_CS0);
+	/* preset output high before gpio_dir switches it to output, otherwise CS glitches low and slave latches stray bits */
+	gpio_write(&spi_cs0, 1);
 	gpio_dir(&spi_cs0, PIN_OUTPUT);    // Direction: Output
 	gpio_mode(&spi_cs0, PullNone);     // No pull
-	gpio_write(&spi_cs0, 1);//Initialize GPIO Pin to high
 
 	gpio_init(&spi_cs1, SPI_GPIO_CS1);
+	gpio_write(&spi_cs1, 1);
 	gpio_dir(&spi_cs1, PIN_OUTPUT);    // Direction: Output
 	gpio_mode(&spi_cs1, PullNone);     // No pull
-	gpio_write(&spi_cs1, 1);//Initialize GPIO Pin to high
 
 	spi_master.spi_idx = MBED_SPI1;
 	spi_init(&spi_master, SPI_MOSI, SPI_MISO, SPI_SCLK, SPI_CS);
-	spi_frequency(&spi_master, SCLK_FREQ);
 	spi_format(&spi_master, 8, (SPI_SCLK_IDLE_LOW | SPI_SCLK_TOGGLE_START), 0);
+	spi_frequency(&spi_master, SCLK_FREQ);
 
 
 	/* Create mutex to protect the shared SPI bus */

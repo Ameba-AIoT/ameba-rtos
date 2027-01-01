@@ -1164,8 +1164,10 @@ lwip_netconn_do_delconn(void *m)
   } else
 #endif /* LWIP_NETCONN_FULLDUPLEX */
   {
+    /* Realtek add: check msg->conn->state, local state is stale after full-duplex connect abort (lwIP patch #10644) */
     LWIP_ASSERT("blocking connect in progress",
-                (state != NETCONN_CONNECT) || IN_NONBLOCKING_CONNECT(msg->conn));
+                (msg->conn->state != NETCONN_CONNECT) || IN_NONBLOCKING_CONNECT(msg->conn));
+    /* Realtek add end */
     msg->err = ERR_OK;
 #if LWIP_NETCONN_FULLDUPLEX
     /* Mark mboxes invalid */

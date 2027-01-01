@@ -1422,7 +1422,7 @@ int wifi_p2p_start_auto_go(struct p2p_auto_go_params *param)
 {
 	struct p2p_go_neg_results *neg_params = NULL;
 	struct p2p_data *p2p = g_p2p_context.p2p;
-	struct p2p_config *cfg = p2p->cfg;
+	struct p2p_config *cfg;
 
 	if (g_p2p_context.role == P2P_R_DISABLE || g_p2p_context.p2p == NULL) {
 		return -1;
@@ -1433,6 +1433,7 @@ int wifi_p2p_start_auto_go(struct p2p_auto_go_params *param)
 		return -1;
 	}
 
+	cfg = p2p->cfg;
 	/* set dev_name, manufacturer, model_name, model_number, serial_number */
 	os_memcpy(cfg->dev_name, param->dev_name, os_strlen(param->dev_name) + 1);
 	os_memcpy(cfg->manufacturer, param->manufacturer, os_strlen(param->manufacturer) + 1);
